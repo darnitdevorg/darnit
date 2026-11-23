@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Update stale `kusari-oss/darnit` references to `darnitdevorg/darnit` across package metadata manifests, container documentation, install guides, and recovery runbooks, setting canonical Homepage, Repository, and Issues URLs for future PyPI releases (fixes #583).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
