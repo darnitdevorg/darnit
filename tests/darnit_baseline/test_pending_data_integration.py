@@ -131,7 +131,7 @@ def test_confirmation_rounds_and_remediation_keep_license_skipped(tmp_path, trus
             "maintainers": ["@integration"], "governance_model": "other",
             "security_contact": "security@example.net", "has_subprojects": False,
             "is_library": False, "has_compiled_assets": False, "has_releases": False,
-            "platform": "github", "ci_provider": "other",
+            "platform": "github", "ci_provider": "other", "required_status_checks": ["tests"],
         }
         rounds = 0
         while rounds < 10:
