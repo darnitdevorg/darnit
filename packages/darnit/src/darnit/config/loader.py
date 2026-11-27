@@ -467,6 +467,7 @@ def render_project_config_update(
     mutate: Callable[[ProjectConfig], None],
     *,
     create: bool = True,
+    project_root: str | None = None,
 ) -> dict[str, str]:
     """The ``.project/`` files that setting the dotted ``paths`` would write, mapped to their new text; writes nothing.
 
@@ -489,7 +490,7 @@ def render_project_config_update(
             return {}
         from darnit.config.discovery import discover_project_name
 
-        name = discover_project_name(local_path) or "unnamed"
+        name = discover_project_name(project_root or local_path) or "unnamed"
         config = ProjectConfig.model_validate({"name": name, extension.schema_key: files.extension.data or {}})
         paths = ["name", *paths]
     else:

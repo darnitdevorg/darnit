@@ -106,12 +106,20 @@ def query_id_to_slug(query_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def repo_display_name(repo_path: str) -> str:
+def repo_display_name(
+    repo_path: str,
+    *,
+    owner: str | None = None,
+    repo: str | None = None,
+) -> str:
     """Derive a safe display name for the repository.
 
-    Tries git remote URL first (``owner/repo``), then falls back to the
-    directory basename.  Never leaks an absolute local path.
+    Prefers ``owner/repo`` when both are supplied, then tries the git remote
+    URL, then falls back to the directory basename. Never leaks an absolute
+    local path.
     """
+    if owner and repo:
+        return f"{owner}/{repo}"
     try:
         proc = subprocess.run(  # noqa: S603,S607
             ["git", "-C", repo_path, "remote", "get-url", "origin"],
