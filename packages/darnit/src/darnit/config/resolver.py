@@ -60,7 +60,11 @@ def _set_reference(config: ProjectConfig, key: str, path: str) -> None:
 
 
 def render_reference_update(
-    local_path: str, reference: str, created_file_path: str
+    local_path: str,
+    reference: str,
+    created_file_path: str,
+    *,
+    project_root: str | None = None,
 ) -> tuple[dict[str, str], str | None]:
     """The ``.project/`` files that would record ``created_file_path`` under ``reference``; writes nothing.
 
@@ -84,7 +88,10 @@ def render_reference_update(
         return {}, f"{reference} already names {current}"
     try:
         rendered = render_project_config_update(
-            local_path, [key], lambda config: _set_reference(config, key, created_file_path)
+            local_path,
+            [key],
+            lambda config: _set_reference(config, key, created_file_path),
+            project_root=project_root,
         )
     except ProjectFilesInvalid as e:
         return {}, f".project/ is invalid: {e}"

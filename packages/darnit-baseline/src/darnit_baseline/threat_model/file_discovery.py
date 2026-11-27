@@ -130,12 +130,18 @@ def walk_repo(
     root: Path,
     extra_excludes: Iterable[str] = (),
     shallow_threshold: int = 500,
+    overlay_root: Path | None = None,
 ) -> tuple[list[ScannedFile], FileScanStats]:
     """Walk ``root`` and return scannable files plus file-scan stats.
 
     Skips directories in the baseline exclusion list, any directory named
     in the repository root's ``.gitignore`` (per the prefix-match rules above),
     and any extra excludes supplied by the caller.
+
+    When ``overlay_root`` is supplied (e.g. a remediation preview scratch tree),
+    file contents and additions from ``overlay_root`` override ``root`` for
+    identical paths, and pruned directory paths are deduplicated across both
+    trees so newly planned directories are counted consistently.
 
     Files with unknown extensions are counted in ``total_files_seen`` but not
     returned in the scanned-files list (they're neither excluded by rule nor
@@ -146,33 +152,49 @@ def walk_repo(
     if not root.is_dir():
         raise ValueError(f"walk_repo: root is not a directory: {root}")
 
-    gitignore = root / ".gitignore"
-    gitignore_dirs = _parse_gitignore_dirs(gitignore) if within_repository(root, gitignore) else set()
+    overlay: Path | None = None
+    if overlay_root is not None:
+        candidate = Path(overlay_root).resolve()
+        if candidate.is_dir() and candidate != root:
+            overlay = candidate
+
+    gitignore = overlay / ".gitignore" if overlay is not None and (overlay / ".gitignore").exists() else root / ".gitignore"
+    gitignore_base = overlay if overlay is not None and gitignore.parent == overlay else root
+    gitignore_dirs = _parse_gitignore_dirs(gitignore) if within_repository(gitignore_base, gitignore) else set()
     extra = {name for name in extra_excludes if name}
     effective_excludes = BASELINE_EXCLUDED_DIRS | gitignore_dirs | extra
 
     total_files_seen = 0
-    excluded_dir_count = 0
     in_scope: list[ScannedFile] = []
     by_language: dict[str, int] = {}
 
-    for dirpath, pruned_count, filenames in _walk_filtered(root, effective_excludes):
-        excluded_dir_count += pruned_count
-        for name in filenames:
-            total_files_seen += 1
-            fpath = Path(dirpath) / name
-            lang = detect_language_from_path(fpath)
-            if lang is None:
-                continue
-            if not within_repository(root, fpath):
-                logger.debug("skipping %s: resolves outside the repository", fpath)
-                continue
-            try:
-                relpath = str(fpath.relative_to(root))
-            except ValueError:
-                relpath = str(fpath)
-            in_scope.append(ScannedFile(path=fpath, relpath=relpath, language=lang))
-            by_language[lang] = by_language.get(lang, 0) + 1
+    discovered: dict[str, tuple[Path, Path]] = {}
+    pruned_dirs: set[str] = set()
+    scan_roots = (root, overlay) if overlay is not None else (root,)
+    for scan_base in scan_roots:
+        for dirpath, pruned_names, filenames in _walk_filtered(scan_base, effective_excludes):
+            rel_dir = Path(dirpath).relative_to(scan_base)
+            for dname in pruned_names:
+                pruned_dirs.add((rel_dir / dname).as_posix())
+            for name in filenames:
+                fpath = Path(dirpath) / name
+                try:
+                    relpath = str(fpath.relative_to(scan_base))
+                except ValueError:
+                    relpath = str(fpath)
+                discovered[relpath] = (scan_base, fpath)
+    excluded_dir_count = len(pruned_dirs)
+
+    for relpath, (base_root, fpath) in discovered.items():
+        total_files_seen += 1
+        lang = detect_language_from_path(fpath)
+        if lang is None:
+            continue
+        if not within_repository(base_root, fpath):
+            logger.debug("skipping %s: resolves outside the repository", fpath)
+            continue
+        in_scope.append(ScannedFile(path=fpath, relpath=relpath, language=lang))
+        by_language[lang] = by_language.get(lang, 0) + 1
 
     # ``unsupported_file_count`` is the number of files we walked past that
     # had no tree-sitter grammar (README.md, .png, LICENSE, etc.). It is
@@ -204,18 +226,17 @@ def _walk_filtered(root: Path, excluded_names: frozenset[str] | set[str]):
 
     This is ``os.walk``-like but prunes excluded directory names in-place so
     we never descend into them at all. Yields
-    ``(dirpath, pruned_count, filenames)`` where ``pruned_count`` is the
-    number of directory entries that were removed from traversal at this
-    level, so callers can account for excluded directories in FileScanStats.
+    ``(dirpath, pruned_names, filenames)`` where ``pruned_names`` is the list
+    of directory names removed from traversal at this level, so callers can
+    account for excluded directories in FileScanStats.
     """
 
     import os
 
     for dirpath, dirnames, filenames in os.walk(root):
-        before = len(dirnames)
+        pruned_names = [d for d in dirnames if d in excluded_names]
         dirnames[:] = [d for d in dirnames if d not in excluded_names]
-        pruned = before - len(dirnames)
-        yield dirpath, pruned, filenames
+        yield dirpath, pruned_names, filenames
 
 
 __all__ = [

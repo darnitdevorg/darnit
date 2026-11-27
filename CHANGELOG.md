@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At apply time, verify that every previewable item's fresh plan digest was
+  approved, refusing any item whose plan diverged with an `unchanged` outcome and
+  reason `stale_preview`, preventing apply from writing unreviewed content;
+  multi-control preview runs plan against a scratch tree so earlier planned
+  changes are reflected in subsequent controls without touching the repository
+  (fixes #699).
 - Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
 - Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
