@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The threat model names the repository using the repository identity (`owner`
+  and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and
+  single-file Markdown drafts, falling back to git remotes (`origin`, `upstream`)
+  and directory basename only when no identity is given (fixes #754).
 - In previewable exec remediations, preview files with uncommitted user changes
   as action `none` with reason `user_changes_present`, and omit files the command
   will not touch when refused, matching what apply does (fixes #543).
