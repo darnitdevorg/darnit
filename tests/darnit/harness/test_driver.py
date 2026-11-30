@@ -16,10 +16,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pydantic_ai.exceptions import UnexpectedModelBehavior
 
 from darnit.core.llm_step import ConsultationRequest, LLMJudgment, LLMStep, MockLLMStep
 from darnit.harness.answer_sources import AnswerResolver
 from darnit.harness.driver import HarnessRun, HarnessSetupError, _redact_secrets
+from darnit.sieve.models import PassOutcome
 
 
 def _run(coro):
@@ -731,3 +733,65 @@ class TestModelOnErrorResponses:
 
         assert response.error_class == "unavailable"
         assert response.model == "openai:gpt-5"
+
+    def test_timed_out_call_increments_call_total_and_classes_unavailable(
+        self, tmp_path: Path
+    ) -> None:
+        """Issue #800: timed-out LLM calls must be counted in llm_calls.total."""
+
+        class TimingOutLLMStep:
+            async def evaluate(self, request: ConsultationRequest) -> LLMJudgment:
+                raise TimeoutError("connection timed out")
+
+        run = HarnessRun(local_path=str(tmp_path), llm_step=TimingOutLLMStep())
+        run.llm_provider = "ollama:qwen2.5-coder:1.5b"
+        assert run.llm_calls_total == 0
+
+        response = _run(run._dispatch_llm_step({"control_id": "CTRL-TIMEOUT", "prompt": "Q"}))
+
+        assert run.llm_calls_total == 1
+        assert response.status == PassOutcome.ERROR
+        assert response.error_class == "unavailable"
+        assert "timeout after" in response.reasoning
+
+    def test_unexpected_model_behavior_increments_call_total_and_classes_evaluation(
+        self, tmp_path: Path
+    ) -> None:
+        """Issue #800: UnexpectedModelBehavior (e.g. retries exceeded) is an unusable model
+        response (evaluation error), not server unavailability.
+        """
+
+        class UnusableAnswerLLMStep:
+            async def evaluate(self, request: ConsultationRequest) -> LLMJudgment:
+                raise UnexpectedModelBehavior("Exceeded maximum output retries (1)")
+
+        run = HarnessRun(local_path=str(tmp_path), llm_step=UnusableAnswerLLMStep())
+        run.llm_provider = "ollama:qwen2.5-coder:1.5b"
+        assert run.llm_calls_total == 0
+
+        response = _run(run._dispatch_llm_step({"control_id": "CTRL-RETRY", "prompt": "Q"}))
+
+        assert run.llm_calls_total == 1
+        assert response.status == PassOutcome.ERROR
+        assert response.error_class == "evaluation"
+        assert "UnexpectedModelBehavior" in response.reasoning
+
+    def test_value_error_increments_call_total_and_classes_evaluation(
+        self, tmp_path: Path
+    ) -> None:
+        """ValueError / ValidationError is an unusable model response (evaluation error)."""
+
+        class ValueErrorLLMStep:
+            async def evaluate(self, request: ConsultationRequest) -> LLMJudgment:
+                raise ValueError("malformed JSON in output")
+
+        run = HarnessRun(local_path=str(tmp_path), llm_step=ValueErrorLLMStep())
+        run.llm_provider = "ollama:qwen2.5-coder:1.5b"
+        assert run.llm_calls_total == 0
+
+        response = _run(run._dispatch_llm_step({"control_id": "CTRL-VAL", "prompt": "Q"}))
+
+        assert run.llm_calls_total == 1
+        assert response.status == PassOutcome.ERROR
+        assert response.error_class == "evaluation"
+        assert "ValueError" in response.reasoning
