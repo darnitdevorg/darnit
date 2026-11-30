@@ -299,3 +299,14 @@ class TestFeature027ReportAdditions:
         assert "OSPS-GV-01.01" in md
         assert "Resolution trail:" in md
         assert "errored -- unavailable" in md
+
+    def test_markdown_and_json_include_llm_credential_kind_when_set(self) -> None:
+        without_cred = self._minimal_report()
+        assert "- Credential:" not in without_cred.to_markdown()
+
+        with_cred = self._minimal_report(
+            llm_calls={"total": 2, "provider": "anthropic:claude-sonnet-5", "credential": "profile:work"},
+        )
+        assert "- Credential: profile:work" in with_cred.to_markdown()
+        payload = json.loads(with_cred.to_json())
+        assert payload["llm_calls"]["credential"] == "profile:work"
