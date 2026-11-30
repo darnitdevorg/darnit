@@ -192,12 +192,13 @@ platform = "prompt"      # prompt | manual | auto
 high_impact = "prompt"   # prompt | manual | auto
 
 [llm]
-provider = "openai"      # anthropic (default) | openai
-model = "gpt-5"          # required for openai; the key comes from OPENAI_API_KEY
+provider = "openai"          # anthropic (default) | openai
+model = "gpt-5"              # required for openai; the key comes from OPENAI_API_KEY
 base_url = "http://127.0.0.1:11434/v1" # optional: directs calls to local or custom OpenAI-compatible server
+credential_source = "auto"   # auto (default) | env (no disk profile) | api_key (key env var only)
 ```
 
-The harness reads the API key for the configured provider from the environment only (`ANTHROPIC_API_KEY` for `anthropic`, `OPENAI_API_KEY` for `openai`). When `base_url` is configured, the API key is optional and preflight verifies endpoint reachability. Every judgment records the model and endpoint host in its evidence. A model's judgment is a PASS candidate that a person confirms whichever provider or endpoint produced it.
+The harness reads credentials for the configured provider: for `anthropic`, from the SDK credential chain (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or active profile via `ant auth login`), recording the credential kind or profile name (never its secret value) in the report (`llm_calls.credential`); for `openai`, from `OPENAI_API_KEY`. Set `credential_source = "env"` or `"api_key"` on shared/CI hosts to prevent silent fallback to an on-disk profile under `~/.config/anthropic`. When `base_url` is configured, credentials are optional and preflight verifies endpoint reachability. Every judgment records the model and endpoint host in its evidence. A model's judgment is a PASS candidate that a person confirms whichever provider or endpoint produced it.
 
 `darnit config show` prints the file in use, its SHA-256 digest, the permission-check result, and the effective settings with secrets redacted. Every audit report records the same source and digest, so reference secrets as `$VAR` rather than writing them into the file.
 
