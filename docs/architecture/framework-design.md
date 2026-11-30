@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.33
+> **Version**: 1.0.0-alpha.34
 > **Status**: Authoritative
-> **Last Updated**: 2026-11-28
+> **Last Updated**: 2026-12-03
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -2170,7 +2170,7 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
-- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. The API key comes only from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (evidence `llm_model`, with the provider's `llm_model_version` when it returns one). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
+- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. `credential_source` is `auto` (default), `env` (environment variables only; disallows silent fallback to on-disk profiles on shared/CI machines), or `api_key` (explicit API key env var only). Credentials come from the configured provider: for `anthropic`, from the SDK credential chain (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or active profile via `ant auth login`; #815), with the Anthropic client constructed explicitly against `https://api.anthropic.com` (or configured `base_url`) so ambient `ANTHROPIC_BASE_URL` never redirects requests; for `openai`, from `OPENAI_API_KEY`, checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report records the model in `llm_calls.provider` (`<provider>:<model>`), records which credential kind or profile name was used in `llm_calls.credential` (`api_key`, `auth_token`, `profile:<name>`, `workload_identity`; never its secret value), and every model judgment result records the model in evidence (`llm_model`, with `llm_model_version` when returned). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
 #### Scenario: OpenAI provider
 - **WHEN** operator configuration has `[llm] provider = "openai"` and `model = "gpt-5"`, `OPENAI_API_KEY` is set and `ANTHROPIC_API_KEY` is not
@@ -2692,6 +2692,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.0.0-alpha.34 | 2026-12-03 | Harness accepts Anthropic credentials resolved by the SDK credential chain (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, active `ant auth login` profile, `ANTHROPIC_PROFILE`, or workload identity federation), records the resolved credential kind/profile name (never its secret value) in `llm_calls.credential`, adds `[llm] credential_source` (`auto`, `env`, `api_key`) so operators can disallow on-disk profile fallback on shared/CI machines, and keeps the Anthropic client's `base_url` explicitly set to `https://api.anthropic.com` (or configured `base_url`) so ambient `ANTHROPIC_BASE_URL` cannot redirect requests (Section 14.1; #815) |
 | 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |
 | 1.0.0-alpha.32 | 2026-11-26 | One creation per path in a remediation run: a later control planning a path another control creates reports `created_by_other_control`, in preview and apply alike (Section 15.2; `FileChange` reasons) |
 | 1.0.0-alpha.31 | 2026-11-24 | `gh_api` step setting `auth_fields`: when an HTTP 2xx response omits any declared field, reports ERROR with error class `auth` naming the elevated permission requirement (Section 3.8; #753) |

@@ -66,6 +66,11 @@ PROVIDER_API_KEY_ENV: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
 }
 
+HOSTED_DEFAULT_BASE_URL: dict[str, str] = {
+    "anthropic": "https://api.anthropic.com",
+    "openai": "https://api.openai.com/v1",
+}
+
 
 def model_provider(model: str) -> str:
     """The provider part of a ``<provider>:<model name>`` string."""
@@ -75,6 +80,125 @@ def model_provider(model: str) -> str:
 def api_key_env(model: str) -> str | None:
     """The environment variable holding the API key for ``model``, or None for an unsupported provider."""
     return PROVIDER_API_KEY_ENV.get(model_provider(model))
+
+
+def describe_anthropic_credential(client: Any) -> str:
+    """Return a non-secret label naming which Anthropic credential resolved.
+
+    Returns ``"api_key"``, ``"auth_token"``, ``"profile:<name>"``,
+    ``"workload_identity"``, or ``"none"``. Never exposes secret values.
+    """
+    if getattr(client, "api_key", None):
+        return "api_key"
+    if getattr(client, "auth_token", None):
+        return "auth_token"
+    creds = getattr(client, "credentials", None)
+    if creds is not None:
+        profile = getattr(creds, "profile", None)
+        if isinstance(profile, str) and profile:
+            return f"profile:{profile}"
+        return "workload_identity"
+    return "none"
+
+
+def resolve_anthropic_credentials(
+    base_url: str | None = None,
+    credential_source: Literal["auto", "env", "api_key"] = "auto",
+) -> tuple[bool, str | None, Any | None]:
+    """Check whether Anthropic credentials resolve via the SDK credential chain.
+
+    Checks, in order (per the Anthropic SDK credential chain when ``credential_source="auto"``):
+    1. Static env vars: ``ANTHROPIC_API_KEY``, ``ANTHROPIC_AUTH_TOKEN``
+    2. Explicit profile: ``ANTHROPIC_PROFILE``
+    3. Workload identity federation: ``ANTHROPIC_FEDERATION_RULE_ID``, etc.
+    4. Active on-disk profile under ``~/.config/anthropic/credentials/`` or ``ANTHROPIC_CONFIG_DIR``.
+
+    When ``credential_source="env"``, only environment credentials
+    (``ANTHROPIC_API_KEY``, ``ANTHROPIC_AUTH_TOKEN``, or WIF env vars) are
+    accepted; on-disk profiles are refused so shared/CI machines never fall back
+    to an unselected disk profile. When ``credential_source="api_key"``, only
+    ``ANTHROPIC_API_KEY`` is accepted.
+
+    Always constructs ``AsyncAnthropic`` with an explicit ``base_url``
+    (``base_url`` or ``HOSTED_DEFAULT_BASE_URL["anthropic"]``) so ambient
+    ``ANTHROPIC_BASE_URL`` in the environment cannot redirect requests.
+    Does NOT make any network/API calls; resolves credentials synchronously in <2ms.
+
+    Returns:
+        tuple of (has_credentials: bool, error_message: str | None, client: AsyncAnthropic | None)
+    """
+    import os
+
+    try:
+        import anthropic
+    except ImportError:
+        return False, "anthropic module is not installed", None
+
+    effective_base_url = base_url or HOSTED_DEFAULT_BASE_URL["anthropic"]
+
+    if credential_source == "api_key":
+        api_key = os.environ.get("ANTHROPIC_API_KEY")
+        if not api_key:
+            return (
+                False,
+                "missing ANTHROPIC_API_KEY environment variable (required by llm.credential_source = 'api_key')",
+                None,
+            )
+        try:
+            client = anthropic.AsyncAnthropic(api_key=api_key, base_url=effective_base_url)
+        except Exception as exc:
+            return False, f"failed to initialize Anthropic client: {exc}", None
+        return True, None, client
+
+    if credential_source == "env":
+        if api_key := os.environ.get("ANTHROPIC_API_KEY"):
+            try:
+                client = anthropic.AsyncAnthropic(api_key=api_key, base_url=effective_base_url)
+            except Exception as exc:
+                return False, f"failed to initialize Anthropic client: {exc}", None
+            return True, None, client
+        if auth_token := os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+            try:
+                client = anthropic.AsyncAnthropic(auth_token=auth_token, base_url=effective_base_url)
+            except Exception as exc:
+                return False, f"failed to initialize Anthropic client: {exc}", None
+            return True, None, client
+        if not os.environ.get("ANTHROPIC_FEDERATION_RULE_ID"):
+            return (
+                False,
+                "missing Anthropic environment credentials (set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN; "
+                "on-disk profiles are disallowed by llm.credential_source = 'env')",
+                None,
+            )
+
+    try:
+        client = anthropic.AsyncAnthropic(base_url=effective_base_url)
+    except (anthropic.CredentialsError, anthropic.AnthropicError) as exc:
+        detail = str(exc).rstrip(".")
+        return (
+            False,
+            f"Anthropic configuration error: {detail}. Run 'ant auth login' to refresh your profile or set ANTHROPIC_API_KEY.",
+            None,
+        )
+    except Exception as exc:
+        return False, f"failed to initialize Anthropic client: {exc}", None
+
+    kind = describe_anthropic_credential(client)
+    if kind == "none":
+        return (
+            False,
+            "missing Anthropic credentials (set ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or log in with 'ant auth login')",
+            client,
+        )
+    if credential_source == "env" and kind.startswith("profile:"):
+        return (
+            False,
+            f"on-disk Anthropic profile '{kind.removeprefix('profile:')}' is disallowed by llm.credential_source = 'env' "
+            "(set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN)",
+            None,
+        )
+
+    return True, None, client
 
 
 @runtime_checkable
@@ -96,17 +220,24 @@ class PydanticAILLMStep:
     Constructs a ``pydantic_ai.Agent`` on demand (first ``evaluate()`` call)
     and caches it per-instance. ``model`` is ``<provider>:<model name>`` with
     a provider from ``PROVIDER_API_KEY_ENV`` (``anthropic`` or ``openai``).
-    Requires that provider's API key variable (``ANTHROPIC_API_KEY`` or
-    ``OPENAI_API_KEY``) in the environment at call time; construction does
-    NOT require the key so tests and CI can instantiate freely without
-    credentials.
+    Requires credentials at call time (for ``anthropic``, resolved via the SDK
+    credential chain; for ``openai``, ``OPENAI_API_KEY`` in the environment);
+    construction does NOT require credentials so tests and CI can instantiate
+    freely without credentials.
 
     Feature 025 T047. The Protocol makes this SDK swappable at code time
     (one file); this class is the shipping default, not a mandatory type.
     """
 
-    def __init__(self, model: str = "anthropic:claude-sonnet-5") -> None:
+    def __init__(
+        self,
+        model: str = "anthropic:claude-sonnet-5",
+        base_url: str | None = None,
+        credential_source: Literal["auto", "env", "api_key"] = "auto",
+    ) -> None:
         self.model = model
+        self.base_url = base_url
+        self.credential_source: Literal["auto", "env", "api_key"] = credential_source
         self._agent: Any = None  # lazily constructed on first evaluate()
 
     def _build_agent(self) -> Any:
@@ -114,22 +245,45 @@ class PydanticAILLMStep:
         the LLM SDK's env credentials are missing."""
         import os
 
-        env_var = api_key_env(self.model)
-        if env_var is None:
+        provider_name = model_provider(self.model)
+        if provider_name not in PROVIDER_API_KEY_ENV:
             raise RuntimeError(
                 f"PydanticAILLMStep does not support model {self.model!r}: the provider "
                 f"must be one of {', '.join(sorted(PROVIDER_API_KEY_ENV))}."
             )
-        if not os.environ.get(env_var):
-            raise RuntimeError(
-                f"PydanticAILLMStep.evaluate requires {env_var} in the environment "
-                f"for provider {model_provider(self.model)!r}. Inject a MockLLMStep "
-                "in tests, or set the env var for interactive use."
+
+        if provider_name == "anthropic":
+            effective_base_url = self.base_url or HOSTED_DEFAULT_BASE_URL["anthropic"]
+            ok, err_msg, client = resolve_anthropic_credentials(
+                base_url=effective_base_url,
+                credential_source=self.credential_source,
             )
+            if not ok or client is None:
+                detail = (err_msg or "missing Anthropic credentials").rstrip(".")
+                raise RuntimeError(
+                    f"PydanticAILLMStep.evaluate: {detail}. "
+                    "Inject a MockLLMStep in tests, or set credentials for interactive use."
+                )
+            from pydantic_ai.models.anthropic import AnthropicModel
+            from pydantic_ai.providers.anthropic import AnthropicProvider
+
+            model_name = self.model.partition(":")[2] or self.model
+            provider = AnthropicProvider(anthropic_client=client)
+            agent_model: Any = AnthropicModel(model_name, provider=provider)
+        else:
+            env_var = api_key_env(self.model)
+            if env_var and not os.environ.get(env_var):
+                raise RuntimeError(
+                    f"PydanticAILLMStep.evaluate requires {env_var} in the environment "
+                    f"for provider {provider_name!r}. Inject a MockLLMStep "
+                    "in tests, or set the env var for interactive use."
+                )
+            agent_model = self.model
+
         from pydantic_ai import Agent
 
         return Agent(
-            model=self.model,
+            model=agent_model,
             output_type=LLMJudgment,
             system_prompt=(
                 "You are a compliance-audit assistant. Return a JSON judgment "

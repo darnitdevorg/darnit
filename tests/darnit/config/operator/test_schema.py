@@ -92,3 +92,16 @@ def test_full_example_parses() -> None:
 def test_expiry_must_be_positive(days: int) -> None:
     with pytest.raises(ValidationError):
         _cfg(policy={"confirmation_expiry_days": days})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["auto", "env", "api_key"])
+def test_llm_credential_source_accepts_known_values(source: str) -> None:
+    cfg = _cfg(llm={"credential_source": source})
+    assert cfg.llm.credential_source == source
+
+
+@pytest.mark.unit
+def test_llm_credential_source_rejects_unknown_value() -> None:
+    with pytest.raises(ValidationError):
+        _cfg(llm={"credential_source": "invalid"})
