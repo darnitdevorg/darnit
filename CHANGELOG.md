@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could never select the org notice. `remediate_community_spec` now rejects a
   `coc_policy` or `governance_mode` outside the key's values, and
   `csl_onboard.py` reads its choices from the framework TOML (fixes #522).
+- Attestation subjects, `predicate.repository.url`, and the badge URL name the
+  audited repository with its own host and full namespace, from the `host`,
+  `owner`, and `repo` given or from the git remote as it spells them, instead
+  of always as a github.com path (fixes #155).
 - `darnit config migrate` writes `.project/darnit.yaml` through the same
   comment-preserving round trip as the other `.project/` writers, so comments,
   key order, and formatting already in the file are kept; only the migrated

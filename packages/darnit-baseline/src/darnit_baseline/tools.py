@@ -74,26 +74,28 @@ def _compact_result(r: dict[str, Any]) -> dict[str, Any]:
 def _detect_repository(repo_path: Path, *, prefer_upstream: bool = False) -> tuple[str, str, str | None]:
     """``(owner, repo, identity)`` detected from the checkout's git remotes.
 
-    ``identity`` is the remote's canonical ``host/namespace/name`` (None when
-    it cannot be read). With no usable remote, owner is "" and repo is the
-    directory name, as :func:`darnit.core.utils.detect_owner_repo` returns.
+    ``identity`` is the remote's ``host/namespace/name``, with the path spelled
+    as the remote spells it (None when it cannot be read). With no usable
+    remote, owner is "" and repo is the directory name, as
+    :func:`darnit.core.utils.detect_owner_repo` returns.
     """
     from darnit.core.utils import detect_repo_from_git
 
     info = detect_repo_from_git(str(repo_path), prefer_upstream=prefer_upstream)
     if not info:
         return "", repo_path.name, None
-    return info["owner"], info["repo"], info.get("identity")
+    return info["owner"], info["repo"], info.get("spelled_identity")
 
 
 def _repository_url(target: str | None, owner: str, repo: str, detected: tuple[str, str, str | None]) -> str:
     """The URL that names the audited repository in an attestation or badge (#155).
 
     The repository the caller named (``owner``/``repo`` and ``host``, the
-    run's ``target``) wins. Otherwise the URL is the git remote's canonical
-    identity, which keeps its host and full namespace (a GitLab subgroup is
-    not turned into a github.com path). Only when neither is known is it the
-    github.com form of ``owner``/``repo``.
+    run's ``target``) wins. Otherwise the URL is the git remote's identity,
+    which keeps its host, full namespace (a GitLab subgroup is not turned
+    into a github.com path), and the remote's spelling of the path, since an
+    attestation subject is matched as a string. Only when neither is known is
+    it the github.com form of ``owner``/``repo``.
     """
     if target:
         return f"https://{target}"

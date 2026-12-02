@@ -49,6 +49,23 @@ class TestRepositoryUrl:
         assert detected[:2] == ("octo", "hello")
         assert _repository_url(None, "octo", "hello", detected) == "https://github.com/octo/hello"
 
+    @pytest.mark.parametrize(
+        ("remote", "url"),
+        [
+            (
+                "https://github.com/WhiskeyTastingFoundation/WTF-Frontend.git",
+                "https://github.com/WhiskeyTastingFoundation/WTF-Frontend",
+            ),
+            ("git@GitHub.com:Octo/Hello.git", "https://github.com/Octo/Hello"),
+            ("https://token@gitlab.com/Group/Sub/Proj.git", "https://gitlab.com/Group/Sub/Proj"),
+        ],
+    )
+    def test_mixed_case_remote_keeps_its_spelling(self, tmp_path: Path, remote: str, url: str) -> None:
+        """Only the host is lowercased: a subject matched as a string must not change case."""
+        repo = _checkout(tmp_path, origin=remote)
+        detected = _detect_repository(repo)
+        assert _repository_url(None, detected[0], detected[1], detected) == url
+
     def test_identity_of_another_repository_is_not_used(self) -> None:
         """An owner or repo the caller gave without the other is not the remote's repository."""
         detected = ("me", "proj", "gitlab.com/me/proj")
