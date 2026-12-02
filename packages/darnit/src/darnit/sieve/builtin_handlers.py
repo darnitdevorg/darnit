@@ -1177,8 +1177,9 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
             Missing files are skipped. At most ``CONSULTATION_MAX_FILES``
             files are given; further existing files are listed in
             ``omitted_files``. Each is cut to ``CONSULTATION_MAX_CHARS``
-            characters with a marker in the text, and listed with its full
-            length in ``truncated_files`` (#485).
+            characters and listed with its full length in
+            ``truncated_files``; the marker saying so is added where the text
+            is shown, never to ``file_contents`` (#485).
 
             When `files_to_include` produces no file contents at all
             (empty $FOUND_FILE, missing literal paths, and no

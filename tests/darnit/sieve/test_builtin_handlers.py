@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from darnit.core.llm_step import truncation_marker
 from darnit.core.utils import clear_dir_entries_cache
 from darnit.remediation.plan import FileChange
 from darnit.sieve.builtin_handlers import (
@@ -30,6 +31,7 @@ from darnit.sieve.handler_registry import (
     HandlerResultStatus,
 )
 from darnit.sieve.orchestrator import _apply_cel_expr
+from darnit.trust.judgments import missing_excerpts
 
 # =============================================================================
 # Fixtures
@@ -1114,7 +1116,7 @@ class TestLlmEvalHandler:
         assert "not asked" in result.message
 
     def test_files_to_include_truncates_large_files(self, ctx, tmp_path):
-        """Files over 10,000 characters are cut, and the cut is marked and recorded (#485)."""
+        """Files over 10,000 characters are cut, and the cut is recorded (#485)."""
         big_file = tmp_path / "big.txt"
         big_file.write_text("x" * 20000)
 
@@ -1123,11 +1125,27 @@ class TestLlmEvalHandler:
             ctx,
         )
         consultation = result.details["consultation_request"]
-        content = consultation["file_contents"]["big.txt"]
-        assert content.startswith("x" * 10000)
-        assert content[10000:] == "\n\n[darnit: file truncated here; the first 10,000 of 20,000 characters are shown]\n"
+        assert consultation["file_contents"]["big.txt"] == "x" * 10000
         assert consultation["truncated_files"] == {"big.txt": 20000}
         assert result.evidence["truncated_files"] == {"big.txt": 20000}
+
+    @pytest.mark.parametrize(
+        "excerpt",
+        [
+            truncation_marker(20000),
+            f"end of the shown text {truncation_marker(20000)}",
+        ],
+        ids=["marker-only", "spanning-the-cut"],
+    )
+    def test_truncation_marker_cannot_be_cited(self, ctx, tmp_path, excerpt):
+        """The marker is darnit's text, not the project's, so citing it fails (#485)."""
+        tail = "end of the shown text"
+        (tmp_path / "big.txt").write_text("x" * (10000 - len(tail)) + tail + "y" * 10000)
+        result = llm_eval_handler({"prompt": "Evaluate", "files_to_include": ["big.txt"]}, ctx)
+        consultation = result.details["consultation_request"]
+
+        assert missing_excerpts([tail], consultation) == []
+        assert missing_excerpts([excerpt], consultation) == [excerpt]
 
     def test_files_within_the_limit_are_not_marked(self, ctx, tmp_path):
         (tmp_path / "small.txt").write_text("x" * 10000)

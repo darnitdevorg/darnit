@@ -25,19 +25,20 @@ CONSULTATION_MAX_CHARS = 10_000
 
 
 def bound_file_text(text: str) -> tuple[str, int | None]:
-    """Cut ``text`` to :data:`CONSULTATION_MAX_CHARS`, saying so in the text (#485).
+    """Cut ``text`` to :data:`CONSULTATION_MAX_CHARS` (#485).
 
-    Returns the text to send and, when it was cut, the original length in
-    characters. The marker is part of the content, so the model and anyone
-    reading the consultation can see that the rest of the file was not given.
+    Returns the cut text and, when it was cut, the original length in
+    characters. Only the file's own text is returned: citations are checked
+    against it, so darnit's :func:`truncation_marker` is never part of it.
     """
     if len(text) <= CONSULTATION_MAX_CHARS:
         return text, None
-    marker = (
-        f"\n\n[darnit: file truncated here; the first {CONSULTATION_MAX_CHARS:,} of "
-        f"{len(text):,} characters are shown]\n"
-    )
-    return text[:CONSULTATION_MAX_CHARS] + marker, len(text)
+    return text[:CONSULTATION_MAX_CHARS], len(text)
+
+
+def truncation_marker(total: int) -> str:
+    """What is shown after the cut text of a file that has ``total`` characters (#485)."""
+    return f"[darnit: file truncated here; the first {CONSULTATION_MAX_CHARS:,} of {total:,} characters are shown]"
 
 
 class ConsultationRequest(BaseModel):
@@ -55,6 +56,8 @@ class ConsultationRequest(BaseModel):
     # supporting context. Optional so non-sieve callers stay unaffected.
     gathered_evidence: dict[str, Any] = {}
     file_contents: dict[str, str] = {}
+    #: Files in ``file_contents`` that were cut, mapped to their full length (#485).
+    truncated_files: dict[str, int] = {}
     analysis_hints: list[str] = []
     confidence_threshold: float | None = None
 
@@ -179,16 +182,21 @@ class PydanticAILLMStep:
             parts.extend(["", "Evidence from prior passes:"])
             for k, v in request.gathered_evidence.items():
                 parts.append(f"- {k}: {v}")
-        # File contents pre-read by the sieve (already bounded and marked).
+        # File contents pre-read by the sieve (already bounded); a cut file is
+        # followed by a marker that is not part of its content.
         for name, content in request.file_contents.items():
             parts.extend(["", f"--- {name} ---", content])
+            if name in request.truncated_files:
+                parts.extend(["", truncation_marker(request.truncated_files[name])])
         # File paths the caller wants the LLM to read directly, bounded the same way.
         for path in request.files_to_include[:CONSULTATION_MAX_FILES]:
             try:
-                content, _ = bound_file_text(path.read_text(encoding="utf-8", errors="ignore"))
-                parts.extend(["", f"--- {path.name} ---", content])
+                content, total = bound_file_text(path.read_text(encoding="utf-8", errors="ignore"))
             except OSError:
                 continue
+            parts.extend(["", f"--- {path.name} ---", content])
+            if total is not None:
+                parts.extend(["", truncation_marker(total)])
         user_prompt = "\n".join(parts)
 
         result = await self._agent.run(user_prompt)

@@ -348,6 +348,7 @@ class HarnessRun:
             max_tokens=4096,
             gathered_evidence=consultation_request.get("gathered_evidence", {}) or {},
             file_contents=consultation_request.get("file_contents", {}) or {},
+            truncated_files=consultation_request.get("truncated_files", {}) or {},
             analysis_hints=consultation_request.get("analysis_hints", []) or [],
             confidence_threshold=consultation_request.get("confidence_threshold"),
         )
