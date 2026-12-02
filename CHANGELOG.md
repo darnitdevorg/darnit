@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
+- `llm_eval` no longer asks a model about a document when none of the files
+  the step reads exists, and a file cut to 10,000 characters is now listed in
+  `truncated_files` and shown to the model with a note saying so. The note is
+  not part of the file's content, so a judgment cannot cite it (fixes #485).
 
 ### Added
 
