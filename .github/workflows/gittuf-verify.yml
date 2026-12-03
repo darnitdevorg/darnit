@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+name: gittuf Verification
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gittuf-verify:
+    if: github.repository == 'darnitdevorg/darnit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install gittuf
+        uses: gittuf/gittuf-installer@f3f980c73becd7402e78cb18a7ae31b7d9895817
+        with:
+          gittuf-version: '0.18.0'
+
+      - name: Clone and verify main
+        env:
+          REPOSITORY: ${{ github.repository }}
+          GITTUF_DEV: '1'
+          GITTUF_STORER: go-git
+        run: |
+          # Allow the GitHub app time to publish metadata after the push.
+          sleep 10
+          gittuf clone "https://github.com/$REPOSITORY" verified-repository
+          cd verified-repository
+          gittuf verify-ref refs/heads/main --verbose
