@@ -462,7 +462,6 @@ The MCP server respects these environment variables:
 |----------|-------------|---------|
 | `GITHUB_TOKEN` | GitHub API token for repo checks | From `gh auth` |
 | `DARNIT_LOG_LEVEL` | Logging level (DEBUG, INFO, WARN) | INFO |
-| `DARNIT_CACHE_TTL` | Cache time-to-live in seconds | 300 |
 
 ## Security
 
@@ -495,6 +494,11 @@ A plugin left out of `allowed` is not loaded by `darnit audit`, `run`, `harness`
 For comprehensive security guidance, see [docs/SECURITY_GUIDE.md](docs/SECURITY_GUIDE.md).
 
 To report security vulnerabilities, see [SECURITY.md](SECURITY.md).
+
+## Audit cache
+
+See the [audit cache guide](docs/audit-cache.md) for cache locations, expiry,
+invalidation, configuration, and concurrency limits.
 
 ## Development
 
