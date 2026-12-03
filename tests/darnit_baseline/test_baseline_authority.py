@@ -14,13 +14,14 @@ from darnit.config.control_loader import load_controls_from_effective
 from darnit.config.merger import load_effective_config_by_name
 from darnit.core.discovery import get_implementation, register_implementation_handlers
 from darnit.sieve.handler_registry import effective_outcomes, get_sieve_handler_registry
-from tests.darnit_baseline.corpus.runner import (
+from darnit.testing.corpus import (
     CorpusReport,
     gate,
     load_framework,
     load_known_false_pass,
     run_corpus,
 )
+from tests.darnit_baseline.corpus.runner import CORPUS_ROOT, KNOWN_FALSE_PASS_FILE
 
 FRAMEWORK = "openssf-baseline"
 EXISTENCE_CONTROLS = {"OSPS-LE-03.01", "OSPS-QA-02.01", "OSPS-QA-05.01", "OSPS-QA-05.02"}
@@ -97,7 +98,7 @@ def test_no_exec_step_calls_the_platform_api(controls: list) -> None:
 
 @pytest.fixture(scope="module")
 def report() -> CorpusReport:
-    return run_corpus(load_framework(FRAMEWORK))
+    return run_corpus(load_framework(FRAMEWORK), CORPUS_ROOT)
 
 
 def test_corpus_has_zero_false_pass(report: CorpusReport) -> None:
@@ -105,7 +106,7 @@ def test_corpus_has_zero_false_pass(report: CorpusReport) -> None:
 
 
 def test_known_false_pass_list_is_empty_for_baseline(report: CorpusReport) -> None:
-    known = [k for k in load_known_false_pass() if k.framework == FRAMEWORK]
+    known = [k for k in load_known_false_pass(KNOWN_FALSE_PASS_FILE) if k.framework == FRAMEWORK]
     assert not known
     unexpected, stale = gate(report, known)
     assert not unexpected and not stale

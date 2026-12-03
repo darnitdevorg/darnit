@@ -4,10 +4,16 @@ Small repositories with human-labelled expected outcomes per control. The
 corpus measures every verification step and gates when a step may conclude
 PASS (feature 041, `docs/architecture/framework-design.md` section 5.5).
 
+The runner itself is framework-neutral and ships in `darnit-core` as
+`darnit.testing.corpus`, so any plugin can use it. This directory holds only
+the OpenSSF Baseline fixtures and its allowlist; see
+[Testing your plugin](../../../docs/plugin-authoring/testing-your-plugin.md)
+for the shared toolkit.
+
 ## Running it
 
 ```text
-uv run pytest tests/darnit_baseline/corpus/ -v             # the gate and runner self-tests
+uv run pytest tests/darnit_baseline/corpus/ -v             # the gate
 uv run python scripts/corpus_report.py --format markdown   # the report (or --format json)
 ```
 
@@ -19,15 +25,16 @@ gate fails.
 ```text
 tests/darnit_baseline/corpus/
 |-- README.md
-|-- runner.py               # loads fixtures, runs the sieve, measures steps
+|-- runner.py               # compatibility shim; the toolkit lives in darnit.testing
 |-- test_corpus.py          # the gate for openssf-baseline
-|-- test_runner.py          # runner self-tests on a synthetic framework
+|-- test_runner_compat.py   # the old import path still works
 |-- known_false_pass.toml   # tolerated false PASS results (empty since US5)
 `-- <fixture>/
     |-- labels.toml         # expected outcomes and platform recordings (required)
     `-- <repository files>  # the fixture's file tree, as a plain directory
 ```
 
+The toolkit's own self-tests live in `tests/darnit/testing/test_corpus.py`.
 A fixture is a plain directory; it does not need to be a git repository.
 Adding a fixture requires only its files and its `labels.toml`; no code
 change.
@@ -53,7 +60,7 @@ change.
 | `docs-adoc` | All documentation in README.adoc (#702) |
 
 The reproducibility framework has its own corpus in
-`tests/darnit_amber/corpus/`, measured by the same runner and gated by
+`tests/darnit_amber/corpus/`, measured by the same shared toolkit and gated by
 `tests/darnit_amber/test_repro_corpus_gate.py`. Its `text-signals-only`
 fixture is the #453 reproduction: workflow text that mentions signing or sets
 `SOURCE_DATE_EPOCH` without the property.

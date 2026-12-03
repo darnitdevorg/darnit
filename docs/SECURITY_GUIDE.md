@@ -469,7 +469,7 @@ Each control is verified by an ordered list of steps. Every step type has a **ce
 | `llm_eval`, `manual` | Nothing |
 | Plugin handlers | What they register (`ceiling=...`); nothing if they register no ceiling |
 
-A step may narrow its ceiling with `concludes`, but may widen it only with a recorded `promotion` that cites a measurement on the adversarial fixture corpus (`tests/darnit_baseline/corpus/`); a widening without one is rejected when controls load. An outcome a step may not conclude is kept as evidence and evaluation continues. A pattern miss is inconclusive unless the step declares `fail_on_miss`. When no step concludes, the control is WARN (needs verification).
+A step may narrow its ceiling with `concludes`, but may widen it only with a recorded `promotion` that cites a measurement on the adversarial fixture corpus (the shared toolkit in `darnit.testing.corpus`, used by `tests/darnit_baseline/corpus/`); a widening without one is rejected when controls load. An outcome a step may not conclude is kept as evidence and evaluation continues. A pattern miss is inconclusive unless the step declares `fail_on_miss`. When no step concludes, the control is WARN (needs verification).
 
 When reviewing a framework TOML or plugin change, treat any new `existence = true`, `promotion`, `fail_on_miss`, `fail_on_status`, or plugin `ceiling` as a change to what darnit is willing to claim, and check it against the corpus report (`uv run python scripts/corpus_report.py --format markdown`). CI fails on any false PASS by a step allowed to conclude PASS.
 

@@ -203,8 +203,17 @@ def test_cel_expression_with_json_output():
 - Mock external services (GitHub API, network calls); see [Network and external tools](#network-and-external-tools)
 - Keep tests fast — no network calls in unit tests
 
+## Testing a plugin's checks against a corpus
+
+`darnit-core` ships a framework-neutral corpus toolkit (`darnit.testing`) for
+testing checks against known examples and measuring their reliability. It runs
+offline and deterministically, and gates when a step may conclude `PASS`. See
+[Testing your plugin's checks](../plugin-authoring/testing-your-plugin.md) for
+the fixture format and a worked gate.
+
 ## Next Steps
 
 - [Development Workflow](development-workflow.md) — Pre-commit checklist
 - [Framework Development](framework-development.md) — Understanding the codebase
+- [Testing your plugin's checks](../plugin-authoring/testing-your-plugin.md) — Corpus toolkit for plugins
 - Back to [Getting Started](README.md)

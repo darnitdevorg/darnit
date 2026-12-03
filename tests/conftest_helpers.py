@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from darnit.testing.stand_in import write_stand_in_tool
+
 if TYPE_CHECKING:
     import pytest
 
@@ -31,25 +33,6 @@ def assert_unchanged(root: Path, before: dict[str, str | None]) -> None:
     assert not (created or deleted or modified), (
         f"repository changed: created={created} modified={modified} deleted={deleted}"
     )
-
-
-def write_stand_in_tool(bin_dir: Path, name: str, *, stdout: str = "", exit_code: int = 0, script: str = "") -> Path:
-    """Write an executable ``bin_dir/name`` standing in for a real tool such as ``zizmor``.
-
-    It runs ``script`` (POSIX sh, with the tool's arguments as ``$@``),
-    then writes ``stdout`` exactly (nothing when empty) and exits with
-    ``exit_code``.
-    """
-    lines = ["#!/bin/sh", script]
-    if stdout:
-        output = bin_dir / f"{name}.stdout"
-        output.write_text(stdout, encoding="utf-8")
-        lines.append(f"cat '{output}'")
-    lines.append(f"exit {exit_code}")
-    tool = bin_dir / name
-    tool.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    tool.chmod(0o755)
-    return tool
 
 
 def stand_in_tool(

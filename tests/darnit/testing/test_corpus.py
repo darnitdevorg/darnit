@@ -1,11 +1,11 @@
-"""Self-tests for the corpus runner (feature 041 T038).
+"""Self-tests for the framework-neutral corpus toolkit.
 
-A synthetic framework, independent of the Baseline TOML, checks that the
-runner fails on a false PASS by a promoted step and names the step and the
+A synthetic framework, independent of any plugin's TOML, checks that the
+toolkit fails on a false PASS by a promoted step and names the step and the
 fixture, that a fixture directory holding only ``labels.toml`` is measured
-with no code change, that platform recordings are served offline, and that
-a fixture's stand-in tools and plugin registrations (feature 044) take effect
-only for that fixture.
+with no code change, that platform recordings are served offline, and that a
+fixture's stand-in tools and plugin registrations take effect only for that
+fixture.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.darnit_baseline.corpus.runner import (
+from darnit.testing.corpus import (
     CorpusError,
     Framework,
     KnownFalsePass,
