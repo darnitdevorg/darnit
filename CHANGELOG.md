@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the `llm_eval` handler, support `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints` to select the prompt by scanning each included file's full content (independently of the 10KB model context cap), and configure `OSPS-SA-03.02` with `generated_marker = "<!-- darnit:verification-prompt-block -->"` so human-authored threat models are judged on coverage and specificity while long generated threat models still select the generator prompt (fixes #651).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
