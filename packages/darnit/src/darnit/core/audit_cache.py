@@ -318,10 +318,15 @@ def read_audit_cache(
     if isinstance(timestamp_str, str):
         try:
             cached_time = datetime.fromisoformat(timestamp_str)
+            # A timezone-free timestamp parses but cannot be subtracted from an
+            # aware datetime. Treat it like any other malformed entry: a miss,
+            # not a crash (#813).
+            if cached_time.tzinfo is None:
+                raise ValueError("timestamp has no timezone")
             if (datetime.now(UTC) - cached_time).total_seconds() > ttl_seconds:
                 logger.debug("Audit cache expired per TTL (%s seconds)", ttl_seconds)
                 return None
-        except ValueError:
+        except (TypeError, ValueError):
             logger.debug("Audit cache has invalid timestamp: %s", timestamp_str)
             return None
     else:
