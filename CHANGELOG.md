@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   matching the existing SARIF `helpUri` values. A test keeps these TOML
   values in step with `[metadata] spec_version` and the SARIF helpers
   (part of #494).
+- `llm_eval` no longer asks a model about a document when none of the files
+  the step reads exists, and a file cut to 10,000 characters is now listed in
+  `truncated_files` and shown to the model with a note saying so. The note is
+  not part of the file's content, so a judgment cannot cite it (fixes #485).
 - Remediation templates state a test command or link a file only when the
   repository scan found it or the same run writes it; otherwise, they leave
   a marked TODO gap (fixes #751).
