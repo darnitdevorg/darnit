@@ -280,6 +280,13 @@ handler = "my_tool"
 description = "Run my custom tool"
 ```
 
+## Testing your checks
+
+`darnit-core` ships a framework-neutral corpus toolkit (`darnit.testing`) so a
+plugin can test its checks against known examples and measure their
+reliability. The example plugin includes a starter corpus and gate you can
+copy. See [Testing your plugin's checks](../plugin-authoring/testing-your-plugin.md).
+
 ## Reference Implementation
 
 The OpenSSF Baseline implementation (`packages/darnit-baseline/`) is the canonical example:

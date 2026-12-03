@@ -46,19 +46,21 @@ async def test_valid_framework_hello_structure() -> None:
     data = json.loads(raw)
 
     assert data["framework"] == "hello"
-    assert data["total"] == 1
+    assert data["total"] == 2
     assert "level_1" in data
 
     lvl1 = data["level_1"]
-    assert lvl1["count"] == 1
+    assert lvl1["count"] == 2
     assert lvl1["domains"] == ["HELLO"]
-    assert len(lvl1["controls"]) == 1
+    assert len(lvl1["controls"]) == 2
 
-    ctrl = lvl1["controls"][0]
-    assert ctrl["id"] == "HELLO-01.01"
-    assert ctrl["name"] == "ReadmeExists"
-    assert "README" in ctrl["description"]
-    assert ctrl["domain"] == "HELLO"
+    controls = {ctrl["id"]: ctrl for ctrl in lvl1["controls"]}
+    assert controls["HELLO-01.01"]["name"] == "ReadmeExists"
+    assert "README" in controls["HELLO-01.01"]["description"]
+    assert controls["HELLO-01.01"]["domain"] == "HELLO"
+    assert controls["HELLO-02.01"]["name"] == "LicenseExists"
+    assert "license" in controls["HELLO-02.01"]["description"].lower()
+    assert controls["HELLO-02.01"]["domain"] == "HELLO"
 
 
 @pytest.mark.unit
@@ -105,7 +107,7 @@ async def test_merges_python_registry_controls(monkeypatch: pytest.MonkeyPatch) 
     raw = await builtin_list_controls(_framework_name="hello")
     data = json.loads(raw)
 
-    assert data["total"] == 2
+    assert data["total"] == 3
     assert "level_2" in data
     assert data["level_2"]["count"] == 1
     assert data["level_2"]["controls"][0]["id"] == "CUSTOM-99.99"

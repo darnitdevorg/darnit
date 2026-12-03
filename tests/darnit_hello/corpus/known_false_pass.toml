@@ -1,0 +1,15 @@
+# False PASS results the gate tolerates, each with the task that removes it.
+#
+# The hello corpus has none: both controls are fully deterministic. When you
+# copy this directory, add an entry only for a known false PASS that a
+# tracked task will fix. The gate fails when an entry no longer occurs, so
+# this list only shrinks.
+#
+# [[known]]
+# framework = "hello"
+# fixture = "placeholder"
+# control = "HELLO-01.01"
+# step = 0
+# handler = "file_exists"
+# task = "T123"
+# why = "the content step that supersedes the presence step has not landed"

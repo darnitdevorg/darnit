@@ -1,0 +1,10 @@
+[fixture]
+description = "A README that explains the project and a license file."
+
+[labels."HELLO-01.01"]
+expected = "PASS"
+why = "README.md explains the project and how to use it."
+
+[labels."HELLO-02.01"]
+expected = "PASS"
+why = "LICENSE is present at the repository root."

@@ -49,13 +49,28 @@ class TestHelloImplementation:
 
     @pytest.mark.unit
     def test_framework_toml_controls(self, impl: HelloImplementation) -> None:
-        controls = _framework_controls(impl)
-        assert len(controls) == 1
-        control = controls[0]
-        assert control.control_id == "HELLO-01.01"
-        assert control.name == "ReadmeExists"
-        assert control.level == 1
-        assert control.domain == "HELLO"
+        controls = {control.control_id: control for control in _framework_controls(impl)}
+        assert set(controls) == {"HELLO-01.01", "HELLO-02.01"}
+
+        readme = controls["HELLO-01.01"]
+        assert readme.name == "ReadmeExists"
+        assert readme.level == 1
+        assert readme.domain == "HELLO"
+
+        license_control = controls["HELLO-02.01"]
+        assert license_control.name == "LicenseExists"
+        assert license_control.level == 1
+        assert license_control.domain == "HELLO"
+
+    @pytest.mark.unit
+    def test_license_control_allows_a_presence_step_to_conclude(self, impl: HelloImplementation) -> None:
+        from darnit.sieve.handler_registry import effective_outcomes, get_sieve_handler_registry
+
+        controls = {control.control_id: control for control in _framework_controls(impl)}
+        invocations = controls["HELLO-02.01"].metadata["handler_invocations"]
+        info = get_sieve_handler_registry().get(invocations[0].handler)
+        assert info is not None
+        assert "pass" in effective_outcomes(info, invocations[0])
 
 
 class TestHelloDiscoveryEntryPoints:

@@ -18,7 +18,7 @@ name = "hello"
 display_name = "Hello — Minimal Darnit Plugin"
 version = "0.1.0"
 spec_version = "hello v0.1"
-description = "A single-control plugin that exists to document the packaging path."
+description = "A minimal two-control plugin that exists to document the packaging path."
 
 # -----------------------------------------------------------------------------
 # (Optional) MCP integration. The framework wires up an audit tool per
@@ -27,7 +27,7 @@ description = "A single-control plugin that exists to document the packaging pat
 # -----------------------------------------------------------------------------
 [mcp]
 name = "hello"
-description = "Run the hello plugin's single example control."
+description = "Run the hello plugin's two example controls."
 
 [mcp.tools.audit_hello]
 builtin = "audit"
@@ -86,3 +86,20 @@ how to use it. This file was auto-created by darnit-hello's
 HELLO-01.01 remediation.)
 """
 description = "Create a minimal README stub at the repo root."
+
+# -----------------------------------------------------------------------------
+# A second control shows the `existence = true` ceiling. HELLO-01.01 requires a
+# README that *documents* the project, so finding the file is evidence and
+# evaluation continues. HELLO-02.01 requires only that a license file is
+# present, so the same `file_exists` handler may conclude PASS here.
+# -----------------------------------------------------------------------------
+[controls."HELLO-02.01"]
+name = "LicenseExists"
+description = "Repository must include a license file at the repository root."
+tags = { level = 1, domain = "HELLO" }
+
+[[controls."HELLO-02.01".passes]]
+handler = "file_exists"
+files = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"]
+existence = true
+description = "A license file is present at the repo root."

@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 class HelloImplementation:
-    """A single-control compliance implementation for documentation purposes.
+    """A minimal two-control compliance implementation for documentation purposes.
 
     The framework discovers this class via the `register()` entry point in
     `__init__.py`. At audit time, it loads the controls from the TOML file
@@ -74,7 +74,7 @@ class HelloImplementation:
         with `darnit.sieve.handler_registry.get_sieve_handler_registry()`, and
         its MCP tool handlers with `darnit.core.handlers.get_handler_registry()`;
         see docs/packaging-plugins.md. Registering at module import instead
-        works, but the framework cannot see it. This example's single control
-        uses only built-in step types, so there is nothing to register.
+        works, but the framework cannot see it. This example's controls use
+        only built-in step types, so there is nothing to register.
         """
         return None

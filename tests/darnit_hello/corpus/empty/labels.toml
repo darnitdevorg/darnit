@@ -1,0 +1,10 @@
+[fixture]
+description = "A repository with no README and no license file."
+
+[labels."HELLO-01.01"]
+expected = "FAIL"
+why = "No README file at the repository root."
+
+[labels."HELLO-02.01"]
+expected = "FAIL"
+why = "No license file at the repository root."

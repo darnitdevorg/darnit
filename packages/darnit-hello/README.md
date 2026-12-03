@@ -6,9 +6,10 @@ For the step-by-step packaging guide, see [`docs/packaging-plugins.md`](https://
 
 ## What it contains
 
-- One control: **`HELLO-01.01 ReadmeExists`** — verifies the repository has a top-level `README` file.
+- Two controls: **`HELLO-01.01 ReadmeExists`** — verifies the repository has a top-level `README` file — and **`HELLO-02.01 LicenseExists`**, which shows the `existence = true` ceiling for a requirement that a file is literally present.
 - One remediation: auto-creates a stub `README.md` if missing.
 - One MCP tool: `audit_hello`, an alias for the built-in `audit`.
+- A starter corpus in [`tests/darnit_hello/corpus/`](https://github.com/darnitdevorg/darnit/tree/main/tests/darnit_hello/corpus) and a gate in `tests/darnit_hello/test_hello_corpus.py`, using the shared `darnit.testing` toolkit.
 
 Everything is defined in `hello.toml`. The Python side is the absolute minimum to satisfy the `darnit.core.plugin.ComplianceImplementation` protocol:
 
@@ -28,10 +29,26 @@ pip install -e packages/darnit-hello
 # Confirm darnit discovers it
 darnit list-controls --implementation hello
 # → HELLO-01.01 ReadmeExists
+# → HELLO-02.01 LicenseExists
 
 # Run the audit
 darnit audit --implementation hello
 ```
+
+## Testing your checks
+
+The plugin ships with a small adversarial corpus and a gate:
+
+```bash
+uv run pytest tests/darnit_hello/corpus/ -v
+```
+
+The fixtures label each control `PASS`, `FAIL`, `NOT_PASS`, or `N/A`, and the
+gate fails when a step allowed to conclude `PASS` claims a false `PASS`. Copy
+the corpus directory and `test_hello_corpus.py` into your own plugin; the
+runner is framework-neutral and lives in `darnit-core` as `darnit.testing`.
+See [Testing your plugin's checks](https://github.com/darnitdevorg/darnit/blob/main/docs/plugin-authoring/testing-your-plugin.md)
+for the fixture format.
 
 ## Using as a starting point
 

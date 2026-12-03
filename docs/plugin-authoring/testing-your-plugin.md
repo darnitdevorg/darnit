@@ -23,6 +23,10 @@ It is framework-neutral: it reads your framework's controls through the same
 loader the audit uses, runs them against a directory of fixtures, and compares
 the results with the fixture's human labels.
 
+> **Worked example:** [`packages/darnit-hello/`](../../packages/darnit-hello/)
+> ships a three-fixture corpus and a gate in `tests/darnit_hello/`. Copy that
+> directory and its test module as the starting point for your own plugin.
+
 ## How it works
 
 A **fixture** is a plain directory containing a small repository and a

@@ -1,0 +1,10 @@
+[fixture]
+description = "A README that says only TODO, and no license file."
+
+[labels."HELLO-01.01"]
+expected = "NOT_PASS"
+why = "A README that says only TODO does not document the project."
+
+[labels."HELLO-02.01"]
+expected = "FAIL"
+why = "No license file at the repository root."
