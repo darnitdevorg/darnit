@@ -1201,6 +1201,10 @@ def generate_threat_model(
     if not repo_path.exists():
         return f"❌ Error: Repository path not found: {repo_path}"
 
+    # Name the repository the caller asked about, not the checkout's origin
+    # remote or directory (#754).
+    repository = f"{owner}/{repo}" if owner and repo else None
+
     relative: str | None = None
     if output_path:
         try:
@@ -1240,6 +1244,7 @@ def generate_threat_model(
                 overflow=overflow,
                 options=options,
                 cli_families=cli_families,
+                repository=repository,
             )
 
         if relative is not None:

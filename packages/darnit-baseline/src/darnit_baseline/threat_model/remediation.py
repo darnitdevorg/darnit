@@ -322,6 +322,9 @@ def generate_threat_model_handler(
         return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
     local_path = context.local_path
+    # Prefer the identity the caller audited (#754): a checkout without a
+    # remote, or of a fork, must not be named from its origin URL or directory.
+    repository = f"{context.owner}/{context.repo}" if context.owner and context.repo else None
     root = os.path.realpath(local_path)
     full_path = os.path.join(local_path, path)
     overwrite = bool(config.get("overwrite", False))
@@ -453,6 +456,7 @@ def generate_threat_model_handler(
                 overflow_hint=overflow_hint,
                 repo_path=local_path,
                 cli_families=ts_output.cli_families,
+                repository=repository,
             ),
             posixpath.join(output_dir, "data-flow.md"): render_data_flow(result=result, options=options),
             posixpath.join(output_dir, "raw-findings.json"): render_raw_json(
@@ -460,6 +464,7 @@ def generate_threat_model_handler(
                 all_findings=ranked,
                 sidecar_matches=sidecar_matches,
                 repo_path=local_path,
+                repository=repository,
             ),
         }
         # Per-class detail files: findings/<slug>.md

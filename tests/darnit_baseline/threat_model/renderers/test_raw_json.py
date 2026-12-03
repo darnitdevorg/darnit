@@ -102,6 +102,12 @@ class TestRawJsonMetadata:
         data = json.loads(render_raw_json(result, [], {}, repo_path=str(project_dir)))
         assert data["metadata"]["repository"] == "custom-service"
 
+    def test_repository_explicit_identity_wins(self) -> None:
+        """The caller-provided ``owner/repo`` wins over the directory name (#754)."""
+        result = DiscoveryResult()
+        data = json.loads(render_raw_json(result, [], {}, repository="whiskeytastingfoundation/wtf-frontend"))
+        assert data["metadata"]["repository"] == "whiskeytastingfoundation/wtf-frontend"
+
 
 class TestRawJsonFindings:
     """Candidate findings and sidecar mitigation serialization tests."""

@@ -84,6 +84,25 @@ class TestDynamicGeneration:
         assert "Threat Model Report" in content
         assert "Top Risks" in content
 
+    def test_threat_model_names_the_called_repository(self, tmp_path):
+        """The caller-provided owner/repo wins over the checkout's origin (#754).
+
+        A checkout without a git remote (or of a fork) must be named by the
+        identity the audit was run for, not by its origin URL or directory.
+        """
+        config = {"path": "THREAT_MODEL.md", "overwrite": False}
+        context = _make_context(str(tmp_path))
+
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "app.py").write_text("# empty app\n")
+
+        result = _run(config, context)
+        assert result.status == HandlerResultStatus.PASS
+
+        change = _planned(result).get("THREAT_MODEL.md")
+        assert change is not None
+        assert "test-org/test-repo" in (change.content or "")
+
     def test_writes_report_even_with_no_assets(self, tmp_path):
         config = {"path": "THREAT_MODEL.md", "overwrite": False}
         context = _make_context(str(tmp_path))

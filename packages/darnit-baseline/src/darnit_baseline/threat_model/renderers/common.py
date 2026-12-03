@@ -106,12 +106,16 @@ def query_id_to_slug(query_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def repo_display_name(repo_path: str) -> str:
+def repo_display_name(repo_path: str, repository: str | None = None) -> str:
     """Derive a safe display name for the repository.
 
-    Tries git remote URL first (``owner/repo``), then falls back to the
-    directory basename.  Never leaks an absolute local path.
+    An explicit ``owner/repo`` from the caller wins: it is the identity the
+    audit was run for, so a checkout without a remote, or of a fork, must not
+    rename it. Otherwise try the git remote URL (``owner/repo``), then fall
+    back to the directory basename. Never leaks an absolute local path.
     """
+    if repository:
+        return repository
     try:
         proc = subprocess.run(  # noqa: S603,S607
             ["git", "-C", repo_path, "remote", "get-url", "origin"],

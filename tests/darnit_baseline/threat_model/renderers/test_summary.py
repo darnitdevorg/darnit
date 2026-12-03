@@ -117,6 +117,18 @@ class TestT016Summary:
         assert "## Executive Summary" in output
         assert "## Top Risks" in output
 
+    def test_repository_explicit_identity_wins(self) -> None:
+        """The caller-provided ``owner/repo`` wins over the directory name (#754)."""
+        groups = [_make_group()]
+        output = render_summary(
+            groups,
+            {},
+            _empty_result,
+            GeneratorOptions(),
+            repository="whiskeytastingfoundation/wtf-frontend",
+        )
+        assert "`whiskeytastingfoundation/wtf-frontend`" in output
+
     def test_top_risks_one_row_per_group(self) -> None:
         groups = [_make_group(query_id=f"python.sink.type{i}", title=f"Finding class {i}") for i in range(5)]
         output = render_summary(groups, {}, _empty_result, GeneratorOptions())
