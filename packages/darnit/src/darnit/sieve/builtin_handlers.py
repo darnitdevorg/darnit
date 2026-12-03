@@ -420,6 +420,29 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     env_extra = config.get("env", {})
     cwd = config.get("cwd", context.local_path)
 
+    # A checkout with no remote has no owner or repo (detect_owner_repo
+    # returns ""). Running `gh api /repos//name/...` turns a missing identity
+    # into a live request whose failure mode (resolution, auth, timeout) makes
+    # the step flap between outcomes (#334). Mirror gh_api: an unknown
+    # identity is an unavailable measurement, never a declared failure.
+    missing = [
+        var
+        for var, val in (("$OWNER", context.owner), ("$REPO", context.repo))
+        if not val and any(var in arg for arg in command)
+    ]
+    if missing:
+        message = (
+            f"Command {command} needs {' and '.join(missing)}, but no repository "
+            "owner or name is known (no git remote, and none was given)"
+        )
+        _log_environmental_failure(context.control_id, "exec", "unavailable", message)
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message=message,
+            evidence={"command": command},
+            error_class="unavailable",
+        )
+
     # Substitute variables in command
     substitutions = {
         "$OWNER": context.owner,

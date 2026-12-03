@@ -378,6 +378,21 @@ class TestExecHandler:
         assert result.status == HandlerResultStatus.PASS
         assert "testorg/testrepo/main" in result.evidence["stdout"]
 
+    def test_error_when_owner_or_repo_is_unknown(self, tmp_path):
+        """A checkout with no remote must not run a malformed /repos//... command (#334)."""
+        no_remote = HandlerContext(
+            local_path=str(tmp_path),
+            owner="",
+            repo="",
+            default_branch="main",
+            control_id="TEST-01",
+        )
+        result = exec_handler({"command": ["gh", "api", "/repos/$OWNER/$REPO/license"]}, no_remote)
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert "no repository owner or name is known" in result.message
+
     def test_path_substitution(self, ctx):
         result = exec_handler(
             {"command": ["echo", "$PATH"]},
