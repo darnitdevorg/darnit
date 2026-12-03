@@ -134,12 +134,24 @@ class HarnessState(BaseModel):
     feedback_questions: list[FeedbackQuestionModel] = []
     remediation_results: list[dict[str, Any]] = []
 
+    # Execute plan: recorded commands from a prior audit run that require
+    # operator re-approval before re-execution (feature 025 T055).
+    execute_plan: list[dict[str, Any]] = []
+
+    # Index into execute_plan of the next command to re-approve/re-run.
+    execute_plan_index: int = 0
+
     # RFC-0001 Stage 1 addition: per-control ordered log of every step's
     # contribution, with the step's authority preserved for audit trail.
     evidence: dict[str, list[EvidenceItem]] = {}
 
     # Terminal state
     error: str | None = None
+
+    # Execute result from the most recently re-approved command.
+    execute_digest: str | None = None
+    execute_outcome: str | None = None
+    execute_reasoning: str = ""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -342,6 +354,22 @@ def next_action(state: HarnessState) -> ActionPlan | None:
             expected_result_kind="pipeline_phase",
         )
 
+    # Execute a recorded command from the audited project (feature 025 T055;
+    # framework-design 15.8). When the plan records a command that was run
+    # during a prior audit, the operator must re-approve it before it executes.
+    if state.execute_plan and state.execute_plan_index < len(state.execute_plan):
+        execute = state.execute_plan[state.execute_plan_index]
+        return ActionPlan(
+            step=StrategyStep(
+                id=_step_id_for("execute", state.current_position),
+                integration="execute",
+                authority="dispositive",
+            ),
+            control_id=execute.get("control_id", ""),
+            position=state.current_position,
+            expected_result_kind="handler_result",
+        )
+
     # Nothing left to do.
     return None
 
@@ -430,6 +458,14 @@ def submit_result(
 
     elif integration == "remediate":
         new_state.remediation_results = list(result.get("remediation_results", []))
+
+    elif integration == "execute":
+        # Result from an execute step: records the command digest and outcome.
+        # The operator had already approved the digest in the plan; the result
+        # is stored so the run manifest can re-check it.
+        new_state.execute_digest = result.get("digest")
+        new_state.execute_outcome = result.get("outcome")
+        new_state.execute_reasoning = result.get("reasoning", "")
 
     else:
         raise ResultSchemaMismatch(
