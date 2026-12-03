@@ -68,10 +68,11 @@ class InteractiveTerminalResolver:
         if self._tty is None:
             # Import here so a HarnessSetupError from darnit.harness.driver
             # doesn't create an import-cycle at module load time.
+            from darnit.core.tty import open_tty_stream
             from darnit.harness.driver import HarnessSetupError
 
             try:
-                self._tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+                self._tty = open_tty_stream()
             except OSError as exc:
                 raise HarnessSetupError(
                     "interactive channel unavailable (/dev/tty not openable): "

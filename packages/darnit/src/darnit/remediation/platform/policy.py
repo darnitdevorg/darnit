@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TextIO
 
 from darnit.config.operator.schema import RemediationMode, RemediationSettings
+from darnit.core.tty import open_tty_stream
 from darnit.remediation.plan import Approval, FileChange, PlanItem, content_digest
 from darnit.remediation.platform.model import ChangeSet, PlatformTarget
 from darnit.remediation.platform.targets import show_value
@@ -213,7 +214,7 @@ class TerminalApprover:
 
     def _streams(self) -> tuple[TextIO, TextIO]:
         if self._input is None or self._output is None:
-            tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+            tty = open_tty_stream()
             self._input = self._output = tty
         return self._input, self._output
 
@@ -242,7 +243,7 @@ def terminal_approver(root: str | Path | None = None) -> TerminalApprover | None
     if not sys.stdin.isatty():
         return None
     try:
-        tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+        tty = open_tty_stream()
     except OSError:
         return None
     return TerminalApprover(tty, tty, root=root)

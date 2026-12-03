@@ -1088,6 +1088,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
     import sys
 
     from darnit.core.llm_step import PydanticAILLMStep
+    from darnit.core.tty import open_tty_stream
     from darnit.harness.answer_sources import AnswerSourceLoadError
     from darnit.harness.driver import (
         HarnessRun,
@@ -1115,7 +1116,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
             )
             return int(HarnessExitCode.SETUP_ERROR)
         try:
-            _tty_probe = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+            _tty_probe = open_tty_stream()
             _tty_probe.close()
         except OSError as exc:
             _emit_exit_summary(
