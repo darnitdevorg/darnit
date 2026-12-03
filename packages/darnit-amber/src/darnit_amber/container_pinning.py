@@ -29,6 +29,7 @@ class PinKind(str, Enum):
 #: Kinds that do not weaken the build environment. A digest is immutable,
 #: `scratch` is the empty image, and a stage reference is not an image at all.
 _ACCEPTABLE: frozenset[PinKind] = frozenset({PinKind.DIGEST, PinKind.SCRATCH, PinKind.STAGE_REF})
+ACCEPTABLE_PINS = _ACCEPTABLE
 
 
 class ContainerClassification(str, Enum):
@@ -68,8 +69,136 @@ def _strip_comment(line: str) -> str:
     return line.split("#", 1)[0] if line.lstrip().startswith("#") else line
 
 
-def _classify_reference(image: str, known_stages: set[str]) -> PinKind:
-    if image.lower() in known_stages:
+_RUN_FLAGS_WITH_ARGS: frozenset[str] = frozenset(
+    {
+        "-v",
+        "--volume",
+        "-p",
+        "--publish",
+        "-e",
+        "--env",
+        "--env-file",
+        "-w",
+        "--workdir",
+        "-u",
+        "--user",
+        "--name",
+        "--platform",
+        "--network",
+        "--net",
+        "--entrypoint",
+        "--mount",
+        "-m",
+        "--memory",
+        "--cpus",
+        "--shm-size",
+        "--hostname",
+        "-h",
+        "--gpus",
+        "--restart",
+        "--add-host",
+        "-l",
+        "--label",
+        "--cap-add",
+        "--cap-drop",
+        "--device",
+        "--pull",
+        "--log-driver",
+        "--log-opt",
+        "--ulimit",
+        "--security-opt",
+    }
+)
+
+_PULL_FLAGS_WITH_ARGS: frozenset[str] = frozenset(
+    {
+        "--platform",
+        "--arch",
+        "--os",
+        "--variant",
+    }
+)
+
+_CONTAINER_CMD_RE = re.compile(r"\b(?:docker|podman)\s+(?P<subcmd>pull|run)\s+(?P<args>.+)")
+_IMAGE_LIKE_PUNCT = frozenset("/:@")
+_PROMPT_PREFIXES = frozenset({"", "$", "%", ">", "> $", "sudo"})
+
+
+def _command_span(segment: str, start: int) -> str:
+    """Bound inline backtick-wrapped commands at their closing backtick."""
+    if segment[:start].count("`") % 2 == 1 and "`" in segment[start:]:
+        return segment[start : start + segment[start:].index("`")]
+    return segment[start:]
+
+
+def _extract_image_from_args(args_str: str, flags_with_args: frozenset[str]) -> str | None:
+    """Return the positional image token after CLI flags, or None."""
+    tokens = args_str.strip().split()
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in flags_with_args and idx + 1 < len(tokens):
+            idx += 2
+        elif tok.startswith("-") or tok == "\\":
+            idx += 1
+        else:
+            break
+    if idx < len(tokens):
+        candidate = tokens[idx].strip("`\"';,.)]")
+        if (
+            candidate
+            and not candidate.startswith(("-", "["))
+            and "<" not in candidate
+            and ">" not in candidate
+            and (any(c.islower() for c in candidate.split("@", 1)[0]) or "@sha256:" in candidate)
+        ):
+            return candidate
+    return None
+
+
+def extract_documented_containers(text: str) -> list[tuple[str, str]]:
+    """Extract (command_snippet, image_reference) pairs from documentation text (fixes #535)."""
+    results: list[tuple[str, str]] = []
+    seen_images: set[str] = set()
+    in_fence = False
+
+    for raw_line in text.splitlines():
+        line_clean = raw_line.strip()
+        if line_clean.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if not line_clean or line_clean.startswith("#"):
+            continue
+
+        # Split commands on semicolon or logical operators if chained
+        for segment in re.split(r"\s*(?:&&|\|\||;)\s*", line_clean):
+            pos = 0
+            while pos < len(segment):
+                match = _CONTAINER_CMD_RE.search(segment, pos)
+                if not match:
+                    break
+                span = _command_span(segment, match.start()).strip()
+                cmd_match = _CONTAINER_CMD_RE.match(span)
+                if not cmd_match:
+                    pos = match.start() + 1
+                    continue
+
+                flags = _PULL_FLAGS_WITH_ARGS if cmd_match.group("subcmd") == "pull" else _RUN_FLAGS_WITH_ARGS
+                img = _extract_image_from_args(cmd_match.group("args"), flags)
+                if img and img not in seen_images:
+                    in_backticks = segment[: match.start()].count("`") % 2 == 1
+                    at_cmd_start = segment[: match.start()].strip() in _PROMPT_PREFIXES
+                    looks_like_image = any(ch in img for ch in _IMAGE_LIKE_PUNCT)
+                    if in_fence or in_backticks or at_cmd_start or looks_like_image:
+                        seen_images.add(img)
+                        results.append((span, img))
+                pos = match.start() + len(span)
+
+    return results
+
+
+def _classify_reference(image: str, known_stages: set[str] | None = None) -> PinKind:
+    if known_stages and image.lower() in known_stages:
         # A multi-stage build refers back to an earlier stage by name. This is
         # not a registry image, and reporting it as unpinned produces a spurious
         # finding on every multi-stage Dockerfile -- including this repository's
@@ -84,6 +213,9 @@ def _classify_reference(image: str, known_stages: set[str]) -> PinKind:
     if _DIGEST.search(image):
         return PinKind.DIGEST
     return PinKind.TAG
+
+
+classify_reference = _classify_reference
 
 
 def parse(text: str) -> list[ImageReference]:
