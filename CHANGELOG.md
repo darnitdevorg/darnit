@@ -69,6 +69,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Markdown audit reports no longer include a `Generated At` timestamp, so the
   same results produce the same report on every run. The JSON and SARIF
   outputs still record `generated_at` in their metadata (fixes #436).
+- Remediation templates render strictly: a misspelled variable or namespace, a
+  syntax error, or a rendered `.yml`, `.yaml`, or `.json` file that does not
+  parse stops that remediation, the preview reports the template and the
+  reason, and nothing is written (fixes #152).
 - The OSPS-SA-03.02 remediation records `security.threat_model` in `.project/`
   only when it creates the threat model in that run, and only when the field is
   empty or already names the same file. Before, it set the field after every
