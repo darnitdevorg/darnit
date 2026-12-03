@@ -96,10 +96,11 @@ class PydanticAILLMStep:
     Constructs a ``pydantic_ai.Agent`` on demand (first ``evaluate()`` call)
     and caches it per-instance. ``model`` is ``<provider>:<model name>`` with
     a provider from ``PROVIDER_API_KEY_ENV`` (``anthropic`` or ``openai``).
-    Requires that provider's API key variable (``ANTHROPIC_API_KEY`` or
-    ``OPENAI_API_KEY``) in the environment at call time; construction does
-    NOT require the key so tests and CI can instantiate freely without
-    credentials.
+    Requires a resolved credential for that provider (``ANTHROPIC_API_KEY``,
+    ``ANTHROPIC_AUTH_TOKEN``, ``ANTHROPIC_PROFILE``, or the workload-identity
+    chain for Anthropic, ``OPENAI_API_KEY`` for OpenAI; #815) at ``evaluate()``
+    time; construction does NOT require credentials so tests and CI can
+    instantiate freely without credentials.
 
     Feature 025 T047. The Protocol makes this SDK swappable at code time
     (one file); this class is the shipping default, not a mandatory type.
@@ -109,27 +110,90 @@ class PydanticAILLMStep:
         self.model = model
         self._agent: Any = None  # lazily constructed on first evaluate()
 
-    def _build_agent(self) -> Any:
-        """Lazily construct the pydantic_ai.Agent. Raises a clear error if
-        the LLM SDK's env credentials are missing."""
+    def credentials_available(self) -> bool:
+        """Whether a credential resolved for this model's provider.
+
+        The Anthropic SDK resolves credentials itself -- ``ANTHROPIC_API_KEY``,
+        ``ANTHROPIC_AUTH_TOKEN``, ``ANTHROPIC_PROFILE``, or the workload-identity
+        chain via ``anthropic.lib.credentials.default_credentials`` -- so the
+        check is on resolved credentials, not on one env var. Someone signed in
+        with the ``ant`` CLI (``ant auth login``) has none of those env vars set
+        and is still a valid operator (#815). OpenAI keeps its env-var check for
+        now.
+
+        Read-only, no network: constructing the resolver does not call out.
+        """
         import os
 
+        provider_name = model_provider(self.model)
+        if provider_name == "anthropic":
+            from anthropic.lib.credentials import default_credentials
+
+            # ``default_credentials()`` returns ``None`` when step 2a owns the
+            # credential: ``ANTHROPIC_API_KEY`` is set in the env and the base
+            # client sends the key itself. Otherwise it returns a
+            # ``CredentialResult`` when a token / profile / WIF credential
+            # resolved (#815). Either way the provider can authenticate.
+            resolved = default_credentials()
+            return resolved is not None or bool(os.environ.get("ANTHROPIC_API_KEY"))
         env_var = api_key_env(self.model)
-        if env_var is None:
+        return env_var is not None and bool(os.environ.get(env_var))
+
+    def missing_credential_error(self) -> str | None:
+        """The fail-fast error for a model with no resolved credential, else None.
+
+        None means "a credential resolved, or the provider is not one this
+        step supports"; unsupported providers are reported by the caller via
+        ``PROVIDER_API_KEY_ENV``.
+        """
+        if model_provider(self.model) not in PROVIDER_API_KEY_ENV:
+            return None
+        if self.credentials_available():
+            return None
+        if model_provider(self.model) == "anthropic":
+            return (
+                "missing Anthropic credentials: set ANTHROPIC_API_KEY, or authenticate via "
+                "ANTHROPIC_AUTH_TOKEN / ANTHROPIC_PROFILE (e.g. `ant auth login`); "
+                "no credential resolved for llm provider 'anthropic'"
+            )
+        env_var = api_key_env(self.model)
+        return f"missing {env_var} environment variable (llm provider {model_provider(self.model)!r})"
+
+    def _build_agent(self) -> Any:
+        """Lazily construct the pydantic_ai.Agent. Raises a clear error if
+        no credential resolved for the model."""
+        if model_provider(self.model) not in PROVIDER_API_KEY_ENV:
             raise RuntimeError(
                 f"PydanticAILLMStep does not support model {self.model!r}: the provider "
                 f"must be one of {', '.join(sorted(PROVIDER_API_KEY_ENV))}."
             )
-        if not os.environ.get(env_var):
+        if not self.credentials_available():
+            env_var = api_key_env(self.model)
             raise RuntimeError(
                 f"PydanticAILLMStep.evaluate requires {env_var} in the environment "
                 f"for provider {model_provider(self.model)!r}. Inject a MockLLMStep "
-                "in tests, or set the env var for interactive use."
+                "in tests, or set the credential for interactive use."
             )
+        if model_provider(self.model) == "anthropic":
+            # Build the agent on an Anthropic model whose provider carries our
+            # own AsyncAnthropic client, so the SDK's credential chain
+            # (ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_PROFILE /
+            # workload identity) is what authenticates (#815). With no client
+            # pydantic-ai would require ANTHROPIC_API_KEY itself.
+            from anthropic import AsyncAnthropic
+            from pydantic_ai.models.anthropic import AnthropicModel
+            from pydantic_ai.providers.anthropic import AnthropicProvider
+
+            agent_model = AnthropicModel(
+                self.model.partition(":")[2],
+                provider=AnthropicProvider(anthropic_client=AsyncAnthropic()),
+            )
+        else:
+            agent_model = self.model
         from pydantic_ai import Agent
 
         return Agent(
-            model=self.model,
+            model=agent_model,
             output_type=LLMJudgment,
             system_prompt=(
                 "You are a compliance-audit assistant. Return a JSON judgment "

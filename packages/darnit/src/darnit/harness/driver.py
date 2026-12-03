@@ -208,6 +208,9 @@ class HarnessRun:
         env_var = api_key_env(self.llm_provider)
         if env_var is None:
             return f"unsupported LLM model {self.llm_provider!r}"
+        step_error = self.llm_step.missing_credential_error() if isinstance(self.llm_step, PydanticAILLMStep) else None
+        if step_error is not None:
+            return step_error
         if not os.environ.get(env_var):
             return f"missing {env_var} environment variable (llm provider {model_provider(self.llm_provider)!r})"
         # If the default LLM step is PydanticAILLMStep, verify its SDK is
