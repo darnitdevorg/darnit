@@ -260,6 +260,73 @@ class TestHandlerRegistry:
         assert r1 is r2
 
 
+class TestHandlerContextTyping:
+    """Tests for HandlerContext.execution_context forward-reference typing (#195)."""
+
+    @pytest.mark.unit
+    def test_execution_context_forward_reference_resolves(self):
+        from typing import get_type_hints
+
+        from darnit.core.models import ExecutionContext
+
+        assert HandlerContext.__annotations__["execution_context"] == "ExecutionContext | None"
+        hints = get_type_hints(HandlerContext, localns={"ExecutionContext": ExecutionContext})
+        assert hints["execution_context"] == ExecutionContext | None
+
+    @pytest.mark.unit
+    def test_no_runtime_circular_import(self):
+        import subprocess
+        import sys
+
+        for stmt in (
+            "import darnit.sieve.handler_registry; import darnit.core.models",
+            "import darnit.core.models; import darnit.sieve.handler_registry",
+        ):
+            proc = subprocess.run(
+                [sys.executable, "-c", stmt],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+
+    @pytest.mark.unit
+    def test_mypy_infers_execution_context_attributes(self, tmp_path, monkeypatch):
+        from pathlib import Path
+
+        from mypy import api as mypy_api
+
+        darnit_src = Path(__file__).resolve().parents[3] / "packages" / "darnit" / "src"
+        monkeypatch.setenv("MYPYPATH", str(darnit_src))
+
+        snippet = tmp_path / "check_handler_ctx.py"
+        snippet.write_text(
+            "from typing import Any\n"
+            "from darnit.sieve.handler_registry import HandlerContext\n"
+            "\n"
+            "def valid_access(ctx: HandlerContext) -> dict[str, Any] | None:\n"
+            "    if ctx.execution_context is None:\n"
+            "        return None\n"
+            "    return ctx.execution_context.mcp_servers\n"
+            "\n"
+            "def invalid_access(ctx: HandlerContext) -> None:\n"
+            "    if ctx.execution_context is not None:\n"
+            "        _ = ctx.execution_context.nonexistent_attr\n"
+        )
+        stdout, stderr, exit_status = mypy_api.run(
+            [
+                "--cache-dir",
+                str(tmp_path / ".mypy_cache"),
+                "--ignore-missing-imports",
+                "--show-error-codes",
+                str(snippet),
+            ]
+        )
+        assert exit_status == 1, f"Expected mypy error on invalid_access, got:\n{stdout}\n{stderr}"
+        assert '"ExecutionContext" has no attribute "nonexistent_attr"  [attr-defined]' in stdout
+        assert "valid_access" not in stdout
+
+
 # =============================================================================
 # 10.2: HandlerInvocation schema tests
 # =============================================================================
