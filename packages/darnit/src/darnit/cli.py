@@ -1013,12 +1013,16 @@ def cmd_run(args: argparse.Namespace) -> int:
                 from darnit.remediation.platform import terminal_approver
 
                 approver = terminal_approver(state.local_path) if feedback_mode == "interactive" else None
-                state = remediate(
-                    state,
-                    dry_run=not args.apply,
-                    approver=approver,
-                    item_approver=approver.approve_item if approver is not None else None,
-                )
+                try:
+                    state = remediate(
+                        state,
+                        dry_run=not args.apply,
+                        approver=approver,
+                        item_approver=approver.approve_item if approver is not None else None,
+                    )
+                finally:
+                    if approver is not None:
+                        approver.close()
                 break
             else:  # "audit" (no results) or "end"
                 break
@@ -1114,9 +1118,11 @@ def cmd_harness(args: argparse.Namespace) -> int:
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
+        from darnit.core.terminal import open_tty_streams
+
         try:
-            _tty_probe = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
-            _tty_probe.close()
+            with open_tty_streams():
+                pass
         except OSError as exc:
             _emit_exit_summary(
                 "setup_error, interactive channel unavailable "

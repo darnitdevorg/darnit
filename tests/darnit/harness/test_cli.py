@@ -389,3 +389,39 @@ class TestInteractiveFlag:
         summary_msgs = [r.getMessage() for r in records if "setup_error" in r.getMessage()]
         assert len(summary_msgs) >= 1
         assert any("/dev/tty not openable" in m for m in summary_msgs)
+
+    def test_interactive_probe_succeeds_with_real_pty(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """/dev/tty probe succeeds on a non-seekable PTY."""
+        import os
+        import sys
+
+        pty = pytest.importorskip("pty")
+        from darnit.core.terminal import open_tty_streams
+
+        master_fd, slave_fd = pty.openpty()
+        try:
+            slave_path = os.ttyname(slave_fd)
+            monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+            monkeypatch.setattr(
+                "darnit.core.terminal.open_tty_streams",
+                lambda: open_tty_streams(slave_path),
+            )
+
+            exit_code, _stdout, _stderr, records = _invoke_cli(
+                [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--interactive", "--level", "1"],
+                capsys,
+                caplog,
+                mock_llm=mock_llm_step,
+            )
+            assert exit_code != int(HarnessExitCode.SETUP_ERROR)
+            assert not any("/dev/tty not openable" in r.getMessage() for r in records)
+        finally:
+            os.close(slave_fd)
+            os.close(master_fd)

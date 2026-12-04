@@ -209,3 +209,31 @@ class TestIR22CloseLifecycle:
         r.close()
         with pytest.raises(RuntimeError, match="closed"):
             _run(r.resolve(_Question()))
+
+    def test_resolve_and_close_with_real_pty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import os
+
+        pty = pytest.importorskip("pty")
+        from darnit.core.terminal import open_tty_streams
+
+        master_fd, slave_fd = pty.openpty()
+        try:
+            slave_path = os.ttyname(slave_fd)
+            monkeypatch.setattr(
+                "darnit.harness.interactive_resolver.open_tty_streams",
+                lambda: open_tty_streams(slave_path),
+            )
+            r = InteractiveTerminalResolver()
+            os.write(master_fd, b"security@example.com\n")
+            answer = _run(r.resolve(_Question()))
+            assert answer == Answer(value="security@example.com", origin="interactive_terminal")
+
+            streams = r._tty_streams
+            assert streams is not None
+            r.close()
+            assert streams.input.closed
+            assert streams.output.closed
+            assert r._tty_streams is None
+        finally:
+            os.close(slave_fd)
+            os.close(master_fd)
