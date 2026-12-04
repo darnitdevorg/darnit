@@ -478,7 +478,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     # Delegate to canonical audit pipeline
     from darnit.tools.audit import run_sieve_audit
 
-    results, _summary = run_sieve_audit(
+    results, summary = run_sieve_audit(
         owner=owner,
         repo=repo,
         local_path=str(repo_path),
@@ -502,16 +502,63 @@ def cmd_audit(args: argparse.Namespace) -> int:
         target=target,
     )
 
-    from darnit.tools.audit import audit_report_metadata
+    from darnit.tools.audit import audit_report_metadata, framework_metadata
 
+    framework_info = framework_metadata(
+        config.framework_name,
+        source=config._framework_config.metadata if config._framework_config else None,
+    )
     metadata = {
         "repository": repository,
         **audit_report_metadata(operator_config, str(repo_path), target, config.framework_name),
     }
 
     # Output results
+    audit_level = max((c.level for c in controls if c.level in (1, 2, 3)), default=3)
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
+    elif args.output == "markdown":
+        from darnit.tools.audit import format_results_markdown
+
+        display_name = framework_info["display_name"]
+        report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
+        sys.stdout.write(
+            format_results_markdown(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance={},
+                level=audit_level,
+                local_path=str(repo_path),
+                report_title=report_title,
+                framework_name=config.framework_name,
+                audit_metadata=metadata,
+                target=target,
+                framework_info=framework_info,
+                run_mode=DETERMINISTIC_TEST_RUN_MODE,
+            )
+            + "\n"
+        )
+    elif args.output == "sarif":
+        from darnit.tools.audit import format_results_sarif
+
+        sys.stdout.write(
+            format_results_sarif(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance={},
+                level=audit_level,
+                local_path=str(repo_path),
+                default_branch=default_branch,
+                framework_name=config.framework_name,
+                framework_info=framework_info,
+                run_mode=DETERMINISTIC_TEST_RUN_MODE,
+            )
+            + "\n"
+        )
     else:
         # When stdout isn't an interactive console (piped, redirected to a
         # file, or captured by a wrapper), Windows doesn't apply PEP 528's
@@ -1993,7 +2040,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument(
         "-o", "--output",
-        choices=["text", "json"],
+        choices=["text", "json", "markdown", "sarif"],
         default="text",
         help="Output format (default: text)",
     )

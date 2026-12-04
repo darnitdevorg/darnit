@@ -1673,6 +1673,35 @@ TOML can then reference handlers by short name:
 handler = "my_audit"  # Short name instead of "my_plugin.tools:my_audit"
 ```
 
+### 6.4.1 Custom SARIF Formatting
+
+`format_sarif()` is an optional method on `ComplianceImplementation` (not one of the five required members of Section 6.3). An implementation that provides a richer framework-specific SARIF 2.1.0 serializer MAY define:
+
+```python
+def format_sarif(
+    self,
+    owner: str,
+    repo: str,
+    local_path: str,
+    level: int,
+    default_branch: str,
+    results: list[dict[str, Any]],
+    summary: dict[str, int],
+    compliance: dict[int, bool],
+) -> dict[str, Any]:
+    ...
+```
+
+When `format_results_sarif()` formats SARIF output for a framework whose implementation defines `format_sarif()`, it delegates document construction to that method. Otherwise, `format_results_sarif()` builds a generic SARIF 2.1.0 document from the loaded TOML control definitions (`name`, `description`, `docs_url`), omitting `locations` on a result unless the result's evidence names a repository file. When called from a `deterministic-test` surface such as `darnit audit`, `format_results_sarif()` omits any `compliance` claim and marks `runs[0].properties.run_mode = "deterministic-test"`.
+
+#### Scenario: Implementation defines format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework whose implementation provides `format_sarif()`
+- **THEN** the framework SHALL call `impl.format_sarif(...)` with the audit results and return its SARIF 2.1.0 document
+
+#### Scenario: Implementation omits format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework without `format_sarif()`
+- **THEN** it SHALL emit a SARIF 2.1.0 document from TOML metadata and omit `locations` for results that have no real file in evidence
+
 ### 6.5 Function Reference Security
 
 A TOML handler reference may name a Python attribute as `package.module:attribute` instead of a registered short name (Section 6.4):
