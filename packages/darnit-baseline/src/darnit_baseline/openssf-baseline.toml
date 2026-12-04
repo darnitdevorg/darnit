@@ -4152,7 +4152,6 @@ name = "CollaboratorReviewPolicy"
 description = "Collaborator review policy documented"
 tags = { level = 3, domain = "GV", governance = true, code-review = true }
 
-# FileExistsPass: CODEOWNERS file indicates a review policy is in place
 docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-gv-0401"
 location_hint = "GOVERNANCE.md"
 help_md = """Document collaborator vetting process.
@@ -4164,17 +4163,11 @@ help_md = """Document collaborator vetting process.
 """
 
 [[controls."OSPS-GV-04.01".passes]]
-handler = "file_exists"
-files = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"]
-
-# PatternPass: Check CODEOWNERS for path assignment syntax or governance docs for review policy
-[[controls."OSPS-GV-04.01".passes]]
 handler = "pattern"
-files = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS", "GOVERNANCE.md", "CONTRIBUTING.md"]
+files = ["GOVERNANCE.md", "CONTRIBUTING.md", "MAINTAINERS.md", "README.md", "README.rst", "README.txt", "README", ".github/GOVERNANCE.md", ".github/CONTRIBUTING.md", "docs/GOVERNANCE.md"]
 pass_if_any = true
 
 [controls."OSPS-GV-04.01".passes.pattern.patterns]
-codeowners_assignment = '^\S+\s+@\S+'
 review_policy = '(?si)(review|collaborator|maintainer).{0,60}(policy|process|requirement|must|shall)'
 
 [[controls."OSPS-GV-04.01".passes]]
