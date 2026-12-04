@@ -73,6 +73,8 @@ class TestProjectStateStore:
 class _MinimalAttestationStore:
     def close(self) -> None: ...
     def write(self, bundle_id, bundle_bytes, content_type): pass
+    def list_bundles(self) -> list: ...
+    def read_bundle(self, bundle_id): return None
 
 
 class TestAttestationStore:

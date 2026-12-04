@@ -73,6 +73,12 @@ class TestPluginSelection:
             def write(self, bundle_id, bundle_bytes, content_type):
                 self._writes.append((bundle_id, bundle_bytes, content_type))
 
+            def list_bundles(self) -> list:
+                return []
+
+            def read_bundle(self, bundle_id):
+                return None
+
             def close(self):
                 pass
 

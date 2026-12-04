@@ -74,7 +74,7 @@ class ProjectStateStore(Store, Protocol):
 
 @runtime_checkable
 class AttestationStore(Store, Protocol):
-    """Write-only surface for attestation bundles.
+    """Surface for attestation bundles.
 
     Failure semantics (FR-011): a raise on ``write`` surfaces as an
     audit-run error naming the store; the attestation is NOT reported as
@@ -82,10 +82,16 @@ class AttestationStore(Store, Protocol):
     is a compliance record that quietly didn't happen. Constitution II
     demands the error be visible.
 
-    Read-back is NOT in v0. Attestations are consumed downstream by
-    other tooling (Sigstore, in-toto verifiers); if darnit needs to
-    enumerate its own attestations, add ``list_bundles()`` as an
-    additive Protocol extension.
+    Read-back is an additive Protocol extension (feature 033 T015).
+    Implementations that support it must define ``list_bundles()`` and
+    ``read_bundle()``; other implementations can omit them and the
+    framework will simply not call them.
+
+    Methods
+    -------
+    write : Persist an attestation bundle.
+    list_bundles : List stored bundle ids (additive).
+    read_bundle : Read a stored bundle by id (additive).
     """
 
     def write(self, bundle_id: str, bundle_bytes: bytes, content_type: str) -> None:
@@ -100,6 +106,32 @@ class AttestationStore(Store, Protocol):
 
         Raises:
             StoreOperationError: on any backend failure.
+        """
+        ...
+
+    def list_bundles(self) -> list[str]:
+        """List stored bundle ids.
+
+        Returns:
+            A list of bundle id strings. May be empty if no bundles
+            have been stored.
+
+        Raises:
+            StoreOperationError: on backend failure.
+        """
+        ...
+
+    def read_bundle(self, bundle_id: str) -> bytes | None:
+        """Read a stored attestation bundle by id.
+
+        Args:
+            bundle_id: The stable identifier of the bundle to read.
+
+        Returns:
+            The bundle bytes, or None if the bundle is not found.
+
+        Raises:
+            StoreOperationError: on backend failure.
         """
         ...
 

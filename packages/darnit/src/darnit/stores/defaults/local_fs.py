@@ -90,6 +90,9 @@ class LocalFsAttestationStore:
     artifact kind, resolved target path) so SC-008's error surface
     contract is satisfied. Emits the FR-015 info log line after every
     successful write.
+
+    Also implements the additive protocol extension (feature 033 T015):
+    ``list_bundles()`` and ``read_bundle()``.
     """
 
     _BACKEND_NAME = "local-fs"
@@ -117,6 +120,26 @@ class LocalFsAttestationStore:
 
     def close(self) -> None:
         self._delegate.close()
+
+    def list_bundles(self) -> list[str]:
+        """List stored bundle ids.
+
+        Returns:
+            A list of bundle id strings. May be empty if no bundles
+            have been stored.
+        """
+        return self._delegate.list_bundles()
+
+    def read_bundle(self, bundle_id: str) -> bytes | None:
+        """Read a stored attestation bundle by id.
+
+        Args:
+            bundle_id: The stable identifier of the bundle to read.
+
+        Returns:
+            The bundle bytes, or None if the bundle is not found.
+        """
+        return self._delegate.read_bundle(bundle_id)
 
 
 class LocalFsReportStore:
