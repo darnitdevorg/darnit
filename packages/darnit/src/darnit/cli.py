@@ -383,7 +383,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     # Delegate to canonical audit pipeline
     from darnit.tools.audit import run_sieve_audit
 
-    results, _summary = run_sieve_audit(
+    results, summary = run_sieve_audit(
         owner=owner,
         repo=repo,
         local_path=str(repo_path),
@@ -412,8 +412,50 @@ def cmd_audit(args: argparse.Namespace) -> int:
     metadata = audit_report_metadata(operator_config, str(repo_path), target, config.framework_name)
 
     # Output results
+    audit_level = max((c.level for c in controls if c.level in (1, 2, 3)), default=3)
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
+    elif args.output == "markdown":
+        from darnit.core.discovery import get_implementation
+        from darnit.tools.audit import calculate_compliance, format_results_markdown
+
+        impl = get_implementation(config.framework_name)
+        report_title = f"{impl.display_name} Audit Report" if impl else "Compliance Audit Report"
+        compliance = calculate_compliance(results, audit_level)
+        sys.stdout.write(
+            format_results_markdown(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance=compliance,
+                level=audit_level,
+                local_path=str(repo_path),
+                report_title=report_title,
+                framework_name=config.framework_name,
+                audit_metadata=metadata,
+                target=target,
+            )
+            + "\n"
+        )
+    elif args.output == "sarif":
+        from darnit.tools.audit import calculate_compliance, format_results_sarif
+
+        compliance = calculate_compliance(results, audit_level)
+        sys.stdout.write(
+            format_results_sarif(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance=compliance,
+                level=audit_level,
+                local_path=str(repo_path),
+                default_branch=default_branch,
+                framework_name=config.framework_name,
+            )
+            + "\n"
+        )
     else:
         sys.stdout.write(
             format_results_text(results, config.framework_name, show_all=args.show_all) + "\n"
@@ -1613,7 +1655,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument(
         "-o", "--output",
-        choices=["text", "json"],
+        choices=["text", "json", "markdown", "sarif"],
         default="text",
         help="Output format (default: text)",
     )
