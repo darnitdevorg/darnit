@@ -66,7 +66,7 @@ plugin extensibility:
 ┌─────────────────────────────────────────────────────────┐
 │  Layer 3: MCP Tools (what the AI assistant calls)       │
 │                                                         │
-│  Built-in: audit, remediate, list_controls              │
+│  Built-in: audit, list_controls                         │
 │  Plugin:   any Python function registered as a handler  │
 │                                                         │
 │  TOML:  [mcp.tools.audit]                               │
@@ -103,8 +103,7 @@ remediation functions. Every remediation previews by default and applies only
 what it previewed (see "Remediation in TOML").
 
 **Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in
-tools (audit all controls, remediate failures, list controls) or custom Python
-tool handlers.
+tools (audit all controls, list controls) or custom Python tool handlers.
 
 For simple frameworks, all three layers can be TOML-only — no Python required.
 For complex frameworks, any layer can be extended with Python plugins.
@@ -151,10 +150,6 @@ project_reference = "documentation.readme"
 builtin = "audit"
 description = "Run compliance audit"
 
-[mcp.tools.remediate]
-builtin = "remediate"
-description = "Auto-fix failing controls"
-
 [mcp.tools.list_controls]
 builtin = "list_controls"
 description = "List all controls"
@@ -192,11 +187,11 @@ package instead (see sections below).
 ```
 darnit-mystandard/
 ├── pyproject.toml
-├── mystandard.toml              # Framework configuration
 └── src/
     └── darnit_mystandard/
         ├── __init__.py           # register() function
         ├── implementation.py     # ComplianceImplementation class
+        ├── mystandard.toml       # Framework configuration
         ├── controls/
         │   ├── __init__.py
         │   └── level1.py         # Python-defined controls
@@ -343,24 +338,22 @@ class MyStandardImplementation:
         return "MySpec v1.0"
 
     def get_framework_config_path(self) -> Path | None:
-        # Navigate from implementation.py to the TOML file
-        return Path(__file__).parent.parent.parent / "mystandard.toml"
+        from importlib.resources import files
+
+        return Path(str(files(__package__) / "mystandard.toml"))
 
     def register_handlers(self) -> None:
         """Optional. Register custom sieve step types here (see Section 5)."""
 ```
 
-The `get_framework_config_path()` method deserves attention: it must return the
-correct path relative to `implementation.py`. The path traversal depends on your
-package structure. For `src/darnit_mystandard/implementation.py` reaching
-`mystandard.toml` at the package root:
-
-```
-implementation.py  →  parent (darnit_mystandard/)
-                   →  parent (src/)
-                   →  parent (darnit-mystandard/)
-                   →  / mystandard.toml
-```
+The `get_framework_config_path()` method deserves attention. Keep
+`mystandard.toml` inside `src/darnit_mystandard/`, next to `implementation.py`,
+and resolve it with `importlib.resources`. Do not walk up from `__file__` with
+`Path(__file__).parent.parent...`: a TOML file outside the package directory is
+not included in the wheel, so the lookup works in an editable install and fails
+once the package is installed from a wheel. With
+`packages = ["src/darnit_mystandard"]` in `pyproject.toml`, hatchling includes
+the TOML file without further configuration.
 
 > **Reference**: See `packages/darnit-baseline/src/darnit_baseline/implementation.py`
 > for the full OpenSSF Baseline implementation class.
@@ -1386,10 +1379,6 @@ framework. Reference them with `builtin = "..."` instead of `handler = "..."`:
 builtin = "audit"
 description = "Run compliance audit"
 
-[mcp.tools.remediate]
-builtin = "remediate"
-description = "Auto-fix failing controls"
-
 [mcp.tools.list_controls]
 builtin = "list_controls"
 description = "List all controls by level"
@@ -1400,14 +1389,13 @@ Available built-in tools:
 | Name | What it does |
 |------|-------------|
 | `audit` | Load controls from this framework's TOML, run sieve on each, return formatted report |
-| `remediate` | Run audit, then preview (default) or apply the declarative remediations for failures |
 | `list_controls` | Return JSON list of all controls grouped by level |
 
 Built-in tools automatically receive the framework name from the `[metadata]` section,
 so they know which TOML to load. They support `local_path`, `level`, and `dry_run`
 parameters.
 
-Use built-in tools when your framework only needs standard audit/remediate behavior.
+Use built-in tools when your framework only needs standard audit behavior.
 Use custom handler tools (below) when you need additional parameters, custom output
 formats, or specialized logic.
 
@@ -1658,17 +1646,18 @@ A path into any other package is refused at load time. Prefer short names via
 
 ### TOML path resolution
 
-`get_framework_config_path()` returns a path relative to `implementation.py`.
-Count the `parent` traversals carefully:
+Keep the TOML file inside the package (`src/darnit_mystandard/mystandard.toml`)
+and resolve it with `importlib.resources`, so it is found under both editable
+and wheel installs:
 
 ```python
-# From: src/darnit_mystandard/implementation.py
-# To:   mystandard.toml (at package root)
-Path(__file__).parent  # → src/darnit_mystandard/
-             .parent   # → src/
-             .parent   # → darnit-mystandard/
-             / "mystandard.toml"
+from importlib.resources import files
+
+Path(str(files(__package__) / "mystandard.toml"))
 ```
+
+Do not walk up from `Path(__file__)` to a TOML file beside `src/`: that file is
+not in the wheel.
 
 If this path is wrong, the framework silently falls back to an empty config.
 Add an assertion in your tests to catch this early.
