@@ -57,8 +57,10 @@ uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit /pat
 `uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
 after 0.1.1, the first whose `darnit-mcp` provides the `darnit` command
 ([#621](https://github.com/darnitdevorg/darnit/issues/621)). See
-[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag, and
-[`docs/install/README.md`](docs/install/README.md) for the other channels.
+[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag,
+[`docs/install/README.md`](docs/install/README.md) for the other channels and
+[runtime prerequisites](docs/install/README.md#runtime-prerequisites), and
+[`docs/USAGE_GUIDE.md`](docs/USAGE_GUIDE.md) for running audits and MCP integration.
 
 To set up from source with one command (it offers to install uv, sets darnit up, and audits a repository), see [One-command setup](docs/install/from-source.md#one-command-setup).
 
@@ -66,7 +68,7 @@ To set up from source with one command (it offers to install uv, sets darnit up,
 > Container, Homebrew, and standalone-binary channels are not published yet -
 > tracked in [#229](https://github.com/darnitdevorg/darnit/issues/229).
 
-To work on darnit itself:
+To work on darnit itself (see [Environment Setup](docs/getting-started/environment-setup.md)):
 
 ```bash
 git clone https://github.com/darnitdevorg/darnit
@@ -112,12 +114,12 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 | Go HTTP service (`net/http`, chi, gorilla) | Thin — HTTP route registration + `sql.Open` only |
 | Go CLI built on [`spf13/cobra`](https://github.com/spf13/cobra) | Moderate — command families discovered, STRIDE assigned heuristically by import set; `needs reviewer attention` marker on every finding ([feature 014](specs/014-cobra-threat-model/spec.md)) |
 | YAML / GitHub Actions workflows | Some — overly-broad permissions and similar config issues |
-| Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/kusari-oss/darnit/issues/264)) |
-| Other Go CLI frameworks (urfave/cli, kingpin) / message handlers / gRPC | Not modeled — out of scope for the cobra pass ([#262](https://github.com/kusari-oss/darnit/issues/262)) |
+| Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/darnitdevorg/darnit/issues/264)) |
+| Other Go CLI frameworks (urfave/cli, kingpin) / message handlers / gRPC | Not modeled — out of scope for the cobra pass ([#262](https://github.com/darnitdevorg/darnit/issues/262)) |
 | Crypto/signing **client** libraries (sigstore-python, in-toto) | Out of scope — these call out rather than receive; entry-point queries don't fire |
 | Systems software, daemons, libraries, ML pipelines | Not modeled |
 
-If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/kusari-oss/darnit/issues?q=is%3Aissue+threat-model+coverage).
+If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/darnitdevorg/darnit/issues?q=is%3Aissue+threat-model+coverage).
 
 ## How to Use Darnit
 
