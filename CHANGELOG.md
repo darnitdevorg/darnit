@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Remove unreachable judgment defaults from the Community Specification templates:
+  `csl_license_dual.tmpl` no longer substitutes `MIT` for an unconfirmed
+  `csl_code_license`, and the `csl_spec_name` hint no longer claims it defaults to
+  the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
+  (refs #525).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
