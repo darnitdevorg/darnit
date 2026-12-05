@@ -1874,6 +1874,155 @@ def _get_next_steps_section(
     return lines
 
 
+def _generic_sarif_document(
+    results: list[dict[str, Any]],
+    framework_name: str | None = None,
+    owner: str = "",
+    repo: str = "",
+    level: int = 3,
+    summary: dict[str, int] | None = None,
+    compliance: dict[int, bool] | None = None,
+) -> dict[str, Any]:
+    """Build a SARIF 2.1.0 document when the implementation has no custom formatter."""
+    from datetime import UTC, datetime
+
+    status_to_level = {
+        "FAIL": "error",
+        "ERROR": "error",
+        "WARN": "warning",
+        "PASS": "note",
+        "N/A": "none",
+    }
+
+    meta = framework_metadata(framework_name)
+    framework = _load_framework(framework_name)
+
+    control_ids = sorted({r["id"] for r in results if r.get("id")})
+    rules = []
+    for cid in control_ids:
+        ctrl = framework.controls.get(cid) if framework else None
+        name = ctrl.name if ctrl and ctrl.name else cid
+        desc = ctrl.description if ctrl and ctrl.description else name
+        rule: dict[str, Any] = {
+            "id": cid,
+            "name": name,
+            "shortDescription": {"text": desc[:1024]},
+            "defaultConfiguration": {"level": "warning"},
+        }
+        if ctrl and ctrl.docs_url:
+            rule["helpUri"] = ctrl.docs_url
+        rules.append(rule)
+
+    rule_index_map = {r["id"]: idx for idx, r in enumerate(rules)}
+    sarif_results = []
+    for r in results:
+        status = r.get("status", "ERROR")
+        if status in ("PASS", "N/A"):
+            continue
+        cid = r["id"]
+        entry: dict[str, Any] = {
+            "ruleId": cid,
+            "ruleIndex": rule_index_map.get(cid, 0),
+            "level": status_to_level.get(status, "warning"),
+            "message": {"text": r.get("details") or f"{cid}: {status}"},
+            "properties": {
+                "level": r.get("level", 1),
+                "status": status,
+            },
+        }
+        evidence = r.get("evidence") or {}
+        file_uri = evidence.get("relative_path") or evidence.get("found_file")
+        if file_uri:
+            entry["locations"] = [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {
+                            "uri": file_uri,
+                            "uriBaseId": "%SRCROOT%",
+                        }
+                    }
+                }
+            ]
+        sarif_results.append(entry)
+
+    driver: dict[str, Any] = {
+        "name": meta.get("name") or framework_name or "darnit",
+        "version": meta.get("version") or "0.1.0",
+        "rules": rules,
+    }
+    if meta.get("spec_version"):
+        driver["semanticVersion"] = meta["spec_version"]
+
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": driver},
+                "results": sarif_results,
+                "invocations": [
+                    {
+                        "executionSuccessful": True,
+                        "endTimeUtc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+                    }
+                ],
+                "properties": {
+                    "owner": owner,
+                    "repo": repo,
+                    "level": level,
+                    "framework": meta.get("name", ""),
+                    "framework_version": meta.get("version", ""),
+                    "spec_version": meta.get("spec_version", ""),
+                    "generated_at": meta.get("generated_at", ""),
+                    "compliance": {f"level{lvl}": compliant for lvl, compliant in (compliance or {}).items()},
+                    "summary": summary or {},
+                },
+            }
+        ],
+    }
+
+
+def format_results_sarif(
+    owner: str,
+    repo: str,
+    results: list[dict[str, Any]],
+    summary: dict[str, int],
+    compliance: dict[int, bool],
+    level: int = 3,
+    local_path: str = ".",
+    default_branch: str = "main",
+    framework_name: str | None = None,
+) -> str:
+    """Format audit results as a SARIF 2.1.0 JSON string."""
+    import json
+
+    from darnit.core.discovery import get_implementation
+
+    impl = get_implementation(framework_name) if framework_name else None
+    if impl is not None and hasattr(impl, "format_sarif"):
+        sarif = impl.format_sarif(
+            owner=owner,
+            repo=repo,
+            local_path=local_path,
+            level=level,
+            default_branch=default_branch,
+            results=results,
+            summary=summary,
+            compliance=compliance,
+        )
+    else:
+        sarif = _generic_sarif_document(
+            results=results,
+            framework_name=framework_name,
+            owner=owner,
+            repo=repo,
+            level=level,
+            summary=summary,
+            compliance=compliance,
+        )
+    return json.dumps(sarif, indent=2)
+
+
 __all__ = [
     "prepare_audit",
     "run_sieve_audit",
@@ -1881,6 +2030,7 @@ __all__ = [
     "calculate_compliance",
     "summarize_results",
     "format_results_markdown",
+    "format_results_sarif",
     "audit_report_metadata",
     # TOML framework support
     "_register_toml_controls",  # Internal but useful for testing

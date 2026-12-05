@@ -1002,3 +1002,103 @@ files = ["nonexistent.txt"]
         exit_code = main(["audit", "-f", str(framework_file), "-o", "json", "--no-fail", str(repo)])
     assert exit_code == 1
     assert "Invalid control level 4" in caplog.text
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_and_sarif(tmp_path, capsys):
+    """CLI audit supports -o markdown and -o sarif output formats."""
+    framework_file = tmp_path / "sample_framework.toml"
+    framework_file.write_text(
+        """[metadata]
+name = "sample-framework"
+display_name = "Sample Framework"
+version = "0.1.0"
+description = "Sample framework for CLI output tests"
+
+[controls."SMP-01"]
+name = "ReadmeExists"
+description = "Repository must have a README.md"
+level = 1
+
+[[controls."SMP-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+"""
+    )
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    md_exit = main(["audit", "-f", str(framework_file), "-o", "markdown", "--no-fail", str(repo)])
+    assert md_exit == 0
+    md_out = capsys.readouterr().out
+    assert "# Compliance Audit Report" in md_out
+    assert "SMP-01" in md_out
+
+    sarif_exit = main(["audit", "-f", str(framework_file), "-o", "sarif", "--no-fail", str(repo)])
+    assert sarif_exit == 0
+    sarif_out = capsys.readouterr().out
+    sarif_doc = json.loads(sarif_out)
+    assert sarif_doc["version"] == "2.1.0"
+    assert "sarif-2.1.0.json" in sarif_doc["$schema"]
+    assert len(sarif_doc["runs"]) == 1
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "sample-framework"
+    assert any(r["ruleId"] == "SMP-01" for r in run["results"])
+    assert "locations" not in run["results"][0]
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_respects_filtered_level(tmp_path, capsys):
+    """Filtered -t level=1 markdown output does not report unaudited levels as failing."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Example\n")
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "-t",
+            "level=1",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "markdown",
+            "--no-fail",
+            str(repo),
+        ]
+    )
+    assert exit_code == 0
+    md_out = capsys.readouterr().out
+    assert "Level 2:" not in md_out
+    assert "Level 3:" not in md_out
+
+
+@pytest.mark.unit
+def test_audit_output_sarif_delegates_to_baseline(tmp_path, capsys):
+    """CLI audit -o sarif uses the implementation's SARIF formatter when available."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "sarif",
+            "--no-fail",
+            str(repo),
+        ]
+    )
+    assert exit_code == 0
+    sarif_doc = json.loads(capsys.readouterr().out)
+    assert sarif_doc["version"] == "2.1.0"
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "openssf-baseline"
+    assert run["results"][0]["ruleId"] == "OSPS-DO-01.01"
+    assert "ospsLevel" in run["results"][0]["properties"]

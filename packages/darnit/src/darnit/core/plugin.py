@@ -110,6 +110,17 @@ class ComplianceImplementation(Protocol):
     # def get_context_handlers(self) -> dict[str, Any]: ...
     # def get_remediation_handlers(self) -> dict[str, Any]: ...
     # def get_audit_profiles(self) -> dict[str, Any] | None: ...
+    # def format_sarif(
+    #     self,
+    #     owner: str,
+    #     repo: str,
+    #     local_path: str,
+    #     level: int,
+    #     default_branch: str,
+    #     results: list[dict[str, Any]],
+    #     summary: dict[str, int],
+    #     compliance: dict[int, bool],
+    # ) -> dict[str, Any]: ...
     # -------------------------------------------------------------------------
 
 
