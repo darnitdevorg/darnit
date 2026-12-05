@@ -112,6 +112,17 @@ def test_install_cursor_creates_settings(tmp_path, monkeypatch):
 
     data = json.loads(settings_path.read_text())
     assert "darnit" in data["mcpServers"]
+    assert (tmp_path / ".cursor" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_cursor_mcp_only_skips_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    exit_code = main(["install", "--client", "cursor", "--mcp-only"])
+
+    assert exit_code == 0
+    assert (tmp_path / ".cursor" / "mcp.json").exists()
+    assert not (tmp_path / ".cursor" / "skills").exists()
 
 
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):

@@ -844,25 +844,28 @@ def cmd_install(args: argparse.Namespace) -> int:
     logger.info(f"✓ Installed darnit MCP server config in {settings_path}")
 
     # Install skills
-    if not args.mcp_only and args.client in ("claude", "claude-code"):
-        if args.project:
-            skills_target = Path.cwd() / ".claude" / "skills"
-            logger.info(f"Installing skills (project) → {skills_target}")
-        else:
-            skills_target = Path.home() / ".claude" / "skills"
-            logger.info(f"Installing skills (global) → {skills_target}")
+    skills_target: Path | None = None
+    if args.client in ("claude", "claude-code"):
+        skills_target = (Path.cwd() if args.project else Path.home()) / ".claude" / "skills"
+    elif args.client == "cursor":
+        skills_target = Path.home() / ".cursor" / "skills"
 
-        count = _install_skills(skills_target, force=args.force)
-        if count > 0:
-            logger.info(f"✓ Installed {count} skill(s)")
-        elif count == 0:
-            logger.info("  No new skills to install")
-    elif args.mcp_only:
-        logger.info("  Skipping skill installation (--mcp-only)")
+    if skills_target is not None:
+        if args.mcp_only:
+            logger.info("  Skipping skill installation (--mcp-only)")
+        else:
+            scope = "project" if args.project and args.client in ("claude", "claude-code") else "global"
+            logger.info(f"Installing skills ({scope}) → {skills_target}")
+            count = _install_skills(skills_target, force=args.force)
+            if count > 0:
+                logger.info(f"✓ Installed {count} skill(s)")
+            elif count == 0:
+                logger.info("  No new skills to install")
+            logger.info("Skills available: /darnit-audit, /darnit-data, /darnit-comply, /darnit-remediate")
 
     logger.info("Next step: restart your AI client and use the configured MCP server.")
-    logger.info("Skills available: /darnit-audit, /darnit-data, /darnit-comply, /darnit-remediate")
     return 0
+
 
 # Safety ceiling on audit<->collect_context rounds. Each iteration resolves ALL
 # pending questions in one batch (the answers comprehension in cmd_run), so this
