@@ -153,9 +153,11 @@ def _run_ts_pipeline(
     )
 
 
-DEFAULT_MIN_SCORE_FOR_CONSULTATION = 2.5
+DEFAULT_MIN_SCORE_FOR_CONSULTATION = 2.0
 """Findings scoring below this (``severity * confidence``) are left out of the
-model's review list (issue #163). They stay in the rendered threat model."""
+model's review list (issue #163). They stay in the rendered threat model. The
+default is the floor of the MEDIUM band in ``severity_band``, so only LOW
+findings are left out."""
 
 
 def _build_llm_consultation(
@@ -324,9 +326,10 @@ def generate_threat_model_handler(
     Config fields:
         path: str - Output file path relative to repository root
         overwrite: bool - Replace existing files git tracks (default: false)
-        min_confidence_for_consultation: float - Findings whose score
+        min_score_for_consultation: float - Findings whose score
             (severity * confidence) is below this are not listed for model
-            review (default: 2.5)
+            review (default: 2.0, the floor of the MEDIUM
+            band, so only LOW findings are left out)
         content: str - Pre-resolved template content (fallback, provided by executor)
 
     Context fields:
@@ -354,13 +357,13 @@ def generate_threat_model_handler(
     shallow_threshold = int(config.get("shallow_threshold", 500))
     max_findings = int(config.get("max_findings", 50))
     try:
-        min_score = float(config.get("min_confidence_for_consultation", DEFAULT_MIN_SCORE_FOR_CONSULTATION))
+        min_score = float(config.get("min_score_for_consultation", DEFAULT_MIN_SCORE_FOR_CONSULTATION))
         if not math.isfinite(min_score):
             raise ValueError(min_score)
     except (TypeError, ValueError):
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
-            message="min_confidence_for_consultation must be a number",
+            message="min_score_for_consultation must be a number",
             evidence={"path": path},
         )
 
