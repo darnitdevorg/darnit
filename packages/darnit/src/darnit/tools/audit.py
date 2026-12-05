@@ -966,9 +966,11 @@ def run_sieve_audit(
 
     register_implementation_handlers(resolved_fw)
 
+    from darnit.sieve.models import order_controls_topologically
+
     # Resolve controls: use provided list or load from TOML/registry
     if controls is not None:
-        all_controls = list(controls)
+        all_controls = order_controls_topologically(list(controls))
     else:
         # Register controls from TOML framework definition (primary source of truth)
         _register_toml_controls(resolved_fw)
@@ -982,13 +984,18 @@ def run_sieve_audit(
             # earlier audit in this process registered (#442).
             from darnit.config import load_controls_from_framework
 
-            all_controls = [c for c in load_controls_from_framework(framework) if (c.level or 0) <= level]
+            all_controls = load_controls_from_framework(framework)
         else:
             registry = get_control_registry()
             all_controls = []
             for lvl in range(1, level + 1):
                 all_controls.extend(registry.get_specs_by_level(lvl))
-        all_controls = _apply_operator_controls(all_controls, resolved_fw, operator)
+            all_controls = order_controls_topologically(all_controls)
+
+        if operator.controls or operator.custom_controls:
+            all_controls = order_controls_topologically(
+                _apply_operator_controls(all_controls, resolved_fw, operator)
+            )
 
     known_control_ids = _known_control_ids(all_controls, framework, operator)
 

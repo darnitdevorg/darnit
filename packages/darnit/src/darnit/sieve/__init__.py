@@ -30,11 +30,13 @@ from .handler_registry import (
 )
 from .models import (
     CheckContext,
+    ControlDependencyCycleError,
     ControlSpec,
     PassOutcome,
     PassResult,
     SieveResult,
     VerificationPhase,
+    order_controls_topologically,
 )
 from .orchestrator import SieveOrchestrator
 from .registry import ControlRegistry, get_control_registry
@@ -44,9 +46,11 @@ __all__ = [
     "VerificationPhase",
     "PassOutcome",
     "PassResult",
+    "ControlDependencyCycleError",
     "ControlSpec",
     "CheckContext",
     "SieveResult",
+    "order_controls_topologically",
     # Orchestrator
     "SieveOrchestrator",
     # Registry

@@ -764,6 +764,10 @@ def validate_framework_config(config: FrameworkConfig) -> list[str]:
     Returns:
         List of validation errors (empty if valid)
     """
+    from darnit.sieve.models import ControlDependencyCycleError
+
+    from .control_loader import validate_control_dependencies
+
     errors = []
 
     # Check metadata
@@ -779,5 +783,10 @@ def validate_framework_config(config: FrameworkConfig) -> list[str]:
         # Level and domain are optional - only validate if present
         if control.level is not None and control.level not in (1, 2, 3):
             errors.append(f"Control {control_id} has invalid level: {control.level}")
+
+    try:
+        validate_control_dependencies(config.controls)
+    except ControlDependencyCycleError as exc:
+        errors.append(str(exc))
 
     return errors

@@ -19,7 +19,7 @@ Example:
 """
 
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ from darnit.core.composition import _TAG_COMPOSED_FROM
 from darnit.core.logging import get_logger
 from darnit.sieve.models import (
     ControlSpec,
+    order_controls_topologically,
 )
 
 from .framework_schema import (
@@ -134,7 +135,7 @@ def _auto_derive_on_pass(control_config: ControlConfig) -> OnPassConfig | None:
 
 
 def _validate_control_references(
-    controls: dict[str, ControlConfig],
+    controls: Mapping[str, Any],
 ) -> None:
     """Validate depends_on and inferred_from references at load time.
 
@@ -159,6 +160,38 @@ def _validate_control_references(
                     control_id,
                     config.inferred_from,
                 )
+
+
+def validate_control_dependencies(
+    controls: Mapping[str, Any],
+) -> None:
+    """Validate dependency references and reject cycles without loading passes.
+
+    Warns on references to unknown control IDs and raises
+    ``ControlDependencyCycleError`` if ``depends_on`` or ``inferred_from``
+    references form a cycle.
+    """
+    _validate_control_references(controls)
+
+    specs = [
+        ControlSpec(
+            control_id=control_id,
+            level=getattr(config, "level", None),
+            domain=getattr(config, "domain", None),
+            name=getattr(config, "name", "") or control_id,
+            description=getattr(config, "description", "") or "",
+            metadata={
+                key: value
+                for key, value in (
+                    ("inferred_from", getattr(config, "inferred_from", None)),
+                    ("depends_on", getattr(config, "depends_on", None)),
+                )
+                if value
+            },
+        )
+        for control_id, config in controls.items()
+    ]
+    order_controls_topologically(specs)
 
 
 # =============================================================================
@@ -359,6 +392,8 @@ def load_controls_from_effective(config: EffectiveConfig) -> list[ControlSpec]:
     Returns:
         List of executable ControlSpec objects
     """
+    _validate_control_references(config.controls)
+
     controls = []
     framework_config = config._framework_config
     source = framework_config._source_path if framework_config is not None else None
@@ -388,7 +423,7 @@ def load_controls_from_effective(config: EffectiveConfig) -> list[ControlSpec]:
                 registration_attempts=registration_attempts,
             )
 
-    return controls
+    return order_controls_topologically(controls)
 
 
 def load_controls_from_framework(config: FrameworkConfig) -> list[ControlSpec]:
@@ -423,7 +458,7 @@ def load_controls_from_framework(config: FrameworkConfig) -> list[ControlSpec]:
         except (TypeError, ValueError, KeyError) as e:
             logger.warning(f"Could not load control {control_id}: {e}")
 
-    return controls
+    return order_controls_topologically(controls)
 
 
 def load_controls_from_toml(framework_path: Path) -> list[ControlSpec]:

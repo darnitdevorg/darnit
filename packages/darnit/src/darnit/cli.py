@@ -301,6 +301,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     )
     from darnit.core.composition import CompositionError
     from darnit.filtering import filter_controls, parse_tags_arg
+    from darnit.sieve.models import ControlDependencyCycleError
 
     # Warn about limited functionality in terminal mode
     logger.warning(
@@ -341,7 +342,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Load controls
-    controls = load_controls_from_effective(config)
+    try:
+        controls = load_controls_from_effective(config)
+    except ControlDependencyCycleError as e:
+        logger.error(f"Failed to load controls: {e}")
+        return 1
     if not controls:
         logger.warning("No controls loaded from configuration")
         return 0
@@ -438,8 +443,10 @@ def cmd_plan(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.control_loader import validate_control_dependencies
     from darnit.core.composition import CompositionError
     from darnit.filtering import matches_filters, parse_tags_arg
+    from darnit.sieve.models import ControlDependencyCycleError
 
     repo_path = Path(args.repo_path).resolve()
 
@@ -468,12 +475,23 @@ def cmd_plan(args: argparse.Namespace) -> int:
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)
     if profile:
-        profile_ids = _resolve_profile_ids(profile, config, load_controls_from_effective(config))
+        try:
+            profile_controls = load_controls_from_effective(config)
+        except ControlDependencyCycleError as e:
+            logger.error(f"Failed to load controls: {e}")
+            return 1
+        profile_ids = _resolve_profile_ids(profile, config, profile_controls)
         if profile_ids is None:
             return 1
         include_ids = profile_ids if include_ids is None else include_ids & profile_ids
         if not include_ids:
             logger.error(f"Profile '{profile}' and --include have no controls in common")
+            return 1
+    else:
+        try:
+            validate_control_dependencies(config.controls)
+        except ControlDependencyCycleError as e:
+            logger.error(f"Failed to load controls: {e}")
             return 1
 
     logger.info(f"=== Execution Plan: {config.framework_name} ===")

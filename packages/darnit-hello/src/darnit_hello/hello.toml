@@ -22,8 +22,8 @@ description = "A single-control plugin that exists to document the packaging pat
 
 # -----------------------------------------------------------------------------
 # (Optional) MCP integration. The framework wires up an audit tool per
-# `[mcp.tools.<name>]` block. Built-in `audit`/`remediate`/`list_controls`
-# tools are enough for most plugins.
+# `[mcp.tools.<name>]` block. Built-in `audit` and `list_controls` tools
+# cover auditing and listing controls without writing Python.
 # -----------------------------------------------------------------------------
 [mcp]
 name = "hello"

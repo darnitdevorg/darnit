@@ -1,5 +1,11 @@
 # Framework Implementation Examples
 
+> **Historical / Conceptual Examples**: The files in this directory are older, conceptual illustrations comparing an imperative Python-only approach against a declarative TOML file. They are **not** runnable darnit plugins and do not reflect the current `ComplianceImplementation` protocol or strict TOML validation rules.
+>
+> For current, supported plugin examples, see:
+> - [`packages/darnit-hello/`](../../packages/darnit-hello/) — minimal supported plugin (`ComplianceImplementation` + TOML starter) and [`docs/packaging-plugins.md`](../packaging-plugins.md)
+> - [`packages/darnit-amber/`](../../packages/darnit-amber/) and [`packages/darnit-gittuf/`](../../packages/darnit-gittuf/) — current Python handler registration patterns (`register_handlers()`, `HandlerContext`, `HandlerResult`)
+
 This directory contains two implementations of the same example compliance framework,
 demonstrating the difference between the **declarative TOML approach** and the
 **traditional Python approach**.

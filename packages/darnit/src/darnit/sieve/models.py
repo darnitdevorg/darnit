@@ -1,12 +1,17 @@
 """Core data models for the Progressive Verification (Sieve) system."""
 
+import heapq
+import logging
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Optional, TypedDict, TypeVar
 
 if TYPE_CHECKING:
     from darnit.config.framework_schema import LocatorConfig
     from darnit.core.models import ExecutionContext
+
+logger = logging.getLogger("darnit.sieve.models")
 
 
 class VerificationPhase(Enum):
@@ -344,3 +349,140 @@ class ControlSpec:
             self.tags["level"] = self.level
         if self.domain is not None:
             self.tags["domain"] = self.domain
+
+
+_ControlT = TypeVar("_ControlT", bound="ControlSpec")
+
+
+class ControlDependencyCycleError(ValueError):
+    """Raised when control ``depends_on`` or ``inferred_from`` references form a cycle."""
+
+    def __init__(self, cycle: list[str]) -> None:
+        self.cycle = list(cycle)
+        rendered = " -> ".join(self.cycle)
+        super().__init__(f"Control dependency cycle detected: {rendered}")
+
+
+def _extract_control_dependencies(control: Any) -> list[str]:
+    """Return deduplicated dependency IDs from ``inferred_from`` and ``depends_on``.
+
+    Malformed metadata (for example a bare string, bytes, mapping, or
+    non-iterable ``depends_on`` value, or empty/non-string items) is ignored
+    with a warning rather than splitting strings into character IDs or crashing
+    sorting.
+    """
+    metadata = getattr(control, "metadata", None)
+    if not isinstance(metadata, Mapping):
+        return []
+    deps: list[str] = []
+
+    inferred_from = metadata.get("inferred_from")
+    if isinstance(inferred_from, str) and inferred_from:
+        deps.append(inferred_from)
+
+    depends_on = metadata.get("depends_on")
+    if depends_on is not None:
+        if isinstance(depends_on, Iterable) and not isinstance(
+            depends_on, (str, bytes, bytearray, Mapping)
+        ):
+            for dep_id in depends_on:
+                if isinstance(dep_id, str) and dep_id:
+                    deps.append(dep_id)
+        else:
+            logger.warning(
+                "Control %s: ignoring malformed depends_on metadata (expected sequence of control IDs, got %s)",
+                getattr(control, "control_id", "<unknown>"),
+                type(depends_on).__name__,
+            )
+
+    return list(dict.fromkeys(deps))
+
+
+def _find_dependency_cycle(
+    control_ids: list[str],
+    deps_by_idx: list[list[int]],
+    remaining: set[int],
+) -> list[str]:
+    """Trace one simple dependency cycle within ``remaining`` indices."""
+    start = min(remaining)
+    path: list[int] = []
+    positions: dict[int, int] = {}
+    current = start
+
+    while current not in positions:
+        positions[current] = len(path)
+        path.append(current)
+        next_idx = next(dep for dep in deps_by_idx[current] if dep in remaining)
+        current = next_idx
+
+    cycle_start = positions[current]
+    return [control_ids[idx] for idx in [*path[cycle_start:], current]]
+
+
+def order_controls_topologically(controls: Sequence[_ControlT]) -> list[_ControlT]:
+    """Order controls topologically by ``inferred_from`` and ``depends_on``.
+
+    Uses Kahn's algorithm with a min-heap keyed by original input index among
+    currently ready controls (controls with no unmet prerequisites): controls
+    that are already ready execute in declaration order, and when finishing a
+    dependency unlocks an earlier-declared control, it runs before any
+    later-declared ready controls. Missing dependency targets are ignored so
+    warning-only reference validation and filtered control subsets continue to
+    work.
+
+    Raises:
+        ControlDependencyCycleError: If any self-dependency or multi-control
+            cycle is present.
+        ValueError: If duplicate ``control_id`` values are present in ``controls``.
+    """
+    if not controls:
+        return []
+
+    control_list = list(controls)
+    control_ids = [control.control_id for control in control_list]
+    index_by_id: dict[str, int] = {}
+    duplicates: list[str] = []
+    for idx, cid in enumerate(control_ids):
+        if cid in index_by_id:
+            if cid not in duplicates:
+                duplicates.append(cid)
+        else:
+            index_by_id[cid] = idx
+    if duplicates:
+        rendered = ", ".join(duplicates)
+        raise ValueError(f"Duplicate control_id values cannot be ordered: {rendered}")
+
+    in_degree = [0] * len(control_list)
+    dependents: list[list[int]] = [[] for _ in control_list]
+    deps_by_idx: list[list[int]] = [[] for _ in control_list]
+
+    for idx, control in enumerate(control_list):
+        cid = control.control_id
+        for dep_id in _extract_control_dependencies(control):
+            if dep_id == cid:
+                raise ControlDependencyCycleError([cid, cid])
+            dep_idx = index_by_id.get(dep_id)
+            if dep_idx is None:
+                continue
+            deps_by_idx[idx].append(dep_idx)
+            dependents[dep_idx].append(idx)
+            in_degree[idx] += 1
+
+    ready = [idx for idx, degree in enumerate(in_degree) if degree == 0]
+    heapq.heapify(ready)
+
+    ordered_indices: list[int] = []
+    while ready:
+        idx = heapq.heappop(ready)
+        ordered_indices.append(idx)
+        for dependent_idx in dependents[idx]:
+            in_degree[dependent_idx] -= 1
+            if in_degree[dependent_idx] == 0:
+                heapq.heappush(ready, dependent_idx)
+
+    if len(ordered_indices) != len(control_list):
+        remaining = {idx for idx, degree in enumerate(in_degree) if degree > 0}
+        cycle = _find_dependency_cycle(control_ids, deps_by_idx, remaining)
+        raise ControlDependencyCycleError(cycle)
+
+    return [control_list[idx] for idx in ordered_indices]
