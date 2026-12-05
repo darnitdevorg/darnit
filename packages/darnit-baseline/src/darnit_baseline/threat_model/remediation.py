@@ -82,6 +82,7 @@ def _run_ts_pipeline(
     local_path: str,
     shallow_threshold: int,
     max_findings: int,
+    extra_excludes: tuple[str, ...] = (),
 ) -> _TsRunOutput:
     """Run the full pipeline: discovery → ranking → grouping.
 
@@ -95,7 +96,10 @@ def _run_ts_pipeline(
 
         result = discover_all(
             Path(local_path),
-            config=DiscoveryConfig(shallow_threshold=shallow_threshold),
+            config=DiscoveryConfig(
+                shallow_threshold=shallow_threshold,
+                extra_excludes=extra_excludes,
+            ),
         )
     except Exception as exc:  # noqa: BLE001 — never break the handler
         logger.warning(
@@ -311,6 +315,25 @@ def _changes_evidence(changes: list[FileChange]) -> dict[str, Any]:
     }
 
 
+def _parse_extra_excludes(raw: Any) -> tuple[str, ...]:
+    """Normalize ``extra_excludes`` handler config into a tuple of non-empty directory names."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return (stripped,) if stripped else ()
+    if isinstance(raw, (list, tuple, set)):
+        items: list[str] = []
+        for item in raw:
+            if not isinstance(item, str):
+                raise ValueError(f"extra_excludes entries must be strings, got {type(item).__name__}")
+            stripped = item.strip()
+            if stripped:
+                items.append(stripped)
+        return tuple(items)
+    raise ValueError(f"extra_excludes must be a list of directory names, got {type(raw).__name__}")
+
+
 def generate_threat_model_handler(
     config: dict[str, Any],
     context: HandlerContext,
@@ -331,6 +354,9 @@ def generate_threat_model_handler(
             review (default: 2.0, the floor of the MEDIUM
             band, so only LOW findings are left out)
         content: str - Pre-resolved template content (fallback, provided by executor)
+        shallow_threshold: int - In-scope file count above which shallow mode activates (default: 500)
+        max_findings: int - Maximum number of ranked findings emitted (default: 50)
+        extra_excludes: list[str] - Additional directory names to exclude from discovery
 
     Context fields:
         local_path: str - Repository root path
@@ -366,6 +392,10 @@ def generate_threat_model_handler(
             message="min_score_for_consultation must be a number",
             evidence={"path": path},
         )
+    try:
+        extra_excludes = _parse_extra_excludes(config.get("extra_excludes"))
+    except ValueError as e:
+        return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
     def outside(paths: list[str]) -> HandlerResult | None:
         escaping = [p for p in paths if not _contained(root, p)]
@@ -394,7 +424,12 @@ def generate_threat_model_handler(
         )
 
     # Run the tree-sitter pipeline: discover → rank → group.
-    ts_output = _run_ts_pipeline(local_path, shallow_threshold, max_findings)
+    ts_output = _run_ts_pipeline(
+        local_path,
+        shallow_threshold,
+        max_findings,
+        extra_excludes=extra_excludes,
+    )
     ts_evidence = ts_output.evidence
 
     if ts_output.result is None:
