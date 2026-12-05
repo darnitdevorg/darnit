@@ -353,3 +353,13 @@ class TestSyncDiscoveredToConfig:
             )
 
         assert changes == []
+def test_discover_project_name_invalid_pyproject_falls_back(tmp_path):
+    """Invalid TOML (e.g. cookiecutter templates) falls back instead of raising."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\n'
+        'name = "{{ cookiecutter.project_slug }}"\n'
+        'dependencies = [{% if cookiecutter.x %}"a"{% endif %}]\n',
+        encoding="utf-8",
+    )
+
+    assert discover_project_name(str(tmp_path)) == tmp_path.name
