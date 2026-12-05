@@ -26,11 +26,15 @@ src/darnit_hello/
 pip install -e packages/darnit-hello
 
 # Confirm darnit discovers it
-darnit list-controls --implementation hello
-# → HELLO-01.01 ReadmeExists
+darnit list
+# → • hello
+
+# Show controls in the execution plan
+darnit plan -f hello
+# → • HELLO-01.01: ReadmeExists
 
 # Run the audit
-darnit audit --implementation hello
+darnit audit -f hello
 ```
 
 ## Using as a starting point

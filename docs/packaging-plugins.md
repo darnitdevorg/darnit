@@ -46,7 +46,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 # The framework discovers your plugin via these entry points.
@@ -68,7 +68,7 @@ packages = ["src/your_plugin"]
 # block needed.
 ```
 
-**Important**: the slug on the left side of `darnit.implementations` (`your-framework`) is what `darnit list-controls --implementation <slug>` and similar tools key off. Pick something stable and human-readable.
+**Important**: the slug on the left side of `darnit.implementations` (`your-framework`) is what `darnit audit -f <slug>`, `darnit plan -f <slug>`, and `darnit list` key off. Pick something stable and human-readable.
 
 ---
 
@@ -149,7 +149,7 @@ assert isinstance(YourImplementation(), ComplianceImplementation)
 This is where the work happens. Each control declares its identity, its pass logic (the 4-phase sieve pipeline), and optionally its remediation.
 
 ```toml
-[framework]
+[metadata]
 name = "your-framework"
 display_name = "Your Framework — Human-Readable Name"
 version = "0.1.0"
@@ -218,7 +218,7 @@ Both `exec` and `gh_api` passes can use [CEL](https://github.com/google/cel-spec
 ```toml
 [[controls."YF-02.01".passes]]
 handler = "exec"
-command = ["gh", "api", "/repos/{owner}/{repo}"]
+command = ["gh", "api", "/repos/$OWNER/$REPO"]
 output_format = "json"
 expr = 'output.json.private == false && output.json.archived == false'
 ```
@@ -234,11 +234,15 @@ CEL syntax is C/Java-style (`&&`, `||`, `!`, NOT Python's `and`/`or`/`not`). Bac
 pip install -e .
 
 # Confirm darnit discovers your plugin
-darnit list-controls --implementation your-framework
-# → YF-01.01 ReadmeExists ...
+darnit list
+# → • your-framework
+
+# Inspect controls that will be evaluated
+darnit plan -f your-framework /path/to/sample/repo
+# → • YF-01.01: ReadmeExists
 
 # Run the audit against a sample repo
-darnit audit --implementation your-framework /path/to/sample/repo
+darnit audit -f your-framework /path/to/sample/repo
 ```
 
 For a programmatic smoke test:
@@ -296,7 +300,7 @@ The names are your entry point names in `darnit.implementations` and `darnit.fra
 The darnit test scaffolding in [`packages/darnit-testchecks/`](../packages/darnit-testchecks/) demonstrates the patterns. The two most useful for a third-party plugin:
 
 1. **Smoke discovery test** — `pip install -e .` your plugin in CI, then assert the entry point resolves and `register()` returns a protocol-conforming instance.
-2. **End-to-end audit test** — fixture a small repo (a real one if you want, or a `tmp_path` skeleton), run `darnit audit --implementation your-framework`, assert specific controls produce the expected status.
+2. **End-to-end audit test** — fixture a small repo (a real one if you want, or a `tmp_path` skeleton), run `darnit audit -f your-framework /path/to/repo`, assert specific controls produce the expected status.
 
 ---
 
@@ -308,7 +312,7 @@ When your plugin grows beyond TOML-only checks, you may want to add Python handl
 |---|---|---|---|
 | **1. Checking** (sieve passes) | Determines if a control passes/fails | `file_exists`, `exec`, `gh_api`, `pattern`, `manual` | Register Python functions via `register_handlers()` |
 | **2. Remediation** | Previews, then fixes failing controls | `file_create`, `exec`, `platform_setting`, `project_update`, `yaml_inject`, `manual` | Register Python functions for complex remediation |
-| **3. MCP tools** | Exposes functionality to calling agents | `audit`, `remediate`, `list_controls` | Register custom Python handlers via `register_handlers()` |
+| **3. MCP tools** | Exposes functionality to calling agents | `audit`, `list_controls` | Register custom Python handlers via `register_handlers()` |
 
 "Built-in" means different things at each layer. Don't conflate them.
 

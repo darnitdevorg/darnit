@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -56,6 +57,57 @@ class TestHelloImplementation:
         assert control.name == "ReadmeExists"
         assert control.level == 1
         assert control.domain == "HELLO"
+
+    @pytest.mark.unit
+    def test_hello_toml_validates_and_uses_registered_builtins(
+        self, impl: HelloImplementation
+    ) -> None:
+        import tomllib
+
+        from darnit.config import load_framework_config, validate_framework_config
+        from darnit.server.tools import BUILTIN_TOOLS
+
+        config_path = impl.get_framework_config_path()
+        assert config_path is not None
+        framework = load_framework_config(config_path)
+        assert validate_framework_config(framework) == []
+
+        raw = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        tools = (raw.get("mcp") or {}).get("tools") or {}
+        for tool_name, spec in tools.items():
+            builtin = spec.get("builtin")
+            if builtin is not None:
+                assert builtin in BUILTIN_TOOLS, f"{tool_name} references unknown builtin {builtin!r}"
+
+    @pytest.mark.unit
+    def test_hello_audit_on_temp_repo(self, tmp_path: Path) -> None:
+        from darnit.tools.audit import run_sieve_audit
+
+        results, _summary = run_sieve_audit(
+            owner="example",
+            repo="sample",
+            local_path=str(tmp_path),
+            default_branch="main",
+            evaluate_claims=False,
+            framework_name="hello",
+            stop_on_llm=False,
+            write_cache=False,
+        )
+        assert [r["id"] for r in results] == ["HELLO-01.01"]
+        assert results[0]["status"] == "FAIL"
+
+        (tmp_path / "README.md").write_text("# Sample\n", encoding="utf-8")
+        results_with_readme, _ = run_sieve_audit(
+            owner="example",
+            repo="sample",
+            local_path=str(tmp_path),
+            default_branch="main",
+            evaluate_claims=False,
+            framework_name="hello",
+            stop_on_llm=False,
+            write_cache=False,
+        )
+        assert results_with_readme[0]["status"] == "WARN"
 
 
 class TestHelloDiscoveryEntryPoints:

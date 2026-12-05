@@ -1,8 +1,17 @@
-"""Example Framework Implementation - Full Python Version.
+"""Example Framework Implementation - Full Python Version (Historical Conceptual Example).
 
-This file demonstrates the traditional Python approach to implementing
-a compliance framework. Compare with the TOML-only approach in
-../declarative-framework/example-framework.toml
+NOTE: This file is a historical conceptual illustration of an imperative
+Python-only approach, NOT a runnable darnit plugin or a current
+``darnit.core.plugin.ComplianceImplementation`` reference. The check and
+remediation helpers below are not wired to ``SieveHandlerRegistry`` or
+``RemediationExecutor``.
+
+For current, supported plugin examples, see:
+- ``packages/darnit-hello/`` — minimal ``ComplianceImplementation`` + TOML starter
+- ``packages/darnit-amber/`` and ``packages/darnit-gittuf/`` — ``register_handlers()`` patterns
+- ``docs/packaging-plugins.md`` — step-by-step plugin packaging guide
+
+Compare with the declarative approach in ../declarative-framework/example-framework.toml.
 
 Note how much more code is required for the same functionality:
 - TOML version: ~300 lines (declarative, no logic)
@@ -599,10 +608,15 @@ def enable_branch_protection(
 # =============================================================================
 
 class ExampleFrameworkImplementation:
-    """Example compliance framework implementation.
+    """Historical conceptual example of an imperative framework class.
 
-    This class provides the interface that darnit expects for compliance
-    framework plugins.
+    NOTE: This pre-protocol interface (``run_checks``, ``get_controls``,
+    ``get_remediation``) is kept solely for historical comparison and does
+    NOT satisfy ``darnit.core.plugin.ComplianceImplementation``. Current
+    plugins implement ``ComplianceImplementation`` (see
+    ``packages/darnit-hello/``) and register custom Python handlers via
+    ``register_handlers()`` (see ``packages/darnit-amber/`` and
+    ``packages/darnit-gittuf/``).
     """
 
     name = "example-framework"

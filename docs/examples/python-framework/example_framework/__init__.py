@@ -1,7 +1,11 @@
-"""Example Framework - Full Python Implementation.
+"""Example Framework - Full Python Implementation (Historical Conceptual Example).
 
-This example shows how to create a compliance framework using Python code.
-This is the traditional approach before the declarative TOML system.
+NOTE: This package is a historical conceptual illustration of an imperative
+Python approach, NOT a runnable darnit plugin or current
+``ComplianceImplementation`` reference. For current plugin examples, see
+``packages/darnit-hello/`` (minimal supported plugin), ``packages/darnit-amber/``
+and ``packages/darnit-gittuf/`` (custom Python ``register_handlers()``
+patterns), and ``docs/packaging-plugins.md``.
 
 Compare this with the TOML-only version in ../declarative-framework/
 to see the difference in complexity and code required.
@@ -11,12 +15,11 @@ __version__ = "1.0.0"
 
 
 def register():
-    """Register the example framework with darnit.
+    """Historical entry-point illustration (returns ``ExampleFrameworkImplementation``).
 
-    This function is called by darnit's plugin discovery system via entry points.
-
-    Returns:
-        ExampleFrameworkImplementation: The registered implementation instance.
+    NOTE: ``ExampleFrameworkImplementation`` does not satisfy the current
+    ``darnit.core.plugin.ComplianceImplementation`` protocol; see
+    ``packages/darnit-hello/`` for a runnable ``register()`` entry point.
     """
     from .implementation import ExampleFrameworkImplementation
     return ExampleFrameworkImplementation()
