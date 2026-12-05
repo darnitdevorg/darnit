@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tomllib
 
 import pytest
 
@@ -123,6 +124,64 @@ def test_install_cursor_mcp_only_skips_skills(tmp_path, monkeypatch):
     assert exit_code == 0
     assert (tmp_path / ".cursor" / "mcp.json").exists()
     assert not (tmp_path / ".cursor" / "skills").exists()
+
+
+def test_install_codex_creates_config_and_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+
+    exit_code = main(["install", "--client", "codex"])
+
+    assert exit_code == 0
+    config_path = tmp_path / ".codex" / "config.toml"
+    assert config_path.is_file()
+    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert data["mcp_servers"]["darnit"] == {
+        "command": "uvx",
+        "args": ["--from", "darnit-mcp", "darnit", "serve", "--framework", "openssf-baseline"],
+    }
+    assert (tmp_path / ".codex" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_codex_respects_codex_home_and_preserves_toml(tmp_path, monkeypatch):
+    codex_dir = tmp_path / "custom-codex"
+    codex_dir.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_dir))
+    config_path = codex_dir / "config.toml"
+    config_path.write_text(
+        '# keep this comment\nmodel = "gpt-5"\n\n'
+        '[mcp_servers.darnit]\ncommand = "old"\nargs = ["serve"]\n\n'
+        '[mcp_servers.darnit.env]\nOLD = "1"\n\n'
+        '[mcp_servers.other]\ncommand = "npx"\nargs = [\n  "-y",\n  "example",\n]\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["install", "--client", "codex", "--force", "--mcp-only"])
+
+    assert exit_code == 0
+    raw = config_path.read_text(encoding="utf-8")
+    assert "# keep this comment" in raw
+    assert config_path.with_suffix(".toml.bak").is_file()
+    data = tomllib.loads(raw)
+    assert data["model"] == "gpt-5"
+    assert data["mcp_servers"]["other"] == {"command": "npx", "args": ["-y", "example"]}
+    assert data["mcp_servers"]["darnit"]["command"] == "uvx"
+    assert "env" not in data["mcp_servers"]["darnit"]
+    assert not (codex_dir / "skills").exists()
+
+
+def test_install_codex_invalid_toml_fails_without_backup(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    config_path = tmp_path / ".codex" / "config.toml"
+    config_path.parent.mkdir()
+    config_path.write_text("[broken", encoding="utf-8")
+
+    exit_code = main(["install", "--client", "codex"])
+
+    assert exit_code == 1
+    assert config_path.read_text(encoding="utf-8") == "[broken"
+    assert not config_path.with_suffix(".toml.bak").exists()
 
 
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):

@@ -30,6 +30,7 @@ import json
 import os
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -752,6 +753,117 @@ def _local_darnit_executable() -> Path | None:
     return Path(found) if found else None
 
 
+_TOML_SECTION_RE = re.compile(
+    r'^\s*\[\[?\s*(?P<name>(?:[A-Za-z0-9_-]+|"[^"]*"|\'[^\']*\')'
+    r'(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|\'[^\']*\'))*)\s*\]\]?\s*(?:#.*)?$'
+)
+_TOML_KEY_PART_RE = re.compile(r'"[^"]*"|\'[^\']*\'|[A-Za-z0-9_-]+')
+
+
+def _codex_home() -> Path:
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    return Path(codex_home) if codex_home else Path.home() / ".codex"
+
+
+def _render_codex_darnit_section(darnit_entry: dict[str, Any]) -> str:
+    args_toml = ", ".join(json.dumps(arg) for arg in darnit_entry["args"])
+    return f"[mcp_servers.darnit]\ncommand = {json.dumps(darnit_entry['command'])}\nargs = [{args_toml}]\n"
+
+
+def _replace_codex_darnit_section(text: str, data: dict[str, Any], darnit_entry: dict[str, Any]) -> str:
+    existing_mcp = data.get("mcp_servers", {})
+    if not isinstance(existing_mcp, dict):
+        raise ValueError("'mcp_servers' in settings file is not a TOML table")
+
+    rendered = _render_codex_darnit_section(darnit_entry)
+    if not text:
+        new_text = rendered
+    else:
+        blocks: list[tuple[bool, list[str]]] = []
+        current_is_darnit = False
+        current_lines: list[str] = []
+        for line in text.splitlines(keepends=True):
+            match = _TOML_SECTION_RE.match(line)
+            if match is not None:
+                if current_lines:
+                    blocks.append((current_is_darnit, current_lines))
+                parts = [p.strip("\"'") for p in _TOML_KEY_PART_RE.findall(match.group("name"))]
+                current_is_darnit = parts[:2] == ["mcp_servers", "darnit"]
+                current_lines = [line]
+            else:
+                current_lines.append(line)
+        if current_lines:
+            blocks.append((current_is_darnit, current_lines))
+
+        if not any(is_darnit for is_darnit, _ in blocks):
+            if "darnit" in existing_mcp:
+                raise ValueError("mcp_servers.darnit is not a [mcp_servers.darnit] table; edit it by hand")
+            sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+            new_text = f"{text}{sep}{rendered}"
+        else:
+            out: list[str] = []
+            replaced = False
+            has_later_non_darnit = [
+                any(not later_darnit for later_darnit, _ in blocks[idx + 1 :]) for idx in range(len(blocks))
+            ]
+            for idx, (is_darnit, block_lines) in enumerate(blocks):
+                if not is_darnit:
+                    out.extend(block_lines)
+                elif not replaced:
+                    out.append(rendered + ("\n" if has_later_non_darnit[idx] else ""))
+                    replaced = True
+            new_text = "".join(out)
+
+    new_data = tomllib.loads(new_text)
+    expected = {**data, "mcp_servers": {**existing_mcp, "darnit": darnit_entry}}
+    if new_data != expected:
+        raise ValueError("editing mcp_servers.darnit would alter other settings; edit it by hand")
+    return new_text
+
+
+def _install_codex_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
+    import shutil
+
+    text = ""
+    data: dict[str, Any] = {}
+    if settings_path.exists():
+        text = settings_path.read_text(encoding="utf-8")
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            logger.error(f"Invalid TOML in settings file: {settings_path}: {e}")
+            return False
+
+    existing_mcp = data.get("mcp_servers", {})
+    if not isinstance(existing_mcp, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp_servers' is not a table")
+        return False
+
+    if "darnit" in existing_mcp and not force:
+        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+        if response not in {"y", "yes"}:
+            logger.info("Install cancelled.")
+            return False
+
+    try:
+        new_text = _replace_codex_darnit_section(text, data, darnit_entry)
+    except ValueError as e:
+        logger.error(f"Failed to update settings file {settings_path}: {e}")
+        return False
+
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
+
+    try:
+        settings_path.write_text(new_text, encoding="utf-8")
+    except OSError as e:
+        logger.error(f"Failed to write settings file: {e}")
+        return False
+
+    return True
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install darnit MCP server config and skills into a supported client."""
     import shutil
@@ -788,58 +900,63 @@ def cmd_install(args: argparse.Namespace) -> int:
         }
     logger.info("Registering MCP server command: %s %s", darnit_entry["command"], " ".join(darnit_entry["args"]))
 
-    if args.client in ("claude", "claude-code"):
-        if args.project:
-            settings_path = Path.cwd() / ".mcp.json"
-            logger.warning(
-                "Writing a project-scoped MCP registration to %s. Anyone who can change this "
-                "repository can change how darnit is launched for it, including which operator "
-                "configuration it reads. Registering at user scope (the default, without --project) "
-                "is recommended.",
-                settings_path,
-            )
-        else:
-            settings_path = Path.home() / ".claude.json"
-    elif args.client == "claude-desktop":
-        if sys.platform == "darwin":
-            base = Path.home() / "Library" / "Application Support" / "Claude"
-        elif sys.platform == "win32":
-            base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "Claude"
-        else:
-            base = Path.home() / ".config" / "Claude"
-        settings_path = base / "claude_desktop_config.json"
-    else:  # cursor
-        settings_path = Path.home() / ".cursor" / "mcp.json"
+    if args.client == "codex":
+        settings_path = _codex_home() / "config.toml"
+        if not _install_codex_mcp_config(settings_path, darnit_entry, force=args.force):
+            return 1
+    else:
+        if args.client in ("claude", "claude-code"):
+            if args.project:
+                settings_path = Path.cwd() / ".mcp.json"
+                logger.warning(
+                    "Writing a project-scoped MCP registration to %s. Anyone who can change this "
+                    "repository can change how darnit is launched for it, including which operator "
+                    "configuration it reads. Registering at user scope (the default, without --project) "
+                    "is recommended.",
+                    settings_path,
+                )
+            else:
+                settings_path = Path.home() / ".claude.json"
+        elif args.client == "claude-desktop":
+            if sys.platform == "darwin":
+                base = Path.home() / "Library" / "Application Support" / "Claude"
+            elif sys.platform == "win32":
+                base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "Claude"
+            else:
+                base = Path.home() / ".config" / "Claude"
+            settings_path = base / "claude_desktop_config.json"
+        else:  # cursor
+            settings_path = Path.home() / ".cursor" / "mcp.json"
 
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
 
-    config = {}
-    if settings_path.exists():
+        config: dict[str, Any] = {}
+        if settings_path.exists():
+            try:
+                config = json.loads(settings_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as e:
+                logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+                return 1
+
+            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+            shutil.copy2(settings_path, backup_path)
+
+        mcp_servers = config.setdefault("mcpServers", {})
+
+        if "darnit" in mcp_servers and not args.force:
+            response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+            if response not in {"y", "yes"}:
+                logger.info("Install cancelled.")
+                return 1
+
+        mcp_servers["darnit"] = darnit_entry
+
         try:
-            config = json.loads(settings_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+            json.dumps(config)  # validate before write
+            settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Failed to write settings file: {e}")
             return 1
-
-        backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
-        shutil.copy2(settings_path, backup_path)
-
-    mcp_servers = config.setdefault("mcpServers", {})
-
-    if "darnit" in mcp_servers and not args.force:
-        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
-        if response not in {"y", "yes"}:
-            logger.info("Install cancelled.")
-            return 1
-
-    mcp_servers["darnit"] = darnit_entry
-
-    try:
-        json.dumps(config)  # validate before write
-        settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    except Exception as e:
-        logger.error(f"Failed to write settings file: {e}")
-        return 1
 
     logger.info(f"✓ Installed darnit MCP server config in {settings_path}")
 
@@ -847,6 +964,8 @@ def cmd_install(args: argparse.Namespace) -> int:
     skills_target: Path | None = None
     if args.client in ("claude", "claude-code"):
         skills_target = (Path.cwd() if args.project else Path.home()) / ".claude" / "skills"
+    elif args.client == "codex":
+        skills_target = _codex_home() / "skills"
     elif args.client == "cursor":
         skills_target = Path.home() / ".cursor" / "skills"
 
@@ -1899,13 +2018,13 @@ def create_parser() -> argparse.ArgumentParser:
     # install command
     install_parser = subparsers.add_parser(
         "install",
-        help="Configure MCP server in Claude Code or Cursor",
+        help="Configure MCP server in Claude Code, Codex, or Cursor",
     )
     install_parser.add_argument(
         "--client",
-        choices=["claude-code", "claude-desktop", "claude", "cursor"],
+        choices=["claude-code", "claude-desktop", "claude", "codex", "cursor"],
         default="claude-code",
-        help="Client to configure (default: claude-code). 'claude' is deprecated — use claude-code or claude-desktop." ,
+        help="Client to configure (default: claude-code). 'claude' is deprecated — use claude-code or claude-desktop.",
     )
     install_parser.add_argument(
         "--force",
