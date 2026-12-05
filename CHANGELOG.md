@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
