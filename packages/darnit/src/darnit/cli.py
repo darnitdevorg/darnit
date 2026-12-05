@@ -415,6 +415,12 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
     else:
+        # On Windows, sys.stdout.encoding is the legacy console codepage
+        # (often cp1252) by default, which cannot encode the status icons
+        # format_result_text uses. Replace what it can't encode instead of
+        # crashing the whole command.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="replace")
         sys.stdout.write(
             format_results_text(results, config.framework_name, show_all=args.show_all) + "\n"
         )

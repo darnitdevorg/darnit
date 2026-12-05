@@ -896,6 +896,30 @@ def test_format_results_text_show_all_does_not_duplicate_sections():
 
 
 @pytest.mark.unit
+def test_audit_text_output_survives_a_stdout_that_cannot_encode_the_icons(tmp_path, monkeypatch):
+    """Windows defaults sys.stdout.encoding to cp1252, which can't encode the
+    status icons format_result_text uses. cmd_audit must replace what the
+    stream can't encode instead of crashing with UnicodeEncodeError."""
+    import io
+
+    def fake_audit(**kwargs):
+        return _mixed_results(), {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+
+    cp1252_stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", cp1252_stdout)
+
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(tmp_path)])
+
+    assert code == 0
+    cp1252_stdout.flush()
+    rendered = cp1252_stdout.buffer.getvalue().decode("cp1252")
+    assert "OSPS-FAIL-01.01" in rendered
+    assert "?" in rendered  # unencodable icons replaced, not raised
+
+
+@pytest.mark.unit
 def test_validate_command_executes_on_all_shipped_frameworks():
     """`darnit validate` succeeds on every shipped framework TOML."""
     from pathlib import Path
