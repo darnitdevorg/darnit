@@ -152,6 +152,7 @@ class OSPSBaselineImplementation:
                 "project_reference",
                 "shallow_threshold",
                 "max_findings",
+                "extra_excludes",
             },
         )
         # Feature 032: ruleset-aware branch-protection verdict. Observes
