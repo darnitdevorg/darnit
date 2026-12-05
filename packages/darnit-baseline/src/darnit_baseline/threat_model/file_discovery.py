@@ -130,12 +130,17 @@ def walk_repo(
     root: Path,
     extra_excludes: Iterable[str] = (),
     shallow_threshold: int = 500,
+    overlay_root: Path | None = None,
 ) -> tuple[list[ScannedFile], FileScanStats]:
     """Walk ``root`` and return scannable files plus file-scan stats.
 
     Skips directories in the baseline exclusion list, any directory named
     in the repository root's ``.gitignore`` (per the prefix-match rules above),
     and any extra excludes supplied by the caller.
+
+    When ``overlay_root`` is supplied (e.g. a remediation preview scratch tree),
+    directory exclusions are counted against ``root`` while file contents and
+    additions from ``overlay_root`` override ``root`` for identical paths.
 
     Files with unknown extensions are counted in ``total_files_seen`` but not
     returned in the scanned-files list (they're neither excluded by rule nor
@@ -146,8 +151,15 @@ def walk_repo(
     if not root.is_dir():
         raise ValueError(f"walk_repo: root is not a directory: {root}")
 
-    gitignore = root / ".gitignore"
-    gitignore_dirs = _parse_gitignore_dirs(gitignore) if within_repository(root, gitignore) else set()
+    overlay: Path | None = None
+    if overlay_root is not None:
+        candidate = Path(overlay_root).resolve()
+        if candidate.is_dir() and candidate != root:
+            overlay = candidate
+
+    gitignore = overlay / ".gitignore" if overlay is not None and (overlay / ".gitignore").exists() else root / ".gitignore"
+    gitignore_base = overlay if overlay is not None and gitignore.parent == overlay else root
+    gitignore_dirs = _parse_gitignore_dirs(gitignore) if within_repository(gitignore_base, gitignore) else set()
     extra = {name for name in extra_excludes if name}
     effective_excludes = BASELINE_EXCLUDED_DIRS | gitignore_dirs | extra
 
@@ -156,23 +168,37 @@ def walk_repo(
     in_scope: list[ScannedFile] = []
     by_language: dict[str, int] = {}
 
+    discovered: dict[str, tuple[Path, Path]] = {}
     for dirpath, pruned_count, filenames in _walk_filtered(root, effective_excludes):
         excluded_dir_count += pruned_count
         for name in filenames:
-            total_files_seen += 1
             fpath = Path(dirpath) / name
-            lang = detect_language_from_path(fpath)
-            if lang is None:
-                continue
-            if not within_repository(root, fpath):
-                logger.debug("skipping %s: resolves outside the repository", fpath)
-                continue
             try:
                 relpath = str(fpath.relative_to(root))
             except ValueError:
                 relpath = str(fpath)
-            in_scope.append(ScannedFile(path=fpath, relpath=relpath, language=lang))
-            by_language[lang] = by_language.get(lang, 0) + 1
+            discovered[relpath] = (root, fpath)
+
+    if overlay is not None:
+        for dirpath, _pruned, filenames in _walk_filtered(overlay, effective_excludes):
+            for name in filenames:
+                fpath = Path(dirpath) / name
+                try:
+                    relpath = str(fpath.relative_to(overlay))
+                except ValueError:
+                    relpath = str(fpath)
+                discovered[relpath] = (overlay, fpath)
+
+    for relpath, (base_root, fpath) in discovered.items():
+        total_files_seen += 1
+        lang = detect_language_from_path(fpath)
+        if lang is None:
+            continue
+        if not within_repository(base_root, fpath):
+            logger.debug("skipping %s: resolves outside the repository", fpath)
+            continue
+        in_scope.append(ScannedFile(path=fpath, relpath=relpath, language=lang))
+        by_language[lang] = by_language.get(lang, 0) + 1
 
     # ``unsupported_file_count`` is the number of files we walked past that
     # had no tree-sitter grammar (README.md, .png, LICENSE, etc.). It is
