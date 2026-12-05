@@ -102,7 +102,6 @@ async def builtin_audit(
     ]
 
     all_controls = toml_controls + python_controls
-    all_controls.sort(key=lambda c: c.control_id)
 
     if not all_controls:
         return "No controls found for the requested level and filters."
