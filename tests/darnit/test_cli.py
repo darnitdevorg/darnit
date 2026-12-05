@@ -184,6 +184,71 @@ def test_install_codex_invalid_toml_fails_without_backup(tmp_path, monkeypatch):
     assert not config_path.with_suffix(".toml.bak").exists()
 
 
+def test_install_opencode_creates_config_and_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+    exit_code = main(["install", "--client", "opencode"])
+
+    assert exit_code == 0
+    config_path = tmp_path / ".config" / "opencode" / "opencode.json"
+    assert config_path.is_file()
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    assert data["mcp"]["servers"]["darnit"] == {
+        "type": "local",
+        "command": ["uvx", "--from", "darnit-mcp", "darnit", "serve", "--framework", "openssf-baseline"],
+    }
+    assert (tmp_path / ".config" / "opencode" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_opencode_respects_xdg_and_preserves_settings(tmp_path, monkeypatch):
+    xdg_dir = tmp_path / "xdg"
+    opencode_dir = xdg_dir / "opencode"
+    opencode_dir.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_dir))
+    config_path = opencode_dir / "opencode.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "$schema": "https://opencode.ai/config.json",
+                "mcp": {
+                    "darnit": {"type": "local", "command": ["old"]},
+                    "servers": {"other": {"type": "local", "command": ["npx", "other"]}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = main(["install", "--client", "opencode", "--force", "--mcp-only"])
+
+    assert exit_code == 0
+    assert config_path.with_suffix(".json.bak").is_file()
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    assert data["$schema"] == "https://opencode.ai/config.json"
+    assert "darnit" not in data["mcp"]
+    assert data["mcp"]["servers"]["other"] == {"type": "local", "command": ["npx", "other"]}
+    assert data["mcp"]["servers"]["darnit"]["type"] == "local"
+    assert not (opencode_dir / "skills").exists()
+
+
+def test_install_opencode_jsonc_with_comments_fails_without_clobbering(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    opencode_dir = tmp_path / ".config" / "opencode"
+    opencode_dir.mkdir(parents=True)
+    jsonc_path = opencode_dir / "opencode.jsonc"
+    raw = '// user comment\n{"model": "anthropic/claude-sonnet-5"}\n'
+    jsonc_path.write_text(raw, encoding="utf-8")
+
+    exit_code = main(["install", "--client", "opencode"])
+
+    assert exit_code == 1
+    assert jsonc_path.read_text(encoding="utf-8") == raw
+    assert not (opencode_dir / "opencode.json").exists()
+    assert not jsonc_path.with_suffix(".jsonc.bak").exists()
+
+
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
 

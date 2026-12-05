@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dependencies: `cryptography` 47.0.0 -> 50.0.2 (GHSA-537c-gmf6-5ccf, GHSA-g6cj-pr64-35w5: vulnerable OpenSSL in the wheels; the `<48` cap in `darnit[attestation]` is now `>=50,<51`), `mcp` 1.26.0 -> 1.30.0, `starlette` 1.0.0 -> 1.10.0, `httpx2`/`httpcore2` 2.9.1 -> 2.16.2, `certifi`, `dnspython`, `python-multipart`, `pydantic-settings`, `opentelemetry-api`, `pydantic-ai-slim` 2.24.0 -> 2.75.0 (which pulls `anthropic` 2.14 and `openai` 3.60): every finding of `pip-audit` on the exported lock, now clean.
 
+### Added
+
+- `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
+
 ### Changed
 
 - Configure OSPS-QA-03.01 remediation as a `platform_setting` requirement instead of falling back to manual instructions on supported platforms. A `platform_setting` `require` value accepts `${context.<key>}` references (expanding list values, deferring unconfirmed keys, and dropping empty values), and `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (fixes #663).

@@ -864,6 +864,69 @@ def _install_codex_mcp_config(settings_path: Path, darnit_entry: dict[str, Any],
     return True
 
 
+def _opencode_config_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    return (Path(xdg) if xdg else Path.home() / ".config") / "opencode"
+
+
+def _opencode_settings_path(config_dir: Path) -> Path:
+    json_path = config_dir / "opencode.json"
+    jsonc_path = config_dir / "opencode.jsonc"
+    if not json_path.exists() and jsonc_path.exists():
+        return jsonc_path
+    return json_path
+
+
+def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
+    import shutil
+
+    config: dict[str, Any] = {}
+    if settings_path.exists():
+        try:
+            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+            return False
+        if not isinstance(loaded, dict):
+            logger.error(f"Failed to update settings file {settings_path}: root value is not a JSON object")
+            return False
+        config = loaded
+
+    mcp = config.get("mcp", {})
+    if not isinstance(mcp, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp' is not an object")
+        return False
+    servers = mcp.get("servers", {})
+    if not isinstance(servers, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp.servers' is not an object")
+        return False
+
+    if ("darnit" in servers or "darnit" in mcp) and not force:
+        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+        if response not in {"y", "yes"}:
+            logger.info("Install cancelled.")
+            return False
+
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
+
+    mcp_section = config.setdefault("mcp", {})
+    mcp_section.pop("darnit", None)
+    mcp_section.setdefault("servers", {})["darnit"] = {
+        "type": "local",
+        "command": [darnit_entry["command"], *darnit_entry["args"]],
+    }
+
+    try:
+        settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    except Exception as e:
+        logger.error(f"Failed to write settings file: {e}")
+        return False
+
+    return True
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install darnit MCP server config and skills into a supported client."""
     import shutil
@@ -903,6 +966,10 @@ def cmd_install(args: argparse.Namespace) -> int:
     if args.client == "codex":
         settings_path = _codex_home() / "config.toml"
         if not _install_codex_mcp_config(settings_path, darnit_entry, force=args.force):
+            return 1
+    elif args.client == "opencode":
+        settings_path = _opencode_settings_path(_opencode_config_dir())
+        if not _install_opencode_mcp_config(settings_path, darnit_entry, force=args.force):
             return 1
     else:
         if args.client in ("claude", "claude-code"):
@@ -968,6 +1035,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         skills_target = _codex_home() / "skills"
     elif args.client == "cursor":
         skills_target = Path.home() / ".cursor" / "skills"
+    elif args.client == "opencode":
+        skills_target = _opencode_config_dir() / "skills"
 
     if skills_target is not None:
         if args.mcp_only:
@@ -2018,11 +2087,11 @@ def create_parser() -> argparse.ArgumentParser:
     # install command
     install_parser = subparsers.add_parser(
         "install",
-        help="Configure MCP server in Claude Code, Codex, or Cursor",
+        help="Configure MCP server in Claude Code, Codex, Cursor, or OpenCode",
     )
     install_parser.add_argument(
         "--client",
-        choices=["claude-code", "claude-desktop", "claude", "codex", "cursor"],
+        choices=["claude-code", "claude-desktop", "claude", "codex", "cursor", "opencode"],
         default="claude-code",
         help="Client to configure (default: claude-code). 'claude' is deprecated — use claude-code or claude-desktop.",
     )
