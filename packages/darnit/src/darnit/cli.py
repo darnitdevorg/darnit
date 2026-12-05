@@ -765,9 +765,14 @@ def _codex_home() -> Path:
     return Path(codex_home) if codex_home else Path.home() / ".codex"
 
 
+def _toml_str(value: str) -> str:
+    # json.dumps(..., ensure_ascii=True) emits UTF-16 surrogates for non-BMP characters, which TOML rejects.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def _render_codex_darnit_section(darnit_entry: dict[str, Any]) -> str:
-    args_toml = ", ".join(json.dumps(arg) for arg in darnit_entry["args"])
-    return f"[mcp_servers.darnit]\ncommand = {json.dumps(darnit_entry['command'])}\nargs = [{args_toml}]\n"
+    args_toml = ", ".join(_toml_str(arg) for arg in darnit_entry["args"])
+    return f"[mcp_servers.darnit]\ncommand = {_toml_str(darnit_entry['command'])}\nargs = [{args_toml}]\n"
 
 
 def _replace_codex_darnit_section(text: str, data: dict[str, Any], darnit_entry: dict[str, Any]) -> str:
@@ -877,13 +882,36 @@ def _opencode_settings_path(config_dir: Path) -> Path:
     return json_path
 
 
+_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
+_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
+
+
+def _loads_jsonc(text: str) -> Any:
+    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    normalized = _JSONC_TRAILING_COMMA_RE.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments
+    )
+    return json.loads(normalized)
+
+
+_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
+_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
+
+
+def _loads_jsonc(text: str) -> Any:
+    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    normalized = _JSONC_TRAILING_COMMA_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments)
+    return json.loads(normalized)
+
+
 def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
     import shutil
 
     config: dict[str, Any] = {}
     if settings_path.exists():
+        raw = settings_path.read_text(encoding="utf-8")
         try:
-            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+            loaded = _loads_jsonc(raw) if settings_path.suffix == ".jsonc" else json.loads(raw)
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
             return False

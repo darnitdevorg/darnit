@@ -184,6 +184,23 @@ def test_install_codex_invalid_toml_fails_without_backup(tmp_path, monkeypatch):
     assert not config_path.with_suffix(".toml.bak").exists()
 
 
+def test_install_codex_from_source_handles_non_bmp_path(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    bin_dir = tmp_path / "🚀" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    exe_name = "darnit.exe" if sys.platform == "win32" else "darnit"
+    exe_path = bin_dir / exe_name
+    exe_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(bin_dir / "python"))
+
+    exit_code = main(["install", "--client", "codex", "--from-source", "--mcp-only"])
+
+    assert exit_code == 0
+    data = tomllib.loads((tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8"))
+    assert data["mcp_servers"]["darnit"]["command"] == str(exe_path)
+
+
 def test_install_opencode_creates_config_and_skills(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
@@ -232,21 +249,27 @@ def test_install_opencode_respects_xdg_and_preserves_settings(tmp_path, monkeypa
     assert not (opencode_dir / "skills").exists()
 
 
-def test_install_opencode_jsonc_with_comments_fails_without_clobbering(tmp_path, monkeypatch):
+def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     opencode_dir = tmp_path / ".config" / "opencode"
     opencode_dir.mkdir(parents=True)
     jsonc_path = opencode_dir / "opencode.jsonc"
-    raw = '// user comment\n{"model": "anthropic/claude-sonnet-5"}\n'
-    jsonc_path.write_text(raw, encoding="utf-8")
+    jsonc_path.write_text(
+        '// user comment\n{\n  "$schema": "https://opencode.ai/config.json",\n'
+        '  /* block comment */ "model": "anthropic/claude-sonnet-5",\n}\n',
+        encoding="utf-8",
+    )
 
-    exit_code = main(["install", "--client", "opencode"])
+    exit_code = main(["install", "--client", "opencode", "--mcp-only"])
 
-    assert exit_code == 1
-    assert jsonc_path.read_text(encoding="utf-8") == raw
+    assert exit_code == 0
+    assert jsonc_path.with_suffix(".jsonc.bak").is_file()
     assert not (opencode_dir / "opencode.json").exists()
-    assert not jsonc_path.with_suffix(".jsonc.bak").exists()
+    data = json.loads(jsonc_path.read_text(encoding="utf-8"))
+    assert data["$schema"] == "https://opencode.ai/config.json"
+    assert data["model"] == "anthropic/claude-sonnet-5"
+    assert data["mcp"]["servers"]["darnit"]["type"] == "local"
 
 
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):
