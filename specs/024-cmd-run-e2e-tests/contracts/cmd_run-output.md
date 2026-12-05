@@ -23,6 +23,8 @@ The following lines appear, in this order, for every non-error invocation:
 ```text
 <blank>
 Darnit run
+  Run mode   : deterministic-test (development/test run, not a compliance result)
+               To evaluate a project, use 'darnit serve' (MCP server with agent skills) or 'darnit harness'.
   Repository : <resolved repo_path>
   Feedback   : <interactive|noninteractive>
 <blank>
@@ -31,6 +33,7 @@ Run complete.
   Passed : <int>
   Failed : <int>
   Warned : <int>
+  Pending: <int>
 ```
 
 Followed optionally by, only if `len(pending) > 0`:
@@ -59,7 +62,7 @@ Error: <error message>
 - **C1**: The `Darnit run` header string appears exactly once and on its own line.
 - **C2**: `  Repository : ` and `  Feedback   : ` are present, each on its own line, in that order, with the two-space indent shown.
 - **C3**: `Run complete.` appears exactly once on its own line for every non-error path.
-- **C4**: The four count labels are `Total`, `Passed`, `Failed`, `Warned`, in that order, each with the two-space indent.
+- **C4**: The five count labels are `Total`, `Passed`, `Failed`, `Warned`, `Pending`, in that order, each with the two-space indent. (`Pending` was added by issue #505.)
 - **C5**: When `len(pending) > 0`, the header line is `Pending human feedback (N unanswered):` where N is a decimal integer with no surrounding whitespace.
 - **C6**: Each pending item prints `  Control : <control_id>` followed by `  Question: <question text>`, and items are separated by a blank line.
 - **C7**: When `state.error is not None`, the line `Error: <message>` appears once, prefixed by a blank line.
@@ -72,7 +75,8 @@ Error: <error message>
 - **C11**: `Passed = count of results where status == "PASS"`.
 - **C12**: `Failed = count of results where status == "FAIL"`.
 - **C13**: `Warned = count of results where status == "WARN"`.
-- **C14**: Results with `status in ("N/A", "ERROR", "PENDING_LLM")` contribute to `Total` but not to any of the three named buckets. This is a known asymmetry in current behavior and is pinned as-is; a future harness driver that adds explicit buckets is a contract change requiring a coordinated test update.
+- **C14**: Results with `status in ("N/A", "ERROR")` contribute to `Total` but not to any of the four named buckets. Issue #505 moved PENDING results into their own `Pending` bucket (C18), a contract change made together with the test update.
+- **C18**: `Pending = count of results where status == "PENDING"` (awaiting a model judgment or an operator confirmation; issue #505).
 
 ## Feedback mode resolution
 
