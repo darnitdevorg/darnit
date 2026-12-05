@@ -12,6 +12,7 @@ executor writes them and records them in the run manifest.
 
 from __future__ import annotations
 
+import math
 import os
 import posixpath
 from dataclasses import dataclass, field
@@ -152,9 +153,17 @@ def _run_ts_pipeline(
     )
 
 
+DEFAULT_MIN_SCORE_FOR_CONSULTATION = 2.0
+"""Findings scoring below this (``severity * confidence``) are left out of the
+model's review list (issue #163). They stay in the rendered threat model. The
+default is the floor of the MEDIUM band in ``severity_band``, so only LOW
+findings are left out."""
+
+
 def _build_llm_consultation(
     findings: list[CandidateFinding],
     path: str,
+    min_score: float = DEFAULT_MIN_SCORE_FOR_CONSULTATION,
 ) -> dict[str, Any]:
     """Build an LLM consultation payload for threat model verification.
 
@@ -169,9 +178,15 @@ def _build_llm_consultation(
        project-specific context
     4. Remove false positives from the file
     5. Commit the refined file
+
+    Findings whose score (``severity * confidence``) is below ``min_score``
+    are not listed for review; the payload says how many were left out and
+    at what threshold, so the omission is visible.
     """
+    reviewed = [f for f in findings if f.severity * f.confidence >= min_score]
+    excluded = len(findings) - len(reviewed)
     review_items: list[dict[str, Any]] = []
-    for f in findings:
+    for f in reviewed:
         band = _severity_band(f.severity, f.confidence)
         item: dict[str, Any] = {
             "title": f.title,
@@ -218,6 +233,8 @@ def _build_llm_consultation(
         "action": "review_threat_model",
         "file_path": path,
         "total_findings": len(review_items),
+        "min_score_for_consultation": min_score,
+        "excluded_below_threshold": excluded,
         "summary": {
             "by_severity": dict(band_counts),
             "by_category": dict(category_counts),
@@ -235,6 +252,13 @@ def _build_llm_consultation(
             "mitigations)\n"
             "4. For false positives: remove the finding from the file\n"
             "5. After reviewing all findings, commit the refined file"
+            + (
+                f"\n\n{excluded} finding(s) scoring below {min_score} are in "
+                "the file but not listed here; leave them unless you are "
+                "reviewing the whole file."
+                if excluded
+                else ""
+            )
         ),
         "findings_to_review": review_items,
     }
@@ -302,6 +326,10 @@ def generate_threat_model_handler(
     Config fields:
         path: str - Output file path relative to repository root
         overwrite: bool - Replace existing files git tracks (default: false)
+        min_score_for_consultation: float - Findings whose score
+            (severity * confidence) is below this are not listed for model
+            review (default: 2.0, the floor of the MEDIUM
+            band, so only LOW findings are left out)
         content: str - Pre-resolved template content (fallback, provided by executor)
 
     Context fields:
@@ -328,6 +356,16 @@ def generate_threat_model_handler(
 
     shallow_threshold = int(config.get("shallow_threshold", 500))
     max_findings = int(config.get("max_findings", 50))
+    try:
+        min_score = float(config.get("min_score_for_consultation", DEFAULT_MIN_SCORE_FOR_CONSULTATION))
+        if not math.isfinite(min_score):
+            raise ValueError(min_score)
+    except (TypeError, ValueError):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="min_score_for_consultation must be a number",
+            evidence={"path": path},
+        )
 
     def outside(paths: list[str]) -> HandlerResult | None:
         escaping = [p for p in paths if not _contained(root, p)]
@@ -499,7 +537,7 @@ def generate_threat_model_handler(
         else:
             sidecar_note = f"{SIDECAR_PATH} resolves outside the repository; its stale flags were not updated"
 
-    consultation = _build_llm_consultation(ranked, path)
+    consultation = _build_llm_consultation(ranked, path, min_score)
     return HandlerResult(
         status=HandlerResultStatus.PASS,
         message=(
