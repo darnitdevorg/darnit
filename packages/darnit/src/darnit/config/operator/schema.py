@@ -62,6 +62,7 @@ class LlmSettings(BaseModel):
 
     provider: StrictStr | None = None
     model: StrictStr | None = None
+    credential_source: Literal["auto", "env", "api_key"] = "auto"
     max_cost_usd_per_run: float | None = Field(default=None, ge=0)
 
 

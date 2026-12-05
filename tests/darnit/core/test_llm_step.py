@@ -7,6 +7,8 @@ construction (deferred evaluation).
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,8 @@ from darnit.core.llm_step import (
     MockLLMStep,
     PydanticAILLMStep,
     api_key_env,
+    describe_anthropic_credential,
+    resolve_anthropic_credentials,
 )
 
 
@@ -139,6 +143,200 @@ class TestProviders:
 
         assert judgment.model == "openai:gpt-5"
         assert judgment.model_version == "gpt-5-2026-08-07"
+
+
+class TestAnthropicCredentialChain:
+    """Issue #815: Anthropic credentials from the SDK credential chain.
+
+    Accepts ANTHROPIC_AUTH_TOKEN, on-disk profiles (~/.config/anthropic/ or
+    ANTHROPIC_CONFIG_DIR), and WIF, in addition to ANTHROPIC_API_KEY.
+    """
+
+    def test_auth_token_resolves_and_builds_agent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "test-bearer-token")
+
+        ok, err, client = resolve_anthropic_credentials()
+        assert ok is True
+        assert err is None
+        assert client is not None
+        assert client.auth_token == "test-bearer-token"
+
+        step = PydanticAILLMStep(model="anthropic:claude-sonnet-5")
+        agent = step._build_agent()
+        assert agent is not None
+
+    def test_profile_on_disk_resolves_and_builds_agent(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("ant-cli-profile", encoding="utf-8")
+        profile_data = {
+            "authentication": {
+                "type": "user_oauth",
+                "access_token": "oauth-token-test",
+                "refresh_token": "refresh-test",
+            }
+        }
+        (configs_dir / "ant-cli-profile.json").write_text(json.dumps(profile_data), encoding="utf-8")
+
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        ok, err, client = resolve_anthropic_credentials()
+        assert ok is True
+        assert err is None
+        assert client is not None
+        assert getattr(client, "credentials", None) is not None
+
+        step = PydanticAILLMStep(model="anthropic:claude-sonnet-5")
+        agent = step._build_agent()
+        assert agent is not None
+
+    def test_corrupted_profile_reports_clean_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("bad-profile", encoding="utf-8")
+        # Missing 'authentication' object
+        (configs_dir / "bad-profile.json").write_text(json.dumps({"invalid": True}), encoding="utf-8")
+
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        ok, err, _client = resolve_anthropic_credentials()
+        assert ok is False
+        assert err is not None
+        assert "Anthropic configuration error" in err
+        assert "ant auth login" in err
+
+        step = PydanticAILLMStep(model="anthropic:claude-sonnet-5")
+        with pytest.raises(RuntimeError) as excinfo:
+            step._build_agent()
+        assert "Anthropic configuration error" in str(excinfo.value)
+
+    def test_anthropic_ignores_ambient_env_base_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """PR #816 review: AsyncAnthropic is built with explicit base_url so env cannot redirect."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "test-bearer-token")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:18799")
+
+        ok, err, client = resolve_anthropic_credentials()
+        assert ok is True
+        assert err is None
+        assert client is not None
+        assert str(client.base_url).rstrip("/") == "https://api.anthropic.com"
+
+        agent = PydanticAILLMStep(model="anthropic:claude-sonnet-5")._build_agent()
+        assert str(agent.model.provider.client.base_url).rstrip("/") == "https://api.anthropic.com"
+
+    def test_anthropic_explicit_base_url_overrides_default_not_ambient_env(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:18799")
+
+        agent = PydanticAILLMStep(
+            model="anthropic:claude-sonnet-5",
+            base_url="http://127.0.0.1:19999",
+        )._build_agent()
+        assert str(agent.model.provider.client.base_url).rstrip("/") == "http://127.0.0.1:19999"
+
+    def test_missing_anthropic_credentials_error_omits_requires(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PR #816 review: error text must not read 'requires missing Anthropic credentials'."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        monkeypatch.delenv("ANTHROPIC_PROFILE", raising=False)
+        monkeypatch.delenv("ANTHROPIC_CONFIG_DIR", raising=False)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+        step = PydanticAILLMStep(model="anthropic:claude-sonnet-5")
+        with pytest.raises(RuntimeError) as excinfo:
+            step._build_agent()
+        msg = str(excinfo.value)
+        assert "missing Anthropic credentials" in msg
+        assert "requires missing" not in msg
+        assert ".." not in msg
+
+    def test_describe_anthropic_credential_never_exposes_secret(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret-value")
+        ok, _err, client = resolve_anthropic_credentials()
+        assert ok and client is not None
+        assert describe_anthropic_credential(client) == "api_key"
+        assert "sk-ant-secret-value" not in describe_anthropic_credential(client)
+
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "bearer-secret-xyz")
+        ok, _err, client = resolve_anthropic_credentials()
+        assert ok and client is not None
+        assert describe_anthropic_credential(client) == "auth_token"
+        assert "bearer-secret-xyz" not in describe_anthropic_credential(client)
+
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("work-profile", encoding="utf-8")
+        (configs_dir / "work-profile.json").write_text(
+            json.dumps(
+                {
+                    "authentication": {
+                        "type": "user_oauth",
+                        "access_token": "oauth-secret-xyz",
+                        "refresh_token": "refresh-secret-xyz",
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+        ok, _err, client = resolve_anthropic_credentials()
+        assert ok and client is not None
+        assert describe_anthropic_credential(client) == "profile:work-profile"
+        assert "oauth-secret-xyz" not in describe_anthropic_credential(client)
+
+    def test_credential_source_env_and_api_key_refuse_disk_profile(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("work", encoding="utf-8")
+        (configs_dir / "work.json").write_text(
+            json.dumps({"authentication": {"type": "user_oauth", "access_token": "tok"}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        # env disallows on-disk profile fallback when no env token/key is set
+        ok_env, err_env, _ = resolve_anthropic_credentials(credential_source="env")
+        assert ok_env is False
+        assert err_env is not None and "credential_source = 'env'" in err_env
+
+        # env accepts ANTHROPIC_AUTH_TOKEN even when disk profile exists
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "env-bearer-token")
+        ok_env_tok, _, client_env_tok = resolve_anthropic_credentials(credential_source="env")
+        assert ok_env_tok and client_env_tok is not None
+        assert describe_anthropic_credential(client_env_tok) == "auth_token"
+
+        # api_key rejects ANTHROPIC_AUTH_TOKEN and requires ANTHROPIC_API_KEY
+        ok_api, err_api, _ = resolve_anthropic_credentials(credential_source="api_key")
+        assert ok_api is False
+        assert err_api is not None and "ANTHROPIC_API_KEY" in err_api
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-explicit-key")
+        ok_api_set, _, client_api = resolve_anthropic_credentials(credential_source="api_key")
+        assert ok_api_set and client_api is not None
+        assert describe_anthropic_credential(client_api) == "api_key"
 
 
 class TestLLMStepProtocol:

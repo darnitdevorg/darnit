@@ -125,6 +125,52 @@ def _isolate_operator_config(
     set_allowed_plugins(None)
 
 
+_ANTHROPIC_CREDENTIAL_VARS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_CONFIG_DIR",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_anthropic_credentials(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep any developer's Anthropic sign-in and env credentials out of non-live tests (#815).
+
+    Clears Anthropic credential env vars and isolates the SDK's profile
+    directory away from ``~/.config/anthropic`` / ``%APPDATA%\\Anthropic`` so
+    "no credential" tests never spend a developer's account, while still
+    allowing a test that explicitly sets ``ANTHROPIC_CONFIG_DIR`` to exercise
+    on-disk profiles. Tests marked ``live`` opt out.
+    """
+    if request.node.get_closest_marker("live"):
+        return
+
+    for name in _ANTHROPIC_CREDENTIAL_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+    isolated_dir = tmp_path_factory.mktemp("anthropic-config") / "absent"
+    try:
+        from anthropic.lib.credentials import _constants as anthropic_constants
+    except ImportError:
+        return
+
+    monkeypatch.setattr(
+        anthropic_constants,
+        "_config_dir",
+        lambda: Path(env) if (env := os.environ.get("ANTHROPIC_CONFIG_DIR")) else isolated_dir,
+    )
+
+
 TRUSTED_OWNER, TRUSTED_REPO = "test-owner", "test-repo"
 _CI_VARS = ("GITHUB_ACTIONS", "GITLAB_CI", "CI", "JENKINS_URL", "TF_BUILD", "BUILDKITE", "CIRCLECI", "TRAVIS")
 # Every variable darnit reads to recognize a CI run and its repository
