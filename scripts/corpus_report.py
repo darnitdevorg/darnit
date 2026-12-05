@@ -7,9 +7,10 @@ and outcome, the correct and incorrect conclusions against the labels, the
 false PASS results, and which steps are eligible for a PASS promotion.
 
 Exit Codes:
-    0 = No false PASS beyond the known list, and no stale known entries
+    0 = Labelled controls were measured, all labels name framework controls,
+        no false PASS beyond the known list, and no stale known entries
     1 = A step allowed to conclude PASS produced an unlisted false PASS, or
-        a known entry no longer occurs
+        a known entry no longer occurs, or the corpus could not be measured
 
 Usage:
     uv run python scripts/corpus_report.py [--format markdown|json] [--output PATH]
@@ -51,7 +52,17 @@ def _step(step_index: int | None, handler: str) -> str:
     return "inferred_from" if step_index is None else f"pass[{step_index}] {handler}"
 
 
+def _measurement_errors(report: CorpusReport) -> list[str]:
+    errors = []
+    if report.unknown_labels:
+        errors.append(f"Unknown corpus labels for {', '.join(report.frameworks)}: " + ", ".join(report.unknown_labels))
+    if not report.controls:
+        errors.append("No labelled control was measured; check the selected framework and corpus.")
+    return errors
+
+
 def render_markdown(report: CorpusReport, unexpected: list[Violation], stale: list[KnownFalsePass]) -> str:
+    errors = _measurement_errors(report)
     labels: dict[str, int] = {}
     for meta in report.fixtures.values():
         for expected, count in meta["labels"].items():
@@ -76,9 +87,13 @@ def render_markdown(report: CorpusReport, unexpected: list[Violation], stale: li
         f"- False PASS by a step allowed to conclude PASS: {len(report.violations)} "
         f"({len(known)} known, {len(unexpected)} unexpected)",
         f"- Stale known entries: {len(stale)}",
-        f"- Result: {'FAIL' if unexpected or stale else 'PASS'}",
+        f"- Result: {'FAIL' if unexpected or stale or errors else 'PASS'}",
         "",
     ]
+    if errors:
+        out += ["### Measurement errors", ""]
+        out += [f"- {error}" for error in errors]
+        out.append("")
     if report.violations:
         out += _table(
             ["Fixture", "Control", "Step", "Expected", "Known"],
@@ -177,13 +192,15 @@ def main() -> int:
     logging.basicConfig(level=logging.ERROR)
     report = run_corpus(load_framework(args.framework))
     unexpected, stale = gate(report, load_known_false_pass())
+    errors = _measurement_errors(report)
 
     if args.format == "json":
         data = report.to_dict()
         data["gate"] = {
             "unexpected": [v.describe() for v in unexpected],
             "stale": [f"{k.framework} {k.control_id} {_step(k.step_index, k.handler)} on '{k.fixture}'" for k in stale],
-            "passed": not unexpected and not stale,
+            "errors": errors,
+            "passed": not unexpected and not stale and not errors,
         }
         text = json.dumps(data, indent=2, sort_keys=True) + "\n"
     else:
@@ -201,7 +218,9 @@ def main() -> int:
             f"stale known entry: {entry.control_id} {_step(entry.step_index, entry.handler)} on '{entry.fixture}'",
             file=sys.stderr,
         )
-    return 1 if unexpected or stale else 0
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if unexpected or stale or errors else 0
 
 
 if __name__ == "__main__":

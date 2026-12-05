@@ -12,7 +12,15 @@ uv run python scripts/corpus_report.py --format markdown   # the report (or --fo
 ```
 
 Both run offline and deterministically. The report script exits 1 when the
-gate fails.
+gate fails, when labels name controls outside the selected framework, or
+when no labelled control is measured. Measurement errors are included in
+the Markdown report and the JSON `gate.errors` list, and are printed to
+stderr. An unmeasured corpus cannot produce a passing gate.
+
+The report script's corpus is currently the Baseline directory above.
+`--framework` changes the controls, not the fixture directory; selecting an
+unrelated framework therefore reports unknown labels and exits 1. The Amber
+tests pass their own corpus directory directly to the runner (see below).
 
 ## Layout
 
