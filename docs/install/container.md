@@ -85,6 +85,9 @@ cosign verify-attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
 
 ## CI usage examples
 
+> [!NOTE]
+> `darnit audit` is a development/test run: it does not resolve model judgments, and its output is labeled `run_mode: deterministic-test` and is not a compliance result. The examples below are useful for testing controls in CI. To evaluate a project in CI, use `darnit harness`.
+
 ### GitHub Actions
 
 ```yaml
