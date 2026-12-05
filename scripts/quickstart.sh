@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# quickstart.sh - Install darnit from source and run a first audit
+# quickstart.sh - Install darnit from source and run a first test audit
 #
 # Usage:
 #   ./scripts/quickstart.sh [options] [path/to/repo]
@@ -33,7 +33,8 @@ die() { printf '%serror:%s %s\n' "$RED" "$NC" "$*" >&2; exit 1; }
 
 usage() {
   cat <<'USAGE'
-Install darnit from source and run a first OpenSSF Baseline audit.
+Install darnit from source and run a first OpenSSF Baseline test audit
+(a development/test run, not a compliance result).
 
 Usage: quickstart.sh [options] [path/to/repo]
 
@@ -41,8 +42,8 @@ Usage: quickstart.sh [options] [path/to/repo]
   2. Uses the darnit checkout this script lives in, or clones one
   3. Installs darnit into the checkout's virtual environment, using the
      pinned versions in uv.lock, and links it into ~/.local/bin
-  4. Audits the given repository (default: the current directory, if it
-     is a git repository) against OpenSSF Baseline level 1
+  4. Runs a test audit of the given repository (default: the current
+     directory, if it is a git repository) against OpenSSF Baseline level 1
   5. Offers to register the darnit MCP server with Claude Code
 
 Options:
@@ -196,7 +197,7 @@ main() {
     warn "GitHub CLI (gh) is not logged in. Checks that query GitHub will show as ERROR. Run 'gh auth login'."
   fi
 
-  # 4. First audit
+  # 4. First test audit (development/test run, not a compliance result)
   if [ -z "$TARGET" ] && [ -e "$PWD/.git" ] && [ "$(pwd -P)" != "$(cd "$src" && pwd -P)" ]; then
     TARGET="$PWD"
   fi
@@ -210,7 +211,7 @@ main() {
     if ! git -C "$TARGET" remote get-url origin >/dev/null 2>&1; then
       warn "$TARGET has no 'origin' remote. Checks that query GitHub will show as ERROR until it is pushed."
     fi
-    info "Auditing $TARGET"
+    info "Running a test audit of $TARGET (not a compliance result)"
     "$darnit" "${audit_args[@]}" "$TARGET"
   else
     info "No repository given, so no audit was run."
@@ -232,7 +233,7 @@ main() {
 
   printf '\n'
   info "Done. Next steps:"
-  printf '  Audit a repo:   darnit audit --framework openssf-baseline --tags level=1 /path/to/repo\n'
+  printf '  Test a repo:    darnit audit --framework openssf-baseline --tags level=1 /path/to/repo\n'
   printf '  Fix findings:   cd /path/to/repo && claude, then ask:\n'
   printf '                  "Audit this repo against the OpenSSF Baseline level 1, then show me\n'
   printf '                   the remediation plan as a dry run. Do not apply anything."\n'

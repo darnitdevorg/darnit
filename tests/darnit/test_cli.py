@@ -1002,3 +1002,98 @@ files = ["nonexistent.txt"]
         exit_code = main(["audit", "-f", str(framework_file), "-o", "json", "--no-fail", str(repo)])
     assert exit_code == 1
     assert "Invalid control level 4" in caplog.text
+
+
+def _all_pass_audit(controls, **_kwargs):
+    """A stand-in audit in which every selected control passes."""
+    return (
+        [{"id": c.control_id, "status": "PASS", "details": "", "level": c.level} for c in controls],
+        {},
+    )
+
+
+@pytest.mark.unit
+def test_format_results_json_labels_a_deterministic_test_run():
+    payload = json.loads(format_results_json([], "openssf-baseline"))
+
+    assert payload["run_mode"] == "deterministic-test"
+
+
+@pytest.mark.unit
+def test_format_results_text_labels_a_deterministic_test_run():
+    rendered = format_results_text([], "openssf-baseline")
+
+    assert "Run mode: deterministic-test (development/test run, not a compliance result)" in rendered
+    assert "darnit serve" in rendered
+    assert "darnit harness" in rendered
+
+
+def test_audit_json_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    """Even an all-PASS deterministic run reports no compliant level and no attestation."""
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "-o", "json", "--profile", "level1_quick", str(tmp_path)])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["run_mode"] == "deterministic-test"
+    assert payload["summary"]["pass"] == payload["summary"]["total"] > 0
+    claim_keys = [k for k in payload if "complian" in k.lower() or "attest" in k.lower() or "level" in k.lower()]
+    assert claim_keys == []
+
+
+def test_audit_text_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "--profile", "level1_quick", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "not a compliance result" in out
+    assert "Compliant" not in out
+    assert "attestation" not in out.lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "run"])
+def test_audit_and_run_help_describe_a_test_tool(command, capsys):
+    with pytest.raises(SystemExit):
+        main([command, "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+
+    assert "Development/test tool" in help_text
+    assert "not a compliance result" in help_text
+    assert "darnit serve" in help_text
+    assert "darnit harness" in help_text
+
+
+def test_run_summary_counts_pending_checks(tmp_path, monkeypatch, capsys):
+    """Checks awaiting a judgment are shown as pending in the `darnit run` summary."""
+    from dataclasses import replace
+
+    def fake_audit(state):
+        return replace(
+            state,
+            audit_results=[
+                {"id": "A", "status": "PASS", "details": ""},
+                {"id": "B", "status": "PENDING", "pending": {"kind": "llm_judgment"}, "details": ""},
+                {"id": "C", "status": "PENDING", "pending": {"kind": "confirmation"}, "details": ""},
+            ],
+        )
+
+    monkeypatch.setattr("darnit.agent.graph.audit", fake_audit)
+    monkeypatch.setattr("darnit.agent.graph.route", lambda state: "end")
+
+    code = main(["run", "--framework", "testchecks", "--feedback", "noninteractive", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "  Total  : 3" in out
+    assert "  Passed : 1" in out
+    assert "  Pending: 2" in out
