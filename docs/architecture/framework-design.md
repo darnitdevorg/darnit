@@ -2169,6 +2169,7 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - There is no environment variable that grants trust to repository content.
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
+- The `[execution]` section sets the policy for running the audited project's own code (section 16.2).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
 - The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. The API key comes only from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (evidence `llm_model`, with the provider's `llm_model_version` when it returns one). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
@@ -2569,6 +2570,189 @@ The final report lists separately: controls that pass; controls awaiting the per
 #### Scenario: Generated document judged as not meeting its control
 - **WHEN** the agent judges a generated document as not meeting its control (for example because it still holds template placeholders)
 - **THEN** no candidate MUST be offered for it, and the final report MUST list the control with the finding
+
+## 16. Project Code Execution
+
+Some evidence can only be collected by running the audited project's own code, for example re-running an experiment to check that it reproduces. That code is untrusted input (section 14). This section governs the one core gate every such run is meant to go through, `darnit.execution.run_execution` (#824). The section does not cover two things:
+
+- `exec` verification steps (3.3) and `exec` remediation steps (4.4), which run commands chosen by framework or operator configuration.
+- Remediation approval (15).
+
+The gate is a Python API for plugin code. No plugin, `darnit run`, ActionPlan MCP tool, or harness calls it yet.
+
+### 16.0 Trust Boundary and Status
+
+- **Trusted:** the caller (plugin code, or a darnit driver) is in-process code. It builds the request and chooses the approver and the runner.
+- **Untrusted:** the audited repository (its files, its `.git`, its configuration) and MCP clients. Neither can supply a request, a plan, an approver, or an approval.
+- **What `channel` means.** An approver's `channel` is a declaration by the trusted code that supplies it, not proof that a person answered. The terminal channel shows that the prompt went to the terminal. It does not show who answered: anyone who can type at that terminal, or drive it through a pseudo-terminal in the same account, can answer it. Separating the approver from such an agent needs an operating-system boundary, such as another user or another device.
+- **Status:**
+  - The gate, its policy, its records, and its preparation are implemented.
+  - **No runner ships yet.** The rules for the child process in 16.4 step 6 are obligations on a runner. Core passes the runner exactly what those rules allow, but does not enforce what the runner does with it.
+  - No driver calls the gate yet.
+
+### 16.1 Planned Execution
+
+A plugin describes a run as an `ExecutionRequest`:
+
+| Field | Meaning |
+|-------|---------|
+| `requested_by` | Who asks (plugin and operation), shown to the person who approves |
+| `argv` | The command as an argument list; no shell is implied |
+| `target` | `host` (this machine, not isolated) or `container` with `image` named by digest (`name@sha256:<64 hex>`; a tag is refused) and `network` (`none` by default, or `default`) |
+| `workdir` | Repository-relative directory in the commit (`.` by default) |
+| `env` | The complete environment of the child; nothing is inherited |
+| `timeout_s` | 1 to 86400 seconds |
+| `commit` | Full object id to run; `HEAD` of the checkout when absent |
+
+Unknown fields are refused. The gate makes an `ExecutionPlan`, which adds:
+
+- the canonical repository identity
+- the commit, resolved to its full id
+- `profile`, the version of the fixed rules in 16.4
+
+`ExecutionPlan.digest` is the section 15.2 digest of the plan without the digest. A change to any field, or to the repository, commit, or profile, therefore needs a new approval.
+
+### 16.2 Execution Policy
+
+```toml
+# operator configuration
+[execution]
+container = "prompt"  # prompt | manual | auto
+host = "prompt"       # prompt | manual
+```
+
+| Value | Behavior |
+|-------|----------|
+| `prompt` | Runs a plan only when a person approves it at a terminal (16.3) |
+| `manual` | Runs nothing; the outcome is `manual` with the plan |
+| `auto` | Containers only: runs without asking, and the record names the policy as the approver |
+
+- The policy comes only from operator configuration. An `[execution]` setting in the audited repository is ignored.
+- An absent section means `prompt` for both. Unknown keys or values stop the run (section 14.1). `host = "auto"` is an invalid value.
+- A container policy never covers host execution.
+
+### 16.3 Approval
+
+- Under `prompt`, only an approver on the `terminal` channel can approve (`TerminalApprover.approve_execution`). It is asked once for each plan, and every call to the gate asks again. The channel is the caller's declaration (16.0).
+  - It shows the whole plan: requester, repository, commit, host or image and network, working directory, each argument, each environment variable, timeout, and digest. Every string is escaped to printable ASCII.
+  - Only `y` or `yes` approves. An approver that answers anything else, fails, or is on another channel has not approved, and the outcome is `needs_approval`.
+- A digest is not an approval. Holding a digest proves only that the caller saw the plan, so no digest list is accepted. `expected_digest` (the digest a person was shown earlier) only detects that the plan has changed, giving outcome `stale`.
+- Each gate call decides exactly one plan, and an approval of one plan never covers another. So host execution, which has no `auto`, is never approved in a batch.
+- An approval is recorded as a section 15.2 `Approval` (digest, the operator identity, time) with its channel: `terminal` or `policy_auto`.
+- **One approved snapshot.**
+  - The gate serializes the plan once and never shares that snapshot.
+  - The approver, the record, the runner, and the caller each get their own copy, so none can change what another sees.
+  - An approver whose copy changed while it was shown has not approved, and the outcome is `refused`.
+  - The record's copy and the runner's copy are each checked against the approved digest just before use. A mismatch runs nothing.
+  - Plans and requests are frozen, so a field cannot be reassigned.
+
+### 16.4 Preparation and Run
+
+The gate takes these steps in order. Any failure before step 6 runs nothing.
+
+1. **Plan.** Resolve the commit. The only git reads are `rev-parse --verify` and `cat-file --batch`.
+   - **The git program** comes only from an absolute `PATH` entry. The current directory is never searched (Windows searches it first by default). A candidate inside the checkout is skipped, whether it is inside as written or only once links are resolved. On Windows only `git.exe` is accepted. The resolved path is what runs.
+   - **Settings on every git call:**
+     - `-c core.fsmonitor=false`
+     - `GIT_ALLOW_PROTOCOL` set to the empty list, which allows no transport. It overrides the checkout's `protocol.<name>.allow` and is checked before an external remote helper starts. `-c protocol.allow=never` stays as a second layer.
+     - `GIT_NO_LAZY_FETCH=1`
+     - `GIT_NO_REPLACE_OBJECTS=1`
+     - every inherited `GIT_*` variable removed
+   - **On a missing object in a partial clone:**
+     - Git 2.45 and later honour `GIT_NO_LAZY_FETCH` and start no fetch.
+     - Older git is expected, from git's source, to start a child `git fetch`, which inherits the empty protocol list and stops at its transport check, so the object stays missing and the export is refused. This is not tested: only git 2.49 was.
+   - With these settings, git configuration from the checkout starts no fsmonitor, filter, hook, transport, or remote helper, and no replace ref or caller environment changes what is read.
+2. **Check before asking.** Refuse when the plan is `stale`, or when no runner for the plan's target is given. The output directory is optional; without one the runner gets none. When the caller gives one, also refuse when it:
+   - is missing
+   - is not empty
+   - lies inside the checkout
+   - contains the checkout
+
+   Each test is made on the path as written and once links are resolved. A directory that contains the checkout would expose its `.git` to the code.
+3. **Approve** under the policy (16.2, 16.3).
+4. **Record.** Write the operator-side record with state `started` (16.5). If it cannot be written, nothing runs.
+5. **Export.** Write the commit's files into a new directory outside the checkout, from objects whose content matches their id under the repository's object format. The working tree, the index, and `.git` are not used.
+   - A tree that cannot be reproduced exactly and safely is refused. That covers:
+     - a submodule
+     - an unknown mode
+     - a symbolic link whose target is absolute, contains `\` or `:`, or leaves the tree, on every platform, so a commit's links export the same way everywhere
+     - a name that is empty, `.`, `..`, or contains `\`
+     - a name that folds to `.git`, or starts with `git~` in any case
+     - on Windows, a name containing `:` or ending in a dot or space
+     - two names that collide on the local file system, including through a short-name alias
+   - A missing working directory is refused as well.
+   - The output directory checks of step 2 are made again here, just before the run. A failure records `failed` and runs nothing. A path that cannot be resolved, including a link loop, fails the check.
+   - Failing to create the export directory, write a file, or read an object is an `error` with a `failed` record. Nothing runs.
+   - **TOCTOU limit:** the caller owns the output directory. A change between this last check and the runner starting is not prevented. Core ownership of that directory and mount enforcement belong to the runners.
+6. **Run.** Pass the runner a copy of the approved plan, checked against the approved digest, together with the exported files, `env`, the timeout, and the output directory, if any, as resolved by the last check. **A runner MUST:**
+   - give the child exactly `env`, inheriting nothing
+   - give it the exported files as its only input from the repository
+   - let it write only to the output directory, besides the export
+   - never write to the checkout
+
+   No runner ships yet (16.0), so these are obligations on future runners, not something core enforces today. The export is discarded afterwards. A failure to remove it is logged and does not affect the record.
+
+### 16.5 Outcomes and Records
+
+| `kind` | Meaning |
+|--------|---------|
+| `executed` | The command ran. The outcome has the exit status or timeout, and the caller gets standard output and error |
+| `needs_approval` | Nothing ran. The plan needs a person's approval at a terminal |
+| `manual` | Nothing ran. The policy is `manual` |
+| `stale` | Nothing ran. The plan differs from the one shown |
+| `refused` | Nothing ran. The request cannot be planned, is refused before asking, or the plan shown changed during approval |
+| `error` | Preparation failed after approval, or a copy of the plan did not match the approved digest, so nothing ran; or the runner failed; or the record could not be written (the reason says when it was left `started`) |
+
+The exit status is evidence. It never concludes a control by itself (section 3.0).
+
+**The record.** Every approved run has a record under the darnit data root at `execution/<repository-identity>/<record_id>.json`.
+
+- It is written mode 0600 by the remediation manifest's writer (15.6), and never inside the checkout. Mode 0600 is a POSIX permission. On Windows it sets no ACL; the record has only the ACLs it inherits from the data root.
+- It holds the plan (command, host or image, repository, commit, digest), the approval and channel, the policy mode, the operator configuration digest, its state (`started`, `finished`, `failed`), the times, the exit status or timeout, and the SHA-256 digests of standard output and error.
+- It holds no output content. It does hold every argument and environment value of the plan in full, as the approval prompt shows them. The digest binds them, so they are not redacted. A credential a plugin puts in `argv` or `env` is shown and stored.
+- **States:**
+  - A `started` record has no result, error, or outputs.
+  - A `finished` record has no error.
+  - A `failed` record has an error.
+- **Loading.** `load_record` rejects (returns nothing for) a record whose embedded `record_id` or repository differs from the one requested, for example a file copied or renamed into place.
+
+**Outputs.** The plugin keeps its outputs. `attach_outputs` adds references (name, location, digest) to a record whose run has ended.
+- Core stores the references as given and never reads or copies the outputs.
+- A reference name already recorded with another location or digest is refused.
+- An attach holds `<record_id>.lock`, created exclusively beside the record, from reading to writing. A second attach meanwhile is refused and changes nothing.
+- **Stale lock recovery:** a lock left by a process that died stops further attaches to that record. Once no darnit process is attaching to it, delete the lock file.
+
+#### Scenario: Host execution in a batch
+- **WHEN** a caller asks the gate to run two host plans and the person approved only the first plan's digest
+- **THEN** only the first plan MUST run, and the second MUST be `needs_approval`
+
+#### Scenario: Digest from an MCP client
+- **WHEN** a caller passes the digest of a host or container plan under `prompt` with no terminal approver
+- **THEN** nothing MUST run, and the outcome MUST be `needs_approval`
+
+#### Scenario: Planted git configuration
+- **WHEN** the checkout's `.git/config` sets `core.fsmonitor` or a filter driver to a command
+- **THEN** preparing the run MUST NOT execute that command
+
+#### Scenario: Partial clone with a hostile promisor remote
+- **WHEN** an object is missing and the checkout's configuration enables a transport (`protocol.<name>.allow`) to a promisor remote whose upload-pack or remote helper runs a command
+- **THEN** preparing the run MUST NOT execute that command, and nothing MUST run
+
+#### Scenario: Git planted in the checkout
+- **WHEN** the checkout contains a program named git, and darnit is started from the checkout or the checkout is on `PATH`
+- **THEN** the gate MUST NOT run that program
+
+#### Scenario: Plan changed after approval
+- **WHEN** the caller's request, or a copy of the plan held by the approver or the runner, changes after the plan was made
+- **THEN** what runs and what is recorded MUST be the approved plan, or nothing MUST run
+
+#### Scenario: Altered object store
+- **WHEN** an object in the checkout's store does not match its id
+- **THEN** nothing MUST run, and the record MUST be `failed`
+
+#### Scenario: Record cannot be written outside the checkout
+- **WHEN** the darnit data root lies inside the audited checkout
+- **THEN** nothing MUST run, and the outcome MUST be `error`
 
 ## Appendix C: Removed Requirements
 
