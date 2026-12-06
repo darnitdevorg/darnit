@@ -29,11 +29,13 @@ Darnit run
   Feedback   : <interactive|noninteractive>
 <blank>
 Run complete.
-  Total  : <int>
-  Passed : <int>
-  Failed : <int>
-  Warned : <int>
-  Pending: <int>
+  Total   : <int>
+  Passed  : <int>
+  Failed  : <int>
+  Warned  : <int>
+  Pending : <int>
+  Errored : <int>
+  N/A     : <int>
 ```
 
 Followed optionally by, only if `len(pending) > 0`:
@@ -62,7 +64,7 @@ Error: <error message>
 - **C1**: The `Darnit run` header string appears exactly once and on its own line.
 - **C2**: `  Repository : ` and `  Feedback   : ` are present, each on its own line, in that order, with the two-space indent shown.
 - **C3**: `Run complete.` appears exactly once on its own line for every non-error path.
-- **C4**: The five count labels are `Total`, `Passed`, `Failed`, `Warned`, `Pending`, in that order, each with the two-space indent. (`Pending` was added by issue #505.)
+- **C4**: The seven count labels are `Total`, `Passed`, `Failed`, `Warned`, `Pending`, `Errored`, `N/A`, in that order, each with the two-space indent and padded so the colons line up. (`Pending`, `Errored` and `N/A` were added by issue #505.)
 - **C5**: When `len(pending) > 0`, the header line is `Pending human feedback (N unanswered):` where N is a decimal integer with no surrounding whitespace.
 - **C6**: Each pending item prints `  Control : <control_id>` followed by `  Question: <question text>`, and items are separated by a blank line.
 - **C7**: When `state.error is not None`, the line `Error: <message>` appears once, prefixed by a blank line.
@@ -75,8 +77,10 @@ Error: <error message>
 - **C11**: `Passed = count of results where status == "PASS"`.
 - **C12**: `Failed = count of results where status == "FAIL"`.
 - **C13**: `Warned = count of results where status == "WARN"`.
-- **C14**: Results with `status in ("N/A", "ERROR")` contribute to `Total` but not to any of the four named buckets. Issue #505 moved PENDING results into their own `Pending` bucket (C18), a contract change made together with the test update.
+- **C14**: Every result is counted in exactly one bucket, so `Passed + Failed + Warned + Pending + Errored + N/A = Total`. Before issue #505, PENDING, ERROR and N/A results counted toward `Total` only; issue #505 gave them their own buckets (C18-C20), a contract change made together with the test update.
 - **C18**: `Pending = count of results where status == "PENDING"` (awaiting a model judgment or an operator confirmation; issue #505).
+- **C19**: `Errored = count of results where status == "ERROR"` (a broken measurement, not a FAIL; issue #505).
+- **C20**: `N/A = count of results where status == "N/A"` (issue #505).
 
 ## Feedback mode resolution
 
