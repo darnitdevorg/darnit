@@ -1,6 +1,6 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.37
+> **Version**: 1.0.0-alpha.38
 > **Status**: Authoritative
 > **Last Updated**: 2026-12-06
 
@@ -2371,6 +2371,12 @@ An item that can change nothing (it is previewable and has no file change, no pl
 
 An item that needs individual approval and has none has outcome `needs_approval`, and nothing is written for it. Approval is per control: while any item of a control's remediation needs approval and lacks it, no step of that remediation runs. An item that needs approval only because of rule 3 is also approved by the digests of its change sets, or by a person at the terminal (15.2).
 
+An approval of an item's own digest (listed, or a person's yes at the terminal) also approves its change sets when the item's only actions are those change sets: it is previewable, writes no file, and runs no command (#547). The person saw exactly those change sets, and `PlanItem.digest` covers them, so they are not asked for again under `prompt`. A high-impact change set still needs its own digest. At apply each change set still writes only when its re-planned digest matches.
+
+#### Scenario: One approval for a platform-only step
+- **WHEN** a remediation with `safe = false` has one `platform_setting` step that is not high-impact, the policy is `prompt`, and a person approves the step at the terminal
+- **THEN** its change set MUST be applied without asking again
+
 #### Scenario: Unsafe remediation in a batch
 - **WHEN** a batch apply includes a remediation with `safe = false` and its `PlanItem.digest` was not approved
 - **THEN** it MUST NOT be applied, under every policy including `auto`
@@ -2721,6 +2727,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
 | 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
 | 1.0.0-alpha.36 | 2026-12-06 | Baseline pending-data questions use a fresh matching full audit to omit questions whose affected controls all PASS or are N/A (Section 7.10; #649) |
 | 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
