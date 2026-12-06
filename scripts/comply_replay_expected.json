@@ -294,6 +294,6 @@
       "docs/threatmodel/data-flow.md",
       "docs/threatmodel/raw-findings.json"
     ],
-    "zizmor": "1.32.0"
+    "zizmor": "1.33.1"
   }
 }

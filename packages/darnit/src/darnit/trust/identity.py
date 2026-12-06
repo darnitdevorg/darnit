@@ -60,6 +60,22 @@ def _split(url: str) -> tuple[str, str] | None:
 
 def canonical_identity(url: str, case_insensitive_hosts: Iterable[str] = ()) -> str | None:
     """Normalize a repository URL or bare identity to ``host/namespace/name``."""
+    spelled = spelled_identity(url)
+    if spelled is None:
+        return None
+    host, _, path = spelled.partition("/")
+    if host in CASE_INSENSITIVE_HOSTS | {h.lower() for h in case_insensitive_hosts}:
+        path = path.lower()
+    return f"{host}/{path}"
+
+
+def spelled_identity(url: str) -> str | None:
+    """``host/namespace/name`` with the namespace and name spelled as ``url`` spells them.
+
+    The host is lowercased and a ``.git`` suffix and any credentials are
+    dropped. For naming a repository (#155); compare repositories with
+    :func:`canonical_identity`.
+    """
     split = _split(url)
     if split is None:
         return None
@@ -74,8 +90,4 @@ def canonical_identity(url: str, case_insensitive_hosts: Iterable[str] = ()) -> 
     segments = path.split("/")
     if len(segments) < 2 or not all(_SEGMENT.match(seg) and seg not in (".", "..") for seg in segments):
         return None
-
-    folded_hosts = CASE_INSENSITIVE_HOSTS | {h.lower() for h in case_insensitive_hosts}
-    if host in folded_hosts:
-        segments = [seg.lower() for seg in segments]
     return "/".join([host, *segments])

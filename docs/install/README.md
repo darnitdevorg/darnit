@@ -16,6 +16,16 @@ darnit ships through five channels. Pick the one that matches your situation; ea
 
 If you're not sure: **`uv tool install git+https://github.com/darnitdevorg/darnit`** puts `darnit` on PATH with every plugin ([from-source.md](from-source.md)), and **`uvx --from darnit-mcp darnit`** runs the PyPI release without installing it. The package is `darnit-mcp`; the command is `darnit`. `uv tool install darnit-mcp` and `pipx install darnit-mcp` need a release after 0.1.1, the first whose `darnit-mcp` declares the `darnit` command ([#621](https://github.com/darnitdevorg/darnit/issues/621)). The other channels exist because real-world environments have constraints (no Python, locked-down CI runners, brew-only macOS workflows, agent-first usage).
 
+## Runtime prerequisites
+
+Running a live audit requires the following tools on `PATH` (unless noted for your install channel):
+
+- **`git`** — used for repository detection and git metadata checks.
+- **`gh` ([GitHub CLI](https://cli.github.com/))** — used by controls that query the GitHub API; run `gh auth login` (or set `GH_TOKEN` / `GITHUB_TOKEN`) before auditing GitHub repositories.
+- **Python 3.11 or 3.12** — required on the host for PyPI, source, shiv binary/Homebrew, and `uvx`/`pipx` plugin installs.
+
+The [container image](container.md) bundles Python, `git`, and `gh`. All other channels use `git` and `gh` from your host environment. For contributor setup (forking, cloning, and `uv sync`), see [Environment Setup](../getting-started/environment-setup.md); for running audits and MCP integration, see the [Usage Guide](../USAGE_GUIDE.md).
+
 ## What's the same across all channels
 
 - **One `darnit` command** on PATH after install. Use `darnit audit`, `darnit remediate`, `darnit list-controls`, etc.
@@ -68,6 +78,8 @@ If you're trying to use a channel that's behind, check the latest release notes 
 
 ## See also
 
+- [Usage Guide](../USAGE_GUIDE.md) — running audits, output formats, and MCP setup
+- [Environment Setup](../getting-started/environment-setup.md) — contributor prerequisites and local workspace setup
 - [Third-party plugin packaging guide](../packaging-plugins.md) — building your own darnit-compatible plugin
 - [Maintainer release runbook](../../packaging/README.md) — for the team cutting releases
 - [Recovery procedures](../../packaging/RECOVERY.md) — per-channel partial-failure recovery
