@@ -274,3 +274,6 @@ class TestDetectCheckoutIdentity:
             side_effect=lambda name, cwd: "https://github.com/org/repo.git" if name == "upstream" else None,
         ):
             assert detect_checkout_identity(str(temp_git_repo)) is None
+
+    def test_detect_checkout_identity_missing_dir_returns_none(self, tmp_path: Path) -> None:
+        assert detect_checkout_identity(str(tmp_path / "missing")) is None
