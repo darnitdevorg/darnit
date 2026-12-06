@@ -47,6 +47,13 @@ from darnit.harness.report import (
 from darnit.sieve.models import LLMConsultationResponse, PassOutcome
 from darnit.tools.audit import audit_report_metadata, prepare_audit, run_checks
 
+try:
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    _EVAL_EXCEPTIONS: tuple[type[Exception], ...] = (ValueError, UnexpectedModelBehavior)
+except ImportError:  # pragma: no cover
+    _EVAL_EXCEPTIONS = (ValueError,)
+
 if TYPE_CHECKING:
     from darnit.config.operator.loader import LoadedOperatorConfig
 
@@ -364,6 +371,7 @@ class HarnessRun:
                 control_id,
                 self.per_call_timeout_s,
             )
+            self.llm_calls_total += 1  # counts against provider even on timeout
             return LLMConsultationResponse(
                 status=PassOutcome.ERROR,
                 confidence=0.0,
@@ -385,9 +393,10 @@ class HarnessRun:
                 confidence=0.0,
                 reasoning=f"LLM call failed: {type(exc).__name__}: {safe_exc_msg}",
                 model=self.llm_provider,
-                # A ValueError (pydantic's ValidationError included) means the
-                # model answered but its answer could not be used.
-                error_class="evaluation" if isinstance(exc, ValueError) else "unavailable",
+                # A ValueError (pydantic's ValidationError included) or
+                # UnexpectedModelBehavior means the model answered but its
+                # answer could not be used.
+                error_class="evaluation" if isinstance(exc, _EVAL_EXCEPTIONS) else "unavailable",
             )
 
         # Map LLMJudgment.outcome -> PassOutcome for the sieve.

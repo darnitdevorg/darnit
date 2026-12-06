@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.33
+> **Version**: 1.0.0-alpha.38
 > **Status**: Authoritative
-> **Last Updated**: 2026-11-27
+> **Last Updated**: 2026-12-06
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -487,6 +487,8 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL.
 
+**No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
+
 **Undeclared exit codes**: an exit code in neither `pass_exit_codes` nor `fail_exit_codes` is not PASS or FAIL. Its class comes from the command's exit code and stderr, first match wins (#562, #752):
 
 | Evidence | Class |
@@ -624,10 +626,15 @@ confidence_threshold = 0.8
 | Field | Type | Description |
 |-------|------|-------------|
 | `handler` | `str` | MUST be `"llm_eval"` |
-| `prompt` | `str` | Inline prompt template |
+| `prompt` | `str` | Inline prompt template (default / automated generator prompt) |
+| `generated_marker` | `str` | Optional marker string; when present in any included file, `prompt` is used instead of `handwritten_prompt` (#651) |
+| `handwritten_prompt` | `str` | Optional alternative prompt used when `generated_marker` is not found in included file contents (#651) |
 | `files_to_include` | `list[str]` | Files to include in LLM context. Supports `$FOUND_FILE` to reference the file discovered by a preceding `file_exists` handler. |
 | `analysis_hints` | `list[str]` | Hints to guide analysis |
+| `handwritten_analysis_hints` | `list[str]` | Optional hints paired with `handwritten_prompt` (#651) |
 | `confidence_threshold` | `float` | Passed to the model with the consultation. Since feature 041 a judgment's confidence is recorded with it but is never a decision input: a judgment never concludes a control. |
+
+**Prompt variant selection**: When `handwritten_prompt` is defined, the handler selects `prompt` if `generated_marker` is defined and occurs anywhere in an included repository file's full content (scanned separately from the 10KB `file_contents` preview sent to the model, while still reading only files inside the repository); otherwise it selects `handwritten_prompt` (and `handwritten_analysis_hints` if defined). The selected variant is recorded in evidence under `llm_prompt_variant` (`default` or `handwritten`).
 
 **`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read (up to 10KB per file, max 5 files) and included as `file_contents` in the `consultation_request`. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
 
@@ -1130,6 +1137,8 @@ branch = "release"                    # optional; default = the repository's def
 
 The impact class is fixed by the target kind: repository visibility and any organization-scoped target are `high_impact`; the others are `platform`. Requirement names match the `github_branch_protection` check handler's, so a control's check and its fix use the same vocabulary.
 
+A `platform_setting` `require` value can be `${context.<key>}`. It resolves to the key's usable value (section 7.4), and a list value expands into the list. A key with no usable value defers the requirement, reporting that confirmation is required. A value that resolves empty drops the requirement without planning operations. (Section 11.3 covers `${context.<key>}` in templates only.)
+
 **`ChangeSet`** (one per target in a run; models in `specs/043-remediation-safety/data-model.md`):
 
 | Field | Type | Description |
@@ -1156,7 +1165,7 @@ The impact class is fixed by the target kind: repository visibility and any orga
 
 1. `GET /repos/{o}/{r}` for the default branch; `GET .../branches/{b}`: a missing branch is ERROR; `protected = false` is the unprotected state; `protected = true` is followed by `GET .../protection`. Active rules come from `GET /repos/{o}/{r}/rules/branches/{b}`.
 2. Unprotected: one `PUT .../protection` that sets only the required settings; every other field is sent at its platform default, which equals the current, unprotected state.
-3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), when pull request reviews are already required; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular endpoints of a sub-protection answer 404 when that sub-protection is not enabled, so a requirement whose sub-protection is absent from the protection GET (no `required_pull_request_reviews`, or no `required_status_checks`), and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
+3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), including when reviews are not yet configured on the protected branch (`PATCH .../required_pull_request_reviews` enables review protection without re-sending the whole protection object; fixes #546), unless another requirement already needs a full `PUT`, in which case reviews fold into that `PUT` so only one write is sent; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular status-checks endpoints answer 404 when status checks are not enabled, so a requirement whose `required_status_checks` is absent from the protection GET, and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
 4. The translator is total over a known field list. A protection response containing a field it does not know makes the step ERROR, "cannot preserve unknown protection setting <field>", and nothing is planned.
 
 **Platform calls.** Writes go through `darnit.core.utils.gh_api_write(method, endpoint, payload) -> (body, status, error)`, which sends the JSON body with `gh api -X METHOD --input -` and reads the status. It uses the same responder seam as `gh_api_with_status` (section 3.8).
@@ -1170,10 +1179,14 @@ The impact class is fixed by the target kind: repository visibility and any orga
 - **AND** any full `PUT` body MUST preserve every other existing value
 - **AND** the read-back MUST show every pre-existing setting unchanged
 
-#### Scenario: Sub-protection not enabled
-- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` (or no `required_status_checks`) and a requirement needs it
-- **THEN** the change set MUST NOT use `PATCH .../required_pull_request_reviews` (or `PATCH .../required_status_checks`)
+#### Scenario: Status-checks sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_status_checks` and a requirement needs it
+- **THEN** the change set MUST NOT use `POST .../required_status_checks/contexts` (which answers 404)
 - **AND** it MUST add the setting through the translated full `PUT`, which preserves every other existing value
+
+#### Scenario: Review sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` and a requirement needs it
+- **THEN** the change set MUST use `PATCH .../required_pull_request_reviews` to enable reviews without re-sending the entire protection object (or fold them into a single `PUT` when another requirement sends one)
 
 #### Scenario: Requirement already satisfied
 - **WHEN** the current settings, or an active ruleset, satisfy every requirement on the target
@@ -1193,6 +1206,12 @@ The impact class is fixed by the target kind: repository visibility and any orga
 - **WHEN** one operation of a change set succeeds and a later one is rejected
 - **THEN** the outcome MUST be `error` and MUST list exactly the fields the read-back shows changed
 - **AND** the control MUST NOT be reported `fixed`
+
+#### Scenario: Context reference in platform requirement
+- **WHEN** a `platform_setting` step's `require` specifies a `${context.<key>}` reference
+- **THEN** it MUST resolve to the key's usable value, expanding list values into the list
+- **AND** a key with no usable value MUST defer the requirement, reporting that confirmation is required
+- **AND** a key whose value resolves empty MUST drop the requirement without planning operations
 
 ### 4.6 project_update and yaml_inject
 
@@ -1818,7 +1837,25 @@ Each context key has one canonical name and one vocabulary, taken from the frame
 
 The observable payloads of `get_pending_data` and `confirm_project_data` are defined in `specs/042-candidate-integrity/contracts/context-confirmation-tools.md`:
 
-- `get_pending_data` is read-only. Each question carries its candidate as data (`candidate: {value, origin, digest, label}`, where `digest` is the value digest (7.5) and `label` marks it unconfirmed); the candidate's value appears nowhere else in the response. `command_template` holds placeholders only (`<the person's answer>`, `<candidate digest if the person accepts it>`, `owner=..., repo=...`), never a candidate value or a configuration example. `answer_mapping.value_map["Yes"]` for a candidate is `{"accept_candidates": {"<key>": "<candidate.digest>"}}`, a placeholder the agent fills from the question's `candidate.digest` only after the person answered yes. Every question carries a selector (`ask_user`), so one batch is asked in one round of the client's question tool, which offers at most 4 options and adds a free-text "Other". Enum questions list every allowed value in `allowed_values`; when there are more than 4, the selector offers the first 4 and its question names them all, and any of them can be typed under Other (every allowed value stays reachable). A free-text question's selector offers "Skip for now" and "Answer in chat" and never a value; the answer is typed under Other. A yes/no question's options carry neutral descriptions, and its hint is part of the question. A selector header is at most 12 characters, cut at a word boundary. `examples` appear only as `format_hint`, never as an option. Every question in the batch is returned under `questions`. The response lists `stored_unconfirmed` values with their locations. The response also carries `procedure`: the ordered steps for collecting the data (show each candidate with its origin, labelled unconfirmed; ask every question, passing `ask_user_batch` verbatim in one round; per-question skip; one `confirm_project_data` call per batch, mapping each answer by `answer_mapping` (Yes/No on a yes/no question is a boolean; No on a candidate, or Other, is the value the person typed), with `accept_candidates` filled only after a yes; call `get_pending_data` again, with the caller's `control_ids`, until `complete`; review `stored_unconfirmed`; summarize). Its calls name only the `owner` and `repo` the caller passed, never ones detected from the checkout's remote (placeholders otherwise), and hold no candidate or detected value. `get_pending_data` takes no `host`, so its `confirm_project_data` call names `host` as a placeholder to fill when the repository is not on github.com (7.10). A `confirm_project_data` result that handled context values on a server with `get_pending_data` ends with the next `get_pending_data` call, named the same way.
+- Baseline pending-data collection may omit a question when every control in its
+  selected `affects` mapping is PASS or N/A in a fresh full level-3 audit of
+  the same framework and repository trust target. Without such an audit,
+  questions remain available. FAIL, WARN, ERROR and pending results keep
+  the question available for verification or remediation. Stored unconfirmed
+  values remain available for review. Both pending and complete responses
+  include `skipped_questions`, with each omitted key, its `affects_controls`
+  list, and the reason. An empty list means no questions were omitted.
+  Context confirmations may retain unaffected audit results in a separate
+  question-collection snapshot with the original audit expiry. Results for
+  controls affected by the answered keys are removed. The snapshot is bound
+  to the commit, checkout contents, confirmed values and project claims, so
+  unrelated edits invalidate it. It is never used as a full audit or as
+  evidence for remediation. When a confirmation retains this snapshot, it
+  invalidates the full audit cache because the answers can change results.
+  The next audit or remediation therefore runs a fresh audit.
+  Ready remediations follow the preflight rules
+  in section 15.4, even when other context remains unconfirmed.
+- `get_pending_data` is read-only. Each question carries its candidate as data (`candidate: {value, origin, digest, label}`, where `digest` is the value digest (7.5) and `label` marks it unconfirmed); the candidate's value appears nowhere else in the response. `command_template` holds placeholders only (`<the person's answer>`, `<candidate digest if the person accepts it>`, `owner=..., repo=...`), never a candidate value or a configuration example. `answer_mapping.value_map["Yes"]` for a candidate is `{"accept_candidates": {"<key>": "<candidate.digest>"}}`, a placeholder the agent fills from the question's `candidate.digest` only after the person answered yes. Every question carries a selector (`ask_user`), so one batch is asked in one round of the client's question tool, which offers at most 4 options and adds a free-text "Other". Enum questions list every allowed value in `allowed_values`; when there are more than 4, the selector offers the first 4 and its question names them all, and any of them can be typed under Other (every allowed value stays reachable). A free-text question's selector offers "Skip for now" and "Answer in chat" and never a value; the answer is typed under Other. A yes/no question's options carry neutral descriptions, and its hint is part of the question. A selector header is at most 12 characters, cut at a word boundary. `examples` appear only as `format_hint`, never as an option. Every question in the batch is returned under `questions`. The response lists `stored_unconfirmed` values with their locations. It leaves out a question when every control it affects is excluded by its `when` clause under the usable values (for example `required_status_checks` once `ci_provider = "none"` is confirmed). The response also carries `procedure`: the ordered steps for collecting the data (show each candidate with its origin, labelled unconfirmed; ask every question, passing `ask_user_batch` verbatim in one round; per-question skip; one `confirm_project_data` call per batch, mapping each answer by `answer_mapping` (Yes/No on a yes/no question is a boolean; No on a candidate, or Other, is the value the person typed), with `accept_candidates` filled only after a yes; call `get_pending_data` again, with the caller's `control_ids`, until `complete`; review `stored_unconfirmed`; summarize). Its calls name only the `owner` and `repo` the caller passed, never ones detected from the checkout's remote (placeholders otherwise), and hold no candidate or detected value. `get_pending_data` takes no `host`, so its `confirm_project_data` call names `host` as a placeholder to fill when the repository is not on github.com (7.10). A `confirm_project_data` result that handled context values on a server with `get_pending_data` ends with the next `get_pending_data` call, named the same way.
 - `confirm_project_data` takes a parameter for every context key that the server's bound framework defines, and no other framework's keys (generated from the definitions; an enum parameter accepts only its `values`), plus `accept_candidates` (`{key: candidate digest}`: detection runs again and the current candidate, or a value concluded in this run, is confirmed only if its digest still matches, recording its value and origin as the basis; a mismatch, a key with no candidate, or a key given both an answer and a digest is refused and nothing is written for it), `confirm_stored` and `reject_stored` (review of stored values: a rejected `.project/darnit.yaml` value is deleted; a rejected `.project/project.yaml` value is reported with its file and field and the file is left unchanged), `expires_at` (`{key: date}`), and `owner`, `repo`, `host`, which are required and decide the record location (7.5). `confirm_stored` records a confirmation of the value currently stored for each key (basis: that value, origin `stored_unconfirmed` or `expired_confirmation`). Like a confirmation, a rejection writes to `.project/darnit.yaml` only when the operator trusts the named repository; otherwise it is refused and names the file and field for the person to edit. A value that is one of the free-text selector's labels ("Skip for now", "Answer in chat") or an `answer_mapping` marker (`"SKIP"`, `"ASK_USER_FOR_VALUE"`), alone or inside a list, is not an answer and is refused, since an agent may forward the label its question tool returned. The result names, per key, `confirmed (in-repository)` with the file written or `confirmed (operator-side)`, `rejected`, `edit required: <file>:<field>`, or `refused: <reason>`.
 - **Which server exposes it**: each server's `confirm_project_data` covers only the keys of the framework the server is bound to. The OpenSSF Baseline server defines its own (which also carries `confirm_not_applicable` and `confirm_pass_candidate`). Every other framework server that defines context keys and whose TOML does not define a tool named `confirm_project_data` gets a framework-neutral builtin `confirm_project_data` (a framework with no context keys gets none), registered by the factory the same way as `submit_judgment` and `confirm_pass_candidate` (5.4) and bound to that framework's context definitions. It records context values only: the per-key parameters, `accept_candidates`, `confirm_stored`, `reject_stored`, `expires_at`, `owner`, `repo`, `host`, and `local_path`. Claim confirmations and PASS candidates stay on their existing tools.
 - Remediation prompts (the preflight and `format_context_prompt`) show a candidate as labelled, unconfirmed data with its origin and digest, name the key's hint source files that exist without parsing values out of them, and hold placeholders only in their commands. The preflight check blocks the run only when every remediable control lacks usable context; otherwise the run proceeds for confirmed controls.
@@ -1836,6 +1873,10 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 #### Scenario: Unconfirmed security contact in a remediation template
 - **WHEN** a remediation template reads `<< context.security_contact | default('security@example.org') >>` and `security_contact` has no usable value
 - **THEN** that control's remediation returns `confirmation required: security_contact` and writes nothing
+
+#### Scenario: Question omitted when all affected controls are excluded
+- **WHEN** every control that references a context key is excluded by its `when` clause under the usable values (for example `required_status_checks` once `ci_provider = "none"` is confirmed)
+- **THEN** `get_pending_data` MUST leave out the question for that key
 
 ### 7.12 OpenSSF Security Insights
 
@@ -2686,7 +2727,12 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.0.0-alpha.33 | 2026-11-27 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
+| 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
+| 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
+| 1.0.0-alpha.36 | 2026-12-06 | Baseline pending-data questions use a fresh matching full audit to omit questions whose affected controls all PASS or are N/A (Section 7.10; #649) |
+| 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
+| 1.0.0-alpha.34 | 2026-12-04 | Branch protection remediation: review requirements use `PATCH .../required_pull_request_reviews` directly on protected branches even when reviews were not previously configured, folding into a full `PUT` only when another requirement already needs one (Section 4.5; #546) |
+| 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |
 | 1.0.0-alpha.32 | 2026-11-26 | One creation per path in a remediation run: a later control planning a path another control creates reports `created_by_other_control`, in preview and apply alike (Section 15.2; `FileChange` reasons) |
 | 1.0.0-alpha.31 | 2026-11-24 | `gh_api` step setting `auth_fields`: when an HTTP 2xx response omits any declared field, reports ERROR with error class `auth` naming the elevated permission requirement (Section 3.8; #753) |
 | 1.0.0-alpha.30 | 2026-11-24 | An `exec` remediation step previewed in a scratch copy marks files that have uncommitted user changes in the checkout with `action = "none"` and `reason = "user_changes_present"`, reports that the command will not run, and omits files the command will not touch, matching what the apply does (Section 4.4; #543) |

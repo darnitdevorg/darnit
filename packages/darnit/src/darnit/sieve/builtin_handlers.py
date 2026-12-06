@@ -25,7 +25,7 @@ import logging
 import os
 import re
 import subprocess
-from typing import Any
+from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
@@ -179,6 +179,36 @@ def _log_environmental_failure(
         handler,
         error_class,
         message,
+    )
+
+
+def _unknown_repository(
+    texts: list[str], context: HandlerContext, handler: str, what: str, evidence: dict[str, Any]
+) -> HandlerResult | None:
+    """ERROR ``unavailable`` when ``texts`` use ``$OWNER``/``$REPO`` and that value is unknown (#334).
+
+    A checkout with no remote has no owner or name (``detect_owner_repo``
+    returns ""). Substituting the empty string would ask about
+    ``/repos//name`` or ``--repo /``, and whatever comes back says nothing
+    about this repository, so the step must not run at all.
+    """
+    missing = [
+        var
+        for var, val in (("$OWNER", context.owner), ("$REPO", context.repo))
+        if not val and any(var in text for text in texts)
+    ]
+    if not missing:
+        return None
+    message = (
+        f"{what} needs {' and '.join(missing)}, but no repository owner or name is known "
+        "(no git remote, and none was given); it was not run"
+    )
+    _log_environmental_failure(context.control_id, handler, "unavailable", message)
+    return HandlerResult(
+        status=HandlerResultStatus.ERROR,
+        message=message,
+        evidence=evidence,
+        error_class="unavailable",
     )
 
 
@@ -420,6 +450,10 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     env_extra = config.get("env", {})
     cwd = config.get("cwd", context.local_path)
 
+    command = [str(arg) for arg in command]
+    if unknown := _unknown_repository(command, context, "exec", f"Command {command[0]}", {"command": command}):
+        return unknown
+
     # Substitute variables in command
     substitutions = {
         "$OWNER": context.owner,
@@ -643,23 +677,12 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
             message="No endpoint specified for gh_api handler",
             error_class="evaluation",
         )
-    # A checkout with no remote has no owner (detect_owner_repo returns "").
-    # Substituting it would ask the platform about "/repos//name", and the 404
-    # that comes back says nothing about this repository. It must not be
-    # reported as a platform answer, and never as a declared failure.
-    missing = [var for var, val in (("$OWNER", context.owner), ("$REPO", context.repo)) if var in endpoint and not val]
-    if missing:
-        message = (
-            f"Platform API call {endpoint} needs {' and '.join(missing)}, but no "
-            "repository owner or name is known (no git remote, and none was given)"
-        )
-        _log_environmental_failure(context.control_id, "gh_api", "unavailable", message)
-        return HandlerResult(
-            status=HandlerResultStatus.ERROR,
-            message=message,
-            evidence={"endpoint": endpoint},
-            error_class="unavailable",
-        )
+    # The 404 that "/repos//name" would get must not be reported as a
+    # platform answer, and never as a declared failure.
+    if unknown := _unknown_repository(
+        [endpoint], context, "gh_api", f"Platform API call {endpoint}", {"endpoint": endpoint}
+    ):
+        return unknown
     for var, val in (("$OWNER", context.owner), ("$REPO", context.repo), ("$BRANCH", context.default_branch)):
         endpoint = endpoint.replace(var, val or "")
 
@@ -1159,13 +1182,49 @@ def _regex_match_files(
     )
 
 
+_MAX_LLM_FILE_CHARS = 10_000
+_MARKER_SCAN_CHUNK_CHARS = 65_536
+
+
+def _stream_contains_marker(
+    fh: IO[Any],
+    marker: str,
+    preview: str,
+    max_preview_chars: int = _MAX_LLM_FILE_CHARS,
+    chunk_size: int = _MARKER_SCAN_CHUNK_CHARS,
+) -> bool:
+    """Return True if *marker* appears in *preview* or anywhere remaining in *fh*.
+
+    Scans in bounded chunks with an overlap tail so markers spanning chunk
+    boundaries (including the 10,000-character preview cut) are detected in
+    constant memory.
+    """
+    if marker in preview:
+        return True
+    if len(preview) < max_preview_chars:
+        return False
+    overlap_len = max(len(marker) - 1, 0)
+    tail = preview[-overlap_len:] if overlap_len else ""
+    while True:
+        chunk = fh.read(chunk_size)
+        if not chunk:
+            return False
+        window = tail + chunk
+        if marker in window:
+            return True
+        tail = window[-overlap_len:] if overlap_len else ""
+
+
 def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Request LLM evaluation with confidence threshold.
 
     Config fields:
-        prompt: str - Prompt for LLM evaluation
+        prompt: str - Prompt for LLM evaluation (or default prompt when generated_marker is present)
+        handwritten_prompt: str - Optional alternative prompt when generated_marker is absent (#651)
+        generated_marker: str - Optional marker string in included files indicating generated content (#651)
         confidence_threshold: float - Minimum confidence to accept (default: 0.8)
         analysis_hints: list[str] - Hints for the LLM
+        handwritten_analysis_hints: list[str] - Optional hints for handwritten_prompt (#651)
         files_to_include: list[str] - Files whose contents to bundle with
             the consultation. Supports:
             - literal paths (relative to repo root or absolute)
@@ -1188,7 +1247,8 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
     since actual LLM invocation happens at the MCP server level.
     """
     prompt = config.get("prompt", "")
-    if not prompt:
+    handwritten_prompt = config.get("handwritten_prompt", "")
+    if not prompt and not handwritten_prompt:
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE,
             message="No prompt specified for LLM evaluation",
@@ -1200,11 +1260,15 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
     #   $RESOLVED_FILES  -> gathered_evidence["resolved_files"] (from regex/pattern; issue #402)
     # Literal paths are opened directly; missing files are silently skipped.
     files_to_include = config.get("files_to_include", [])
+    generated_marker = config.get("generated_marker") or ""
+    scan_marker = bool(handwritten_prompt and generated_marker)
+    marker_found = False
     file_contents: dict[str, str] = {}
     skipped: list[str] = []
     seen_file_ids: set[tuple[int, int] | str] = set()
 
     def _read(resolved: str) -> None:
+        nonlocal marker_found
         if not resolved or len(file_contents) >= 5:
             return
         cand = os.path.join(context.local_path, resolved) if not os.path.isabs(resolved) else resolved
@@ -1220,7 +1284,10 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
         try:
             with open_in_repository(context.local_path, full, encoding="utf-8", errors="ignore") as fh:
                 rel = os.path.relpath(full, context.local_path).replace(os.sep, "/")
-                file_contents[rel] = fh.read()[:10000]
+                preview = fh.read(_MAX_LLM_FILE_CHARS)
+                file_contents[rel] = preview
+                if scan_marker and not marker_found and _stream_contains_marker(fh, generated_marker, preview):
+                    marker_found = True
         except OSError:
             pass
 
@@ -1242,16 +1309,34 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
         for candidate in context.gathered_evidence.get("resolved_files", []) or []:
             _read(candidate)
 
+    analysis_hints = config.get("analysis_hints", [])
+    handwritten_hints = config.get("handwritten_analysis_hints")
+    evidence: dict[str, Any] = {"skipped_outside_repository": skipped} if skipped else {}
+
+    # Issue #651: when handwritten_prompt is configured, select between prompt
+    # and handwritten_prompt based on generated_marker. If any included
+    # repository file contains generated_marker (checked against the full
+    # file, not only the 10KB model preview), use prompt; otherwise use
+    # handwritten_prompt.
+    if handwritten_prompt:
+        if not marker_found:
+            prompt = handwritten_prompt
+            if handwritten_hints is not None:
+                analysis_hints = handwritten_hints
+            evidence["llm_prompt_variant"] = "handwritten"
+        else:
+            evidence["llm_prompt_variant"] = "default"
+
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
         message="LLM consultation requested",
-        evidence={"skipped_outside_repository": skipped} if skipped else {},
+        evidence=evidence,
         details={
             "consultation_request": {
                 "prompt": prompt,
                 "control_id": context.control_id,
                 "confidence_threshold": config.get("confidence_threshold", 0.8),
-                "analysis_hints": config.get("analysis_hints", []),
+                "analysis_hints": analysis_hints,
                 "gathered_evidence": context.gathered_evidence,
                 "file_contents": file_contents,
             },
@@ -1480,14 +1565,24 @@ def platform_setting_handler(config: dict[str, Any], context: HandlerContext) ->
     from darnit.remediation.platform import (
         PlatformRequirement,
         PlatformSession,
+        UnresolvedContextError,
         platform_repository,
+        resolve_platform_require,
         resolve_policy,
     )
 
     try:
-        request = PlatformRequirement(
-            target=config.get("target"), require=config.get("require") or {}, branch=config.get("branch")
+        require = resolve_platform_require(
+            config.get("require") or {},
+            context.usable_project,
         )
+        request = PlatformRequirement(
+            target=config.get("target"), require=require, branch=config.get("branch")
+        )
+    except UnresolvedContextError as e:
+        from darnit.remediation.executor import ConfirmationRequired
+
+        raise ConfirmationRequired(e.key) from e
     except ValueError as e:
         return HandlerResult(status=HandlerResultStatus.ERROR, message=f"Invalid platform_setting: {e}")
 
@@ -1746,6 +1841,15 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
             status=HandlerResultStatus.ERROR,
             message="mcp handler invoked without pool wiring (internal error)",
         )
+
+    if unknown := _unknown_repository(
+        [value for value in args.values() if isinstance(value, str)],
+        context,
+        "mcp",
+        f"MCP tool {server_name}/{tool_name}",
+        {"server": server_name, "tool": tool_name},
+    ):
+        return unknown
 
     server_config = _lookup_mcp_server(context, server_name)
     substituted_args = _substitute_mcp_args(args, context)
@@ -2042,7 +2146,15 @@ def register_builtin_handlers() -> None:
         phase="llm",
         handler_fn=llm_eval_handler,
         description="AI evaluation with confidence threshold",
-        settings={"prompt", "confidence_threshold", "analysis_hints", "files_to_include"},
+        settings={
+            "prompt",
+            "handwritten_prompt",
+            "generated_marker",
+            "confidence_threshold",
+            "analysis_hints",
+            "handwritten_analysis_hints",
+            "files_to_include",
+        },
     )
     # RFC-0001 Stage 1 (feature 025 T045): llm_extract for value extraction.
     # Like llm_eval, it never concludes a control.

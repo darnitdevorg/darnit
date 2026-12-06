@@ -10,6 +10,7 @@ iterates *controls*, not hardcoded categories.
 
 import json
 import os
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -91,6 +92,31 @@ def _resolve_categories_to_control_ids(
             )
 
     return ids
+
+
+def pending_gate_control_ids(
+    categories: list[str] | None = None,
+    profile: str | None = None,
+) -> list[str] | None:
+    """Control IDs matching ``categories`` and ``profile`` for the pending-context gate, or None for all."""
+    framework = _get_framework_config()
+    if framework is None:
+        return None
+    scoped: set[str] | None = None
+    if categories and categories != ["all"]:
+        scoped = _resolve_categories_to_control_ids(categories, framework)
+    if profile:
+        from darnit.config.control_loader import load_controls_from_framework
+        from darnit.config.profile_resolver import resolve_profile, resolve_profile_control_ids
+
+        all_controls = load_controls_from_framework(framework)
+        profile_impls: dict[str, Any] = {}
+        if framework.audit_profiles:
+            profile_impls["openssf-baseline"] = dict(framework.audit_profiles)
+        _, profile_config = resolve_profile(profile, profile_impls)
+        profile_ids = set(resolve_profile_control_ids(profile_config, all_controls))
+        scoped = profile_ids if scoped is None else (scoped & profile_ids)
+    return sorted(scoped) if scoped is not None else None
 
 
 # =============================================================================
@@ -583,6 +609,17 @@ def _apply_declarative_remediation(
                     platform.note_known(item.digest)
                 plan_items.append(item.model_dump(mode="json"))
         if dry_run:
+            if not result.success:
+                failures = [h for h in (result.details or {}).get("handlers", []) if h.get("status") == "error"]
+                return {
+                    "control_id": control_id,
+                    "status": "error",
+                    "description": description,
+                    "controls": [control_id],
+                    "message": "; ".join(h.get("message", "") for h in failures) or result.message,
+                    "declarative": True,
+                    "platform": _platform_results(result.details),
+                }
             return {
                 "control_id": control_id,
                 "status": "would_apply",
@@ -1118,6 +1155,117 @@ def _scheduled_file_create_paths(
     return paths
 
 
+def _format_no_failures_report(
+    audit_results: list[dict[str, Any]],
+    *,
+    allowed_ids: Collection[str] | None = None,
+    profile_ids: Collection[str] | None = None,
+) -> RemediationReport:
+    """Format report when no failing controls exist in scope (Issue #797).
+
+    Only claims 'all controls are passing' when every control in scope is
+    PASS or an honored N/A. When unverified controls (ERROR, WARN, PENDING)
+    exist, states that no controls failed, reports the unverified counts,
+    and identifies the most common cause for ERROR controls.
+    """
+    scoped: list[dict[str, Any]] = audit_results
+    if allowed_ids is not None:
+        allowed_set = set(allowed_ids)
+        scoped = [r for r in scoped if r.get("id") in allowed_set]
+    if profile_ids is not None:
+        profile_set = set(profile_ids)
+        scoped = [r for r in scoped if r.get("id") in profile_set]
+
+    if not scoped:
+        return RemediationReport("No remediations needed - all controls are passing.")
+
+    errors: list[dict[str, Any]] = []
+    warns: list[dict[str, Any]] = []
+    pendings: list[dict[str, Any]] = []
+
+    for r in scoped:
+        status = r.get("status")
+        if status == "ERROR":
+            errors.append(r)
+        elif status == "WARN":
+            warns.append(r)
+        elif status == "PENDING":
+            pendings.append(r)
+        elif status == "N/A":
+            # Feature 040: an assertion that is pending or contradicted is not honored
+            assertion = r.get("assertion") or {}
+            if assertion and assertion.get("outcome") != "honored":
+                pendings.append(r)
+
+    unverified_count = len(errors) + len(warns) + len(pendings)
+    if unverified_count == 0:
+        return RemediationReport("No remediations needed - all controls are passing.")
+
+    status_parts: list[str] = []
+    if errors:
+        status_parts.append(f"{len(errors)} ERROR")
+    if warns:
+        status_parts.append(f"{len(warns)} WARN")
+    if pendings:
+        status_parts.append(f"{len(pendings)} PENDING")
+    status_summary = ", ".join(status_parts)
+
+    lines = [
+        "Nothing to remediate: no control failed.",
+        "",
+        f"{unverified_count} control(s) could not be verified ({status_summary}):",
+    ]
+
+    if errors:
+        causes = [
+            r.get("error_class")
+            or (r.get("error") or {}).get("class")
+            or "evaluation"
+            for r in errors
+        ]
+        cause_counts = Counter(causes)
+        top_cause = cause_counts.most_common(1)[0][0]
+        class_summary = ", ".join(f"{cnt} {cls}" for cls, cnt in cause_counts.most_common())
+
+        # Find one sample control in the most common error class
+        sample_ctrl = next(
+            (
+                r
+                for r in errors
+                if (r.get("error_class") or (r.get("error") or {}).get("class") or "evaluation") == top_cause
+            ),
+            errors[0],
+        )
+        sample_id = sample_ctrl.get("id", "control")
+        raw_details = str(
+            sample_ctrl.get("details")
+            or (sample_ctrl.get("error") or {}).get("cause")
+            or sample_ctrl.get("message")
+            or ""
+        ).strip()
+        clean_details = " ".join(raw_details.split())
+
+        if clean_details:
+            lines.append(
+                f"- **ERROR ({len(errors)}):** could not measure. {class_summary}, e.g. {sample_id}: {clean_details}"
+            )
+        else:
+            lines.append(
+                f"- **ERROR ({len(errors)}):** could not measure. {class_summary}, e.g. {sample_id}"
+            )
+
+    if warns:
+        lines.append(f"- **WARN ({len(warns)}):** Could not automatically verify - manual verification required")
+
+    if pendings:
+        lines.append(f"- **PENDING ({len(pendings)}):** Awaiting model judgment or confirmation")
+
+    lines.append("")
+    lines.append("Automated remediation applies only to failing controls. Unverified controls are non-compliant until verified.")
+
+    return RemediationReport("\n".join(lines))
+
+
 def run_remediation(
     local_path: str = ".",
     owner: str | None = None,
@@ -1232,13 +1380,16 @@ def run_remediation(
     # ------------------------------------------------------------------
     # Build the list of controls to remediate
     # ------------------------------------------------------------------
+    allowed_ids: list[str] | None = None
     if not categories or categories == ["all"]:
         if error:
             return RemediationReport(f"Error running audit: {error}")
         if not failed_ids:
             if failed_ids is None:
                 return RemediationReport("Error: Audit did not produce results. Try running an audit first.")
-            return RemediationReport("No remediations needed - all controls are passing.")
+            return _format_no_failures_report(
+                audit_results, profile_ids=profile_ids
+            )
 
         # All failed controls that have ANY remediation in TOML
         remediable_ids = []
@@ -1277,14 +1428,23 @@ def run_remediation(
             )
 
     if not remediable_ids:
-        if failed_ids:
-            no_handler_ids = sorted(failed_ids)
+        if error:
+            return RemediationReport(f"Error running audit: {error}")
+        scoped_failed = (
+            (failed_ids & set(allowed_ids))
+            if allowed_ids is not None and failed_ids is not None
+            else failed_ids
+        )
+        if scoped_failed:
+            no_handler_ids = sorted(scoped_failed)
             return RemediationReport(
-                f"{len(failed_ids)} control(s) failed but none have auto-fix handlers.\n\n"
+                f"{len(scoped_failed)} control(s) failed but none have auto-fix handlers.\n\n"
                 f"**Controls without auto-fix:** {', '.join(no_handler_ids)}\n\n"
                 "These require manual remediation."
             )
-        return RemediationReport("No remediations needed - all controls are passing.")
+        return _format_no_failures_report(
+            audit_results, allowed_ids=allowed_ids, profile_ids=profile_ids
+        )
 
     # ------------------------------------------------------------------
     # Pre-flight context check (prompt for ALL missing context upfront)
@@ -1315,9 +1475,16 @@ def run_remediation(
     # Platform session: one policy, one set of approvals, and every
     # platform requirement of the run planned together (feature 043)
     # ------------------------------------------------------------------
+    from darnit.config.context_resolve import resolve_context
+    from darnit.config.context_storage import framework_definitions
     from darnit.config.operator.loader import OperatorConfigError
     from darnit.remediation import manifest
-    from darnit.remediation.platform import PlatformSession, platform_repository, platform_requests, resolve_policy
+    from darnit.remediation.platform import (
+        PlatformSession,
+        platform_repository,
+        platform_requests,
+        resolve_policy,
+    )
 
     try:
         policy = resolve_policy(local_path)
@@ -1328,9 +1495,12 @@ def run_remediation(
     repository = platform_repository(local_path, owner, repo, host) or manifest.repository_identity(
         local_path, owner, repo, host=host
     )
+    usable_context = resolve_context(
+        local_path, framework_definitions(framework) if framework else None, target=target, detect=False
+    ).usable()
     session = PlatformSession(
         repository,
-        platform_requests(framework, [c for c in ready_control_ids if c not in honored_claims]),
+        platform_requests(framework, [c for c in ready_control_ids if c not in honored_claims], context=usable_context),
         policy=policy,
         approvals=approve or [],
     )
@@ -1877,7 +2047,23 @@ def _consultation_lines(results: list[dict[str, Any]]) -> list[str]:
         md += [consultation.get("instructions", ""), ""]
         findings = consultation.get("findings_to_review", [])
         high_medium = [f for f in findings if f.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")]
-        if high_medium:
+        batches = [
+            b
+            for b in consultation.get("review_batches", [])
+            if b.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")
+        ]
+        if batches:
+            # One entry per query and file, so a repeated pattern is reviewed once.
+            md += [f"### Findings requiring review ({len(high_medium)} in {len(batches)} groups)", ""]
+            for b in batches:
+                lines = ", ".join(str(n) for n in b["lines"])
+                md.append(
+                    f"- **{b['severity_band']}** | `{b['file']}` lines {lines} | {b['title']} ({b['count']} findings)"
+                )
+                if b.get("review_hint"):
+                    md.append(f"  - *{b['review_hint']}*")
+            md.append("")
+        elif high_medium:
             md += [f"### Findings requiring review ({len(high_medium)})", ""]
             for f in high_medium:
                 md.append(f"- **{f['severity_band']}** | `{f['location']}` | {f['title']}")

@@ -126,7 +126,7 @@ dev = [
     "syrupy>=4.0.0",  # snapshot testing for threat-model rendering (014-cobra-threat-model R8)
     # Exact: scripts/comply_replay.py compares per-control results with a record
     # made with this version, and zizmor's findings change between versions.
-    "zizmor==1.32.0",
+    "zizmor==1.33.1",
     # Internal/test-only workspace packages -- not published to PyPI. Pinned here
     # so they install for development and tests via `uv sync`, but do not become
     # runtime dependencies of any published wheel.

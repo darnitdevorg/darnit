@@ -113,7 +113,7 @@ file = "templates/csl_governance_reference.tmpl"
 [context.csl_spec_name]
 type = "string"
 prompt = "What is the human-readable name of the specification / Working Group?"
-hint = "Used in generated documents. Defaults to the repository name."
+hint = "Used in generated documents."
 examples = ["The Update Framework (TUF)", "in-toto Attestation"]
 affects = ["CSL-02.01", "CSL-03.01"]
 store_as = "legal.csl.spec_name"

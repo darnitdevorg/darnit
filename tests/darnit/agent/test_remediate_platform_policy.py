@@ -127,6 +127,56 @@ class TestTerminalApprover:
 
         assert terminal_approver() is None
 
+    def test_terminal_approver_returns_none_on_oserror(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+        monkeypatch.setattr(
+            "darnit.remediation.platform.policy.open_tty_streams",
+            lambda: (_ for _ in ()).throw(OSError("no tty")),
+        )
+
+        assert terminal_approver() is None
+
+    @pytest.mark.parametrize(("answer", "approved"), [(b"y\n", True), (b"n\n", False)])
+    def test_terminal_approver_with_real_pty_approve_and_reject(
+        self,
+        gh_platform,
+        monkeypatch: pytest.MonkeyPatch,
+        answer: bytes,
+        approved: bool,
+    ) -> None:
+        import os
+
+        pty = pytest.importorskip("pty")
+        from darnit.core.terminal import open_tty_streams
+
+        change_set = self._change_set(gh_platform)
+        master_fd, slave_fd = pty.openpty()
+        try:
+            slave_path = os.ttyname(slave_fd)
+            monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+            monkeypatch.setattr(
+                "darnit.remediation.platform.policy.open_tty_streams",
+                lambda: open_tty_streams(slave_path),
+            )
+            approver = terminal_approver()
+            assert approver is not None
+            owned = approver._owned_streams
+            assert owned is not None
+
+            os.write(master_fd, answer)
+            assert approver(change_set) is approved
+
+            approver.close()
+            approver.close()  # idempotent
+            assert owned.input.closed
+            assert owned.output.closed
+            assert approver._owned_streams is None
+            with pytest.raises(RuntimeError, match="approver is closed"):
+                approver(change_set)
+        finally:
+            os.close(slave_fd)
+            os.close(master_fd)
+
 
 @pytest.mark.unit
 def test_policy_is_resolved_from_operator_configuration(tmp_path: Path, simulated_gh, monkeypatch) -> None:

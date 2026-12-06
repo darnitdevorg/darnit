@@ -71,6 +71,40 @@ def _compact_result(r: dict[str, Any]) -> dict[str, Any]:
     return compact
 
 
+def _detect_repository(repo_path: Path, *, prefer_upstream: bool = False) -> tuple[str, str, str | None]:
+    """``(owner, repo, identity)`` detected from the checkout's git remotes.
+
+    ``identity`` is the remote's ``host/namespace/name``, with the path spelled
+    as the remote spells it (None when it cannot be read). With no usable
+    remote, owner is "" and repo is the directory name, as
+    :func:`darnit.core.utils.detect_owner_repo` returns.
+    """
+    from darnit.core.utils import detect_repo_from_git
+
+    info = detect_repo_from_git(str(repo_path), prefer_upstream=prefer_upstream)
+    if not info:
+        return "", repo_path.name, None
+    return info["owner"], info["repo"], info.get("spelled_identity")
+
+
+def _repository_url(target: str | None, owner: str, repo: str, detected: tuple[str, str, str | None]) -> str:
+    """The URL that names the audited repository in an attestation or badge (#155).
+
+    The repository the caller named (``owner``/``repo`` and ``host``, the
+    run's ``target``) wins. Otherwise the URL is the git remote's identity,
+    which keeps its host, full namespace (a GitLab subgroup is not turned
+    into a github.com path), and the remote's spelling of the path, since an
+    attestation subject is matched as a string. Only when neither is known is
+    it the github.com form of ``owner``/``repo``.
+    """
+    if target:
+        return f"https://{target}"
+    detected_owner, detected_repo, identity = detected
+    if identity and (owner, repo) == (detected_owner, detected_repo):
+        return f"https://{identity}"
+    return f"https://github.com/{owner}/{repo}"
+
+
 def _build_audit_result(
     owner: str,
     repo: str,
@@ -80,6 +114,7 @@ def _build_audit_result(
     results: list[dict],
     summary: dict[str, int],
     level_compliance: dict[int, bool],
+    repository_url: str | None = None,
 ):
     """Assemble an AuditResult from sieve audit output for SARIF/attestation."""
     from darnit.core.models import AuditResult
@@ -96,6 +131,7 @@ def _build_audit_result(
         level_compliance=level_compliance,
         commit=get_git_commit(str(repo_path)),
         ref=get_git_ref(str(repo_path)),
+        repository_url=repository_url,
     )
 
 
@@ -117,7 +153,8 @@ def audit_openssf_baseline(
     """
     Run a comprehensive OpenSSF Baseline audit on a repository.
 
-    This checks compliance with OSPS v2026.02.19 across 62 controls at 3 maturity levels.
+    This checks compliance with every control in the OpenSSF Baseline framework
+    TOML, at the Baseline version its ``[metadata] spec_version`` names.
 
     Args:
         owner: GitHub Org/User (auto-detected from git if not provided)
@@ -177,13 +214,10 @@ def audit_openssf_baseline(
     target = target_from_owner_repo(owner, repo, host)
 
     # Auto-detect owner/repo from git (origin first)
-    from darnit.core.utils import detect_owner_repo
-
-    detected_owner, detected_repo = detect_owner_repo(
-        str(repo_path), prefer_upstream=prefer_upstream
-    )
-    owner = owner or detected_owner
-    repo = repo or detected_repo
+    detected = _detect_repository(repo_path, prefer_upstream=prefer_upstream)
+    owner = owner or detected[0]
+    repo = repo or detected[1]
+    repository_url = _repository_url(target, owner, repo, detected) if owner and repo else None
 
     # Load framework config
     try:
@@ -256,9 +290,7 @@ def audit_openssf_baseline(
         from .formatters.badge import generate_badge_url
 
         # Resolve project URL: explicit arg > auto-detected from git remote
-        resolved_project_url = project_url or ""
-        if not resolved_project_url and owner and repo:
-            resolved_project_url = f"https://github.com/{owner}/{repo}"
+        resolved_project_url = project_url or repository_url or ""
 
         return generate_badge_url(results, resolved_project_url)
     elif output_format == "summary":
@@ -318,7 +350,7 @@ def audit_openssf_baseline(
         attest_note = _attest_audit(
             owner, repo, repo_path, level, default_branch,
             results, summary, sign=sign_attestation, staging=staging,
-            trust=metadata["trust"],
+            trust=metadata["trust"], repository_url=repository_url,
         )
         # Only markdown output can carry the note without breaking the
         # format; for JSON/SARIF the attestation file is still written.
@@ -340,6 +372,7 @@ def _attest_audit(
     sign: bool,
     staging: bool,
     trust: dict | None = None,
+    repository_url: str | None = None,
 ) -> str:
     """Generate an attestation from completed audit results.
 
@@ -355,7 +388,7 @@ def _attest_audit(
         compliance = calculate_compliance(results, level)
         audit_result = _build_audit_result(
             owner, repo, repo_path, level, default_branch,
-            results, summary, compliance,
+            results, summary, compliance, repository_url,
         )
         audit_result.trust = trust
         message = generate_attestation_from_results(
@@ -575,7 +608,7 @@ def enable_branch_protection(
     """
     Require branch protection settings; previews unless asked to apply.
 
-    Satisfies: OSPS-AC-03.01, OSPS-AC-03.02, OSPS-QA-07.01
+    Satisfies: OSPS-AC-03.01, OSPS-AC-03.02, OSPS-QA-03.01, OSPS-QA-07.01
 
     Reads the current protection and active rulesets and plans only the
     missing settings. It never lowers an existing approval count, never
@@ -714,8 +747,21 @@ def confirm_project_data(
     """
     from darnit.server.procedures import data_next_step
     from darnit.server.tools.project_data import confirm_project_data_impl
+    from darnit.trust.decision import target_from_owner_repo
+    from darnit_baseline.pending_data import checkout_digest, question_audit, retain_question_audit
 
-    return confirm_project_data_impl(
+    target = target_from_owner_repo(owner, repo, host)
+    cached = None
+    before_digest = None
+    if target and not confirm_not_applicable and not confirm_pass_candidate:
+        try:
+            cached = question_audit(local_path, target)
+            if cached is not None:
+                before_digest = checkout_digest(local_path)
+        except Exception:
+            cached = None
+
+    result = confirm_project_data_impl(
         local_path=local_path,
         accept_candidates=accept_candidates,
         confirm_stored=confirm_stored,
@@ -730,6 +776,19 @@ def confirm_project_data(
         next_step=data_next_step(owner, repo, str(Path(local_path).resolve())),
         **values,
     )
+
+    if cached is not None and before_digest is not None and target is not None:
+        try:
+            if checkout_digest(local_path) == before_digest:
+                changed_keys = (
+                    set(values) | set(accept_candidates or {}) | set(confirm_stored or [])
+                    | set(reject_stored or []) | set(expires_at or {})
+                )
+                retain_question_audit(local_path, target, cached, changed_keys)
+        except Exception:
+            # A failed snapshot never makes a question disappear.
+            pass
+    return result
 
 
 def confirm_project_data_tool():
@@ -789,6 +848,7 @@ def get_pending_data(
     Returns:
         JSON with the procedure, the questions, ask_user_batch (for AskUserQuestion),
         answer_mapping for confirm_project_data, a progress indicator, and
+        skipped_questions: omitted keys, affected controls, and the reason;
         stored_unconfirmed: values stored in .project/ without a confirmation,
         with their locations, for review with confirm_stored / reject_stored.
     """
@@ -826,14 +886,40 @@ def get_pending_data(
             target=target,
         )
 
+        # Reuse only a fresh full audit with the same repository trust target.
+        # Failed and unresolved controls may still need answers for remediation.
+        from darnit_baseline.pending_data import question_audit
+
+        try:
+            cached = question_audit(str(repo_path), target)
+        except Exception:
+            cached = None
+        skipped_questions = []
+        if cached is not None:
+            statuses = {result["id"]: result.get("status") for result in cached["results"]}
+            remaining = []
+            for request in pending:
+                if request.control_ids and all(
+                    statuses.get(control_id) in ("PASS", "N/A") for control_id in request.control_ids
+                ):
+                    skipped_questions.append({
+                        "key": request.key,
+                        "affects_controls": request.control_ids,
+                        "reason": "All affected controls are PASS or N/A in the latest matching audit.",
+                    })
+                else:
+                    remaining.append(request)
+            pending = remaining
+
         stored = stored_unconfirmed(str(repo_path), target=target)
 
         if not pending:
             complete: dict = {
                 "status": "complete",
-                "message": "All context has been confirmed. No additional input needed.",
+                "message": "No additional context is needed for the selected controls.",
                 "procedure": procedure,
                 "questions": [],
+                "skipped_questions": skipped_questions,
             }
             if stored:
                 complete["stored_unconfirmed"] = stored
@@ -887,6 +973,7 @@ def get_pending_data(
                 "total": total,
             },
             "questions": questions,
+            "skipped_questions": skipped_questions,
             "stored_unconfirmed": stored,
         }
 
@@ -1239,6 +1326,8 @@ def generate_threat_model(
                 overflow=overflow,
                 options=options,
                 cli_families=cli_families,
+                owner=owner,
+                repo=repo,
             )
 
         if relative is not None:
@@ -1312,17 +1401,17 @@ def generate_attestation(
     if not repo_path.exists():
         return f"❌ Error: Repository path not found: {repo_path}"
 
-    from darnit.core.utils import detect_owner_repo
     from darnit.trust.decision import target_from_owner_repo
 
     target = target_from_owner_repo(owner, repo, host)
 
-    detected_owner, detected_repo = detect_owner_repo(str(repo_path))
-    owner = owner or detected_owner
-    repo = repo or detected_repo
+    detected = _detect_repository(repo_path)
+    owner = owner or detected[0]
+    repo = repo or detected[1]
 
     if not owner or not repo:
         return "❌ Error: owner/repo could not be determined. Pass them explicitly."
+    repository_url = _repository_url(target, owner, repo, detected)
 
     try:
         from darnit.config.operator.loader import resolve_operator_config
@@ -1345,7 +1434,7 @@ def generate_attestation(
         compliance = calculate_compliance(results, level)
         audit_result = _build_audit_result(
             owner, repo, repo_path, level, default_branch,
-            results, summary, compliance,
+            results, summary, compliance, repository_url,
         )
         audit_result.trust = decide_trust(target, operator_config.config, repo_path).report()
         return generate_attestation_from_results(
