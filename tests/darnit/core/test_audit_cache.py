@@ -424,6 +424,17 @@ class TestTTL:
         assert read_audit_cache(str(temp_git_repo), ttl_seconds=3600) is None
 
     @pytest.mark.unit
+    def test_timestamp_without_timezone(self, temp_git_repo: Path, sample_results, sample_summary):
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 1, "test")
+
+        cache_path = _get_cache_dir(str(temp_git_repo)) / CACHE_FILENAME
+        data = json.loads(cache_path.read_text())
+        data["timestamp"] = "2026-11-28T12:00:00"
+        cache_path.write_text(json.dumps(data))
+
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
     def test_missing_timestamp(self, temp_git_repo: Path, sample_results, sample_summary):
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 1, "test")
 
