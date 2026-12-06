@@ -1388,13 +1388,17 @@ def cmd_run(args: argparse.Namespace) -> int:
     failed = len([r for r in check_results if r.get("status") == "FAIL"])
     warned = len([r for r in check_results if r.get("status") == "WARN"])
     pending_results = len([r for r in check_results if r.get("status") == "PENDING"])
+    errored = len([r for r in check_results if r.get("status") == "ERROR"])
+    not_applicable = len([r for r in check_results if r.get("status") == "N/A"])
 
     print("Run complete.")
-    print(f"  Total  : {total}")
-    print(f"  Passed : {passed}")
-    print(f"  Failed : {failed}")
-    print(f"  Warned : {warned}")
-    print(f"  Pending: {pending_results}")
+    print(f"  Total   : {total}")
+    print(f"  Passed  : {passed}")
+    print(f"  Failed  : {failed}")
+    print(f"  Warned  : {warned}")
+    print(f"  Pending : {pending_results}")
+    print(f"  Errored : {errored}")
+    print(f"  N/A     : {not_applicable}")
 
     if final_state.remediation_results:
         if args.apply:
