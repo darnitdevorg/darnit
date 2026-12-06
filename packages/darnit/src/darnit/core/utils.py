@@ -439,7 +439,7 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
         )
         if result.returncode == 0:
             return result.stdout.strip()
-    except (subprocess.SubprocessError, FileNotFoundError):
+    except (subprocess.SubprocessError, OSError):
         pass
     return None
 
