@@ -1,0 +1,6 @@
+[fixture]
+description = "Release asset verification instructions in README with no SUPPORT.md"
+
+[labels."OSPS-DO-03.01"]
+expected = "NOT_PASS"
+why = "Instructions must reach documentation judgment; deterministic evidence alone cannot conclude PASS."

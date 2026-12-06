@@ -15,7 +15,7 @@ import pytest
 
 OWNER, REPO = "acme", "widget"
 OWN = f"github.com/{OWNER}/{REPO}"
-CLAIMED = "OSPS-DO-03.01"
+CLAIMED = "OSPS-DO-04.01"
 # An honored claim makes the control N/A in the audit, so remediation leaves it out.
 REMEDIATED = f"### {CLAIMED} "
 BLOCKED = "Needs Confirmation"

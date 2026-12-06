@@ -223,8 +223,11 @@ def test_the_fixture_exercises_files_and_platform_settings(repo: Path) -> None:
             if _planned_operations(preview.plan):
                 with_operations.add(control_id)
 
-    # Retiring OSPS-BR-01.02 removed one file-writing zizmor remediation (40 -> 39).
-    assert len(with_files) >= 39
+    # DO-03.01 gives manual release-verification guidance, replacing support
+    # file creation (#511), so there is one fewer file-writing control (39 -> 38).
+    assert len(with_files) >= 38
+    assert "OSPS-DO-03.01" not in with_files
+    assert "OSPS-DO-04.01" in with_files
     assert {
         "OSPS-AC-03.01",
         "OSPS-AC-03.02",

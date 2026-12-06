@@ -51,6 +51,10 @@ change.
 | `docs-rst` | Documentation in README.rst and CONTRIBUTING.rst (#702) |
 | `docs-github-dir` | Community files under `.github/`, dependency policy in `docs/dependency-policy.md` (#702) |
 | `docs-adoc` | All documentation in README.adoc (#702) |
+| `release-verification-readme` | Release verification instructions in README without SUPPORT.md (#511) |
+| `release-verification-support-only` | Support channels without release verification instructions (#511) |
+| `release-verification-missing` | A project README with no release verification procedure (#511) |
+| `release-verification-no-releases` | A successful release lookup establishes there are no releases (#511) |
 
 The reproducibility framework has its own corpus in
 `tests/darnit_amber/corpus/`, measured by the same runner and gated by

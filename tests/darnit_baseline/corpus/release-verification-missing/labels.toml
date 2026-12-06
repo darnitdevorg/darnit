@@ -1,0 +1,6 @@
+[fixture]
+description = "The README describes a project but provides no release verification procedure"
+
+[labels."OSPS-DO-03.01"]
+expected = "NOT_PASS"
+why = "A project description without verification instructions cannot satisfy the release verification requirement."

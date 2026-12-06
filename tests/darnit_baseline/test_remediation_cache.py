@@ -402,7 +402,7 @@ class TestOneCreationPerPathAcrossControls:
 
         with patch.object(RemediationExecutor, "__init__", spy_init):
             orchestrator._apply_control_remediation(
-                "OSPS-DO-03.01", str(tmp_path), owner="o", repo="r", dry_run=True, claimed_paths=claims
+                "OSPS-DO-04.01", str(tmp_path), owner="o", repo="r", dry_run=True, claimed_paths=claims
             )
         assert seen.get("claimed_paths") is claims
 

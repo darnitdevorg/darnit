@@ -1,0 +1,6 @@
+[fixture]
+description = "Support channels exist, but there are no release verification instructions"
+
+[labels."OSPS-DO-03.01"]
+expected = "NOT_PASS"
+why = "Support, help and issue-reporting channels do not explain release asset integrity or authenticity verification."

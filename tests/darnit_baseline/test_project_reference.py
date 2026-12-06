@@ -41,7 +41,7 @@ EXPECTED_REFERENCES = {
     "OSPS-GV-03.01": "governance.contributing",
     "OSPS-GV-03.02": "governance.contributing",
     "OSPS-GV-04.01": "governance.codeowners",
-    "OSPS-DO-03.01": "documentation.support",
+    "OSPS-DO-04.01": "documentation.support",
     "OSPS-DO-01.01": "documentation.readme",
     "OSPS-GV-01.01": "governance.governance_doc",
     "OSPS-GV-01.02": "governance.maintainers",

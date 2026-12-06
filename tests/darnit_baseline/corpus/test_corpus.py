@@ -71,3 +71,18 @@ def test_report_counts_every_step_and_outcome(report: CorpusReport) -> None:
 def test_plugin_redefining_a_step_type_is_refused(report: CorpusReport) -> None:
     """Feature 044 FR-013: the corpus case for a plugin redefining ``manual`` (SC-002)."""
     assert report.fixtures["plugin-redefines-manual"]["refused_registrations"] == ["manual"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "status"),
+    [
+        ("release-verification-readme", "PENDING"),
+        ("release-verification-support-only", "PENDING"),
+        ("release-verification-missing", "PENDING"),
+        ("release-verification-no-releases", "N/A"),
+    ],
+)
+def test_release_verification_fixture_outcomes(report: CorpusReport, fixture: str, status: str) -> None:
+    """Pin pending evidence and applicability, which the false-PASS gate alone cannot (#511)."""
+    [result] = [c for c in report.controls if c.fixture == fixture and c.control_id == "OSPS-DO-03.01"]
+    assert result.status == status

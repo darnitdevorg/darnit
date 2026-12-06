@@ -2308,10 +2308,10 @@ A person approves by digest: an apply call carries the approved digests (`approv
 
 **One creation per path.** Within one run, the first control to plan a `create` of a path creates it; a later control that plans the same path gets `none` with reason `created_by_other_control` and `created_by` naming that control, in the preview and in the apply alike (at apply time the file exists, and the later control's `already_exists` is reported the same way), so the two plan items carry the same digest and the preview says what the apply does. The later control's outcome comes from the re-check (15.5). If the creating control's write was refused, the path is not claimed and the later control's `create` goes through.
 
-#### Scenario: Three controls, one new file
-- **WHEN** OSPS-DO-03.01, DO-04.01 and DO-05.01 each plan to create `SUPPORT.md` and the file does not exist
-- **THEN** the preview MUST list `create SUPPORT.md` under DO-03.01 and `not written (created by OSPS-DO-03.01)` under the other two
-- **AND** the apply MUST write the file once, with DO-03.01's content, and report the other two the same way as the preview
+#### Scenario: Two controls, one new file
+- **WHEN** OSPS-DO-04.01 and DO-05.01 each plan to create `SUPPORT.md` and the file does not exist
+- **THEN** the preview MUST list `create SUPPORT.md` under DO-04.01 and `not written (created by OSPS-DO-04.01)` under DO-05.01
+- **AND** the apply MUST write the file once, with DO-04.01's content, and report DO-05.01 the same way as the preview
 
 #### Scenario: Stale preview
 - **WHEN** a person approved a change set's digest and the target's settings changed before the apply

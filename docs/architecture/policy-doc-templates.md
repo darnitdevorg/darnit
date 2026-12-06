@@ -1,13 +1,23 @@
 # Policy Document Templates Specification
 
-### Requirement: SUPPORT.md template
-The implementation SHALL provide a `file_create` remediation for OSPS-DO-03.01 that creates a SUPPORT.md file.
+### Requirement: Release asset verification instructions (#511)
+OSPS-DO-03.01 SHALL assess instructions for verifying the integrity and authenticity of release assets, not support channels. It SHALL apply when `has_releases = true`; unknown release status SHALL not exclude it. Its locator, evidence, manual checks and remediation SHALL concern release verification.
 
-#### Scenario: Create SUPPORT.md
-- **WHEN** OSPS-DO-03.01 fails (no SUPPORT.md)
-- **AND** the user triggers remediation
-- **THEN** the system SHALL create `SUPPORT.md` from the `support_template`
-- **AND** the template SHALL include sections for getting help, reporting bugs, and community resources
+#### Scenario: Verification instructions without SUPPORT.md
+- **WHEN** instructions are in a README, security document or release documentation
+- **THEN** the content SHALL reach judgment without requiring `SUPPORT.md`
+- **AND** keyword matches alone SHALL not conclude PASS; a positive judgment SHALL still require operator confirmation
+
+#### Scenario: No releases
+- **WHEN** release status is established as false under the framework's applicability trust rules
+- **THEN** OSPS-DO-03.01 SHALL be N/A
+- **AND** an unknown release status or an unconfirmed repository claim SHALL not suppress assessment
+
+#### Scenario: Remediate missing verification instructions
+- **WHEN** OSPS-DO-03.01 fails and the user triggers remediation
+- **THEN** the system SHALL provide manual steps to document the actual asset verification procedure, trusted checksum or signing-identity source, commands and expected output
+- **AND** SHALL not create `SUPPORT.md` or record a support-document reference
+- **AND** SHALL not assert that the project's releases are signed without project-specific evidence
 
 ### Requirement: Support scope documentation template
 The implementation SHALL provide a `file_create` remediation for OSPS-DO-04.01 that documents support scope and duration.

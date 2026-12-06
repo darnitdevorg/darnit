@@ -1,0 +1,14 @@
+[fixture]
+description = "A successful release lookup returns no releases; verification instructions are not yet applicable"
+
+[fixture.tools.gh]
+stdout = ""
+exit_code = 0
+
+[fixture.tools.git]
+stdout = ""
+exit_code = 0
+
+[labels."OSPS-DO-03.01"]
+expected = "N/A"
+why = "Successful release detection establishes that the project has no releases."

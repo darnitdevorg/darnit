@@ -298,7 +298,7 @@ prompt = "Does this project make official releases?"
 hint = "Set to true if you publish versioned releases"
 no_detect_hint = "No releases, version tags, or release workflows were found in the repository. Do you plan to publish versioned releases in the future? Release-related controls will be marked N/A if set to false."
 examples = ["true", "false"]
-affects = ["OSPS-BR-02.01", "OSPS-BR-04.01", "OSPS-BR-06.01", "OSPS-LE-03.02", "OSPS-SA-03.01"]
+affects = ["OSPS-BR-02.01", "OSPS-BR-04.01", "OSPS-BR-06.01", "OSPS-DO-03.01", "OSPS-LE-03.02", "OSPS-SA-03.01"]
 store_as = "build.has_releases"
 auto_detect = true
 required = false
@@ -3882,49 +3882,53 @@ docs_url = "https://docs.github.com/en/code-security/code-scanning/introduction-
 # =============================================================================
 
 [controls."OSPS-DO-03.01"]
-name = "SupportDocumentation"
-description = "Support documentation available"
-tags = { level = 3, domain = "DO", documentation = true, support = true }
+name = "ReleaseAssetVerification"
+description = "Document how to verify the integrity and authenticity of release assets"
+tags = { level = 3, domain = "DO", documentation = true, releases = true, security = true }
+when = { has_releases = true }
+contradicted_by = { context = "has_releases", when_value = true }
 
 docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-do-0301"
 location_hint = "README.md"
 help_md = """Document how to verify releases.
 
 **Remediation:**
-1. Add verification section to README
-2. Provide checksum verification commands
-3. Document signature verification process
-4. Include public keys or keyring locations
+1. Document the actual verification procedure in README, SECURITY.md or release documentation
+2. Provide commands and expected output for checking downloaded release assets
+3. Identify the trusted checksum, signature or attestation source
+4. Explain how to verify the expected signing key or certificate identity and issuer
 """
 
 [controls."OSPS-DO-03.01".locator]
-project_path = "documentation.support"
-discover = ["SUPPORT.md", ".github/SUPPORT.md"]
+discover = ["README.*", "README", ".github/README.*", "docs/README.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "RELEASE-NOTES.*", "RELEASE_NOTES.*", "docs/releases.*", "docs/releases/*", "docs/RELEASE-VERIFICATION.*"]
 kind = "file"
 
 [controls."OSPS-DO-03.01".locator.llm_hints]
-search_for = "support, help, getting help, community support"
-check_files = ["README.md"]
+search_for = "release asset verification instructions, checksums, signatures, attestations"
+check_files = ["README.md", "SECURITY.md", "docs/releases.md", "docs/RELEASE-VERIFICATION.md"]
 look_for_urls = true
 
 [[controls."OSPS-DO-03.01".passes]]
-handler = "file_exists"
+# Gather candidate documents and keyword evidence without concluding PASS or
+# FAIL: the documentation judgment must assess the actual procedure (#511).
+handler = "pattern"
+# Audit-time detection resolves context referenced by verification steps.
+# Declare the release condition here too so the control's N/A gate has evidence.
+when = { has_releases = true }
 use_locator = true
 
-# Content validation: support doc should describe how to get help
-[[controls."OSPS-DO-03.01".passes]]
-handler = "regex"
-file = "$FOUND_FILE"
-pattern = '(?i)(support|help|issue|question)'
-min_matches = 1
+[controls."OSPS-DO-03.01".passes.pattern.patterns]
+release_verification = '(?i)(verif|checksum|sha256|signature|cosign|gpg|slsa|attestation)'
 
 [[controls."OSPS-DO-03.01".passes]]
 handler = "llm_eval"
 prompt = """Evaluate whether this documentation contains instructions to verify the integrity and authenticity of the project's release assets:
-1. Does it explain how to check a checksum, signature, or attestation for a downloaded release asset?
-2. Does it name the tool or command to use and where the expected hash, key, or identity is published?
-A statement that releases are signed without verification instructions MUST fail."""
-files_to_include = ["README.md", "SECURITY.md", "docs/releases.md", "docs/RELEASE-VERIFICATION.md", "$FOUND_FILE"]
+1. Does it identify the downloaded release asset and its corresponding checksum, signature, or attestation?
+2. Does it name the verification tools, commands to run, and expected output or failure conditions?
+3. Does it explain how to obtain trusted verification metadata and check the expected signing key or certificate identity and issuer, as applicable?
+A checksum without a trusted source does not establish authenticity. A statement that releases are signed without verification instructions MUST fail.
+General support or help text, keyword lists, and TODO placeholders do not satisfy the requirement."""
+files_to_include = ["$RESOLVED_FILES"]
 confidence_threshold = 0.7
 analysis_hints = [
     "Look for commands such as sha256sum -c, gpg --verify, cosign verify-blob, gh attestation verify",
@@ -3935,20 +3939,24 @@ analysis_hints = [
 [[controls."OSPS-DO-03.01".passes]]
 handler = "manual"
 steps = [
-    "Check for SUPPORT.md in repository root or .github/ directory",
-    "Verify support documentation explains how to get help",
-    "Confirm support channels (issues, discussions, chat) are documented",
+    "Verify documentation explains how to check the integrity and authenticity of downloaded release assets",
+    "Check the verification commands, expected output and failure conditions",
+    "Confirm the trusted checksum, signing-key fingerprint or certificate identity and issuer are identified",
 ]
 
 [controls."OSPS-DO-03.01".remediation]
-safe = true
+safe = false
 
 [[controls."OSPS-DO-03.01".remediation.handlers]]
-handler = "file_create"
-path = "SUPPORT.md"
-project_reference = "documentation.support"
-template = "support_template"
-overwrite = false
+handler = "manual"
+steps = [
+    "Add release asset verification instructions to README, SECURITY.md or release documentation",
+    "Describe the project's actual checksum, signature or attestation mechanism and where to obtain trusted verification metadata",
+    "Provide the commands to verify a downloaded asset, their expected output and when verification must be rejected",
+    "Document how to check the expected signing-key fingerprint or certificate identity and issuer, as applicable",
+    "Do not claim releases are signed or invent verification commands without checking the project's release process",
+]
+docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-do-0301"
 
 [controls."OSPS-DO-03.02"]
 name = "VerifyReleaseAuthor"
