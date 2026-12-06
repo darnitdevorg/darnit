@@ -1162,6 +1162,8 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
         if result.get("status") == "skipped":
             body.append(f"skipped: {result.get('reason', '')}")
         elif not applied:
+            if "template_error" in result.get("details", {}):
+                body.append(f"error: {result.get('message', '')}")
             for item in result.get("plan", []):
                 for change in item["file_changes"]:
                     if change["action"] == "none":

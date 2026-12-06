@@ -1,6 +1,6 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.38
+> **Version**: 1.0.0-alpha.39
 > **Status**: Authoritative
 > **Last Updated**: 2026-12-06
 
@@ -1298,6 +1298,8 @@ identity detector. This function prefers the `upstream` git remote over
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
+**Rendering** (#152): templates render with Jinja, `<< >>` for variables and `<% %>` for blocks. A name the template uses that does not exist fails the render: a misspelled top-level variable or namespace. A key of the `scan`, `project`, or `context` namespace that has no value is not an error: it means "not detected" or "not set" and renders as an empty, false value, so `<% if scan.x %>` and `| default(...)` work. A `context` key that needs confirmation still stops the remediation (section 7.11). A rendered file whose path ends in `.yml`, `.yaml`, or `.json` MUST parse as that format. A render that fails either way, or a template syntax error, stops the remediation while planning: the preview reports the template and the reason as an error, never as a remediation that would apply, and an apply writes nothing.
+
 #### Scenario: Template with inline content
 - **WHEN** a `[templates.foo]` entry has `content = "# Header\n..."`
 - **THEN** the executor SHALL use the inline string as the template body
@@ -1309,6 +1311,18 @@ calling `gh repo view`, etc.).
 #### Scenario: Variable substitution on file-sourced template
 - **WHEN** a template loaded from file contains `$OWNER` and `${context.maintainers}`
 - **THEN** the executor SHALL substitute variables identically to inline templates
+
+#### Scenario: Misspelled template variable
+- **WHEN** a template contains `<< REOP >>`
+- **THEN** the remediation SHALL fail naming the template and the undefined name, in the preview and in an apply, and SHALL write nothing
+
+#### Scenario: Nothing detected
+- **WHEN** a template contains `<% if scan.test_command %>` and the scanner detected no test command
+- **THEN** the condition SHALL be false and the template SHALL render
+
+#### Scenario: Rendered workflow that does not parse
+- **WHEN** a `file_create` step's `path` ends in `.yml` and the rendered content is not valid YAML
+- **THEN** the remediation SHALL fail and SHALL write nothing
 
 ---
 
@@ -2727,6 +2741,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
 | 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
 | 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
 | 1.0.0-alpha.36 | 2026-12-06 | Baseline pending-data questions use a fresh matching full audit to omit questions whose affected controls all PASS or are N/A (Section 7.10; #649) |
