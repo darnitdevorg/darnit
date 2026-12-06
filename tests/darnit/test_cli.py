@@ -1073,8 +1073,8 @@ def test_audit_and_run_help_describe_a_test_tool(command, capsys):
     assert "darnit harness" in help_text
 
 
-def test_run_summary_counts_pending_checks(tmp_path, monkeypatch, capsys):
-    """Checks awaiting a judgment are shown as pending in the `darnit run` summary."""
+def test_run_summary_counts_every_status(tmp_path, monkeypatch, capsys):
+    """Every result lands in one bucket of the `darnit run` summary, so the buckets add up to Total."""
     from dataclasses import replace
 
     def fake_audit(state):
@@ -1084,6 +1084,8 @@ def test_run_summary_counts_pending_checks(tmp_path, monkeypatch, capsys):
                 {"id": "A", "status": "PASS", "details": ""},
                 {"id": "B", "status": "PENDING", "pending": {"kind": "llm_judgment"}, "details": ""},
                 {"id": "C", "status": "PENDING", "pending": {"kind": "confirmation"}, "details": ""},
+                {"id": "D", "status": "ERROR", "details": ""},
+                {"id": "E", "status": "N/A", "details": ""},
             ],
         )
 
@@ -1094,6 +1096,10 @@ def test_run_summary_counts_pending_checks(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
 
     assert code == 0
-    assert "  Total  : 3" in out
-    assert "  Passed : 1" in out
-    assert "  Pending: 2" in out
+    assert "  Total   : 5" in out
+    assert "  Passed  : 1" in out
+    assert "  Failed  : 0" in out
+    assert "  Warned  : 0" in out
+    assert "  Pending : 2" in out
+    assert "  Errored : 1" in out
+    assert "  N/A     : 1" in out
