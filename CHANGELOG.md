@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `csl_code_license`, and the `csl_spec_name` hint no longer claims it defaults to
   the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
   (refs #525).
+- `load_framework_config` invalidates its cache when a framework file's contents change, not its mtime, so a file rewritten within one timestamp tick is no longer served stale.
 - Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
 - Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
