@@ -38,9 +38,9 @@ Controls, their checks, and their remediations are defined in `openssf-baseline.
 ## Installation
 
 ### Prerequisites
-- Python 3.11+
+- Python 3.11 or 3.12
 - [uv](https://docs.astral.sh/uv/) package manager
-- GitHub CLI (`gh`) for GitHub API access
+- `git` and `gh` ([GitHub CLI](https://cli.github.com/)) on `PATH` for live audits — see [Runtime prerequisites](install/README.md#runtime-prerequisites)
 
 ### Setup
 ```bash
