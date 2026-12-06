@@ -1160,3 +1160,23 @@ files = ["nonexistent.txt"]
         exit_code = main(["audit", "-f", str(framework_file), "-o", "json", "--no-fail", str(repo)])
     assert exit_code == 1
     assert "Invalid control level 4" in caplog.text
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+@pytest.mark.parametrize(
+    "tag, message",
+    [
+        ("level=abc", "level must be an integer, got 'abc'"),
+        ("level=1.5", "level must be an integer, got '1.5'"),
+        ("severity=high", "severity must be a number, got 'high'"),
+    ],
+)
+def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, tag, message, tmp_path, caplog):
+    """An invalid level or severity in --tags exits 1 with a clear error (fixes #860)."""
+    import logging
+
+    with caplog.at_level(logging.ERROR):
+        code = main([command, "-f", "openssf-baseline", "-t", tag, str(tmp_path)])
+
+    assert code == 1
+    assert message in caplog.text

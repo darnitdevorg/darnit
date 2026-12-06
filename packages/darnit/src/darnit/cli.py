@@ -348,7 +348,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 0
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
@@ -460,7 +464,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
