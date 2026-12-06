@@ -532,22 +532,38 @@ def _plan_branch(state: ObservedState, missing: dict[str, Any]) -> list[ChangeOp
     operations: list[ChangeOperation] = []
     reviews = fields.get("required_pull_request_reviews")
     target_count = max(approvals, _review_count(fields))
-    fold_reviews = needs_reviews and reviews is None
     fold_checks = bool(contexts) and fields.get("required_status_checks") is None
+    toggles = [
+        name
+        for key, name in (("prevent_deletion", "allow_deletions"), ("prevent_force_push", "allow_force_pushes"))
+        if key in missing
+    ]
     put_changes: list[FieldChange] = []
+    if fold_checks:
+        added = [c for c in contexts if c not in _contexts(fields)]
+        put_changes.append(FieldChange(field="required_status_checks", before=None, after={"contexts": added}))
+    put_changes += [FieldChange(field=name, before=fields.get(name), after=False) for name in toggles]
+    fold_reviews = needs_reviews and bool(put_changes)
     if needs_reviews:
         patch = {"required_approving_review_count": target_count}
-        if fold_reviews:
-            put_changes.append(FieldChange(field="required_pull_request_reviews", before=None, after=patch))
-        else:
-            change = FieldChange(
+        review_change = (
+            FieldChange(field="required_pull_request_reviews", before=None, after=patch)
+            if reviews is None
+            else FieldChange(
                 field="required_pull_request_reviews.required_approving_review_count",
                 before=_review_count(fields),
                 after=target_count,
             )
+        )
+        if fold_reviews:
+            put_changes.insert(0, review_change)
+        else:
             operations.append(
                 ChangeOperation(
-                    method="PATCH", endpoint=f"{endpoint}/required_pull_request_reviews", body=patch, changes=[change]
+                    method="PATCH",
+                    endpoint=f"{endpoint}/required_pull_request_reviews",
+                    body=patch,
+                    changes=[review_change],
                 )
             )
     if "enforce_admins" in missing:
@@ -558,31 +574,22 @@ def _plan_branch(state: ObservedState, missing: dict[str, Any]) -> list[ChangeOp
                 changes=[FieldChange(field="enforce_admins", before=False, after=True)],
             )
         )
-    if contexts:
+    if contexts and not fold_checks:
         current = _contexts(fields)
         added = [c for c in contexts if c not in current]
-        if fold_checks:
-            put_changes.append(FieldChange(field="required_status_checks", before=None, after={"contexts": added}))
-        else:
-            operations.append(
-                ChangeOperation(
-                    method="POST",
-                    endpoint=f"{endpoint}/required_status_checks/contexts",
-                    body={"contexts": added},
-                    changes=[
-                        FieldChange(
-                            field="required_status_checks.contexts", before=current, after=sorted({*current, *added})
-                        )
-                    ],
-                )
+        operations.append(
+            ChangeOperation(
+                method="POST",
+                endpoint=f"{endpoint}/required_status_checks/contexts",
+                body={"contexts": added},
+                changes=[
+                    FieldChange(
+                        field="required_status_checks.contexts", before=current, after=sorted({*current, *added})
+                    )
+                ],
             )
+        )
 
-    toggles = [
-        name
-        for key, name in (("prevent_deletion", "allow_deletions"), ("prevent_force_push", "allow_force_pushes"))
-        if key in missing
-    ]
-    put_changes += [FieldChange(field=name, before=fields.get(name), after=False) for name in toggles]
     if put_changes:
         if fields.get("unrecognized"):
             raise UnknownProtectionField(sorted(fields["unrecognized"])[0])

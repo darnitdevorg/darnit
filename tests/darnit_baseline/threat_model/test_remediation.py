@@ -494,3 +494,44 @@ class TestComplianceCycleSC004:
         for qid in query_ids:
             assert "testoperator" not in qid
 
+
+class TestExtraExcludes:
+    """Verify extra_excludes TOML handler parameter is validated and forwarded."""
+
+    def test_extra_excludes_excludes_configured_directories(self, tmp_path):
+        (tmp_path / "src").mkdir()
+        (tmp_path / "src" / "app.py").write_text("import subprocess\nsubprocess.run(cmd, shell=True)\n")
+        (tmp_path / "custom_generated").mkdir()
+        (tmp_path / "custom_generated" / "gen.py").write_text("import subprocess\nsubprocess.run(cmd, shell=True)\n")
+
+        config = {
+            "path": "THREAT_MODEL.md",
+            "overwrite": False,
+            "extra_excludes": ["  custom_generated  ", ""],
+        }
+        result = _run(config, _make_context(str(tmp_path)))
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["file_scan_stats"]["in_scope_files"] == 1
+        assert result.evidence["file_scan_stats"]["excluded_dir_count"] == 1
+        raw_json = (tmp_path / "raw-findings.json").read_text(encoding="utf-8")
+        assert "src/app.py" in raw_json
+        assert "custom_generated" not in raw_json
+
+    def test_extra_excludes_invalid_type_returns_error(self, tmp_path):
+        config = {
+            "path": "THREAT_MODEL.md",
+            "extra_excludes": [123],
+        }
+        result = generate_threat_model_handler(config, _make_context(str(tmp_path)))
+        assert result.status == HandlerResultStatus.ERROR
+        assert "extra_excludes" in result.message
+
+    def test_extra_excludes_non_sequence_returns_error(self, tmp_path):
+        config = {
+            "path": "THREAT_MODEL.md",
+            "extra_excludes": 42,
+        }
+        result = generate_threat_model_handler(config, _make_context(str(tmp_path)))
+        assert result.status == HandlerResultStatus.ERROR
+        assert "extra_excludes" in result.message
