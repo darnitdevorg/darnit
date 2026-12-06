@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Composite framework overrides on nested `ControlConfig` fields (`passes`, `remediation`, `locator`, `on_pass`) now revalidate from a dumped dictionary instead of `model_copy()`, coercing raw TOML dicts into typed models so `merge_configs()` and `darnit audit` no longer fail with `AttributeError` and invalid override payloads fail validation on load.
 - Remove unreachable judgment defaults from the Community Specification templates:
   `csl_license_dual.tmpl` no longer substitutes `MIT` for an unconfirmed
   `csl_code_license`, and the `csl_spec_name` hint no longer claims it defaults to
