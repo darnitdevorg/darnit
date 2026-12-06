@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Composite framework overrides on nested `ControlConfig` fields (`passes`, `remediation`, `locator`, `on_pass`) now revalidate from a dumped dictionary instead of `model_copy()`, coercing raw TOML dicts into typed models so `merge_configs()` and `darnit audit` no longer fail with `AttributeError` and invalid override payloads fail validation on load (fixes #868).
 - Update stale `kusari-oss/darnit` references to `darnitdevorg/darnit` across package metadata manifests, container documentation, install guides, and recovery runbooks, setting canonical Homepage, Repository, and Issues URLs for future PyPI releases (fixes #583).
 - In the `llm_eval` handler, support `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints` to select the prompt by scanning each included file's full content (independently of the 10KB model context cap), and configure `OSPS-SA-03.02` with `generated_marker = "<!-- darnit:verification-prompt-block -->"` so human-authored threat models are judged on coverage and specificity while long generated threat models still select the generator prompt (fixes #651).
 - Remove unreachable judgment defaults from the Community Specification templates:
