@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.34
+> **Version**: 1.0.0-alpha.35
 > **Status**: Authoritative
-> **Last Updated**: 2026-12-04
+> **Last Updated**: 2026-12-06
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -624,10 +624,15 @@ confidence_threshold = 0.8
 | Field | Type | Description |
 |-------|------|-------------|
 | `handler` | `str` | MUST be `"llm_eval"` |
-| `prompt` | `str` | Inline prompt template |
+| `prompt` | `str` | Inline prompt template (default / automated generator prompt) |
+| `generated_marker` | `str` | Optional marker string; when present in any included file, `prompt` is used instead of `handwritten_prompt` (#651) |
+| `handwritten_prompt` | `str` | Optional alternative prompt used when `generated_marker` is not found in included file contents (#651) |
 | `files_to_include` | `list[str]` | Files to include in LLM context. Supports `$FOUND_FILE` to reference the file discovered by a preceding `file_exists` handler. |
 | `analysis_hints` | `list[str]` | Hints to guide analysis |
+| `handwritten_analysis_hints` | `list[str]` | Optional hints paired with `handwritten_prompt` (#651) |
 | `confidence_threshold` | `float` | Passed to the model with the consultation. Since feature 041 a judgment's confidence is recorded with it but is never a decision input: a judgment never concludes a control. |
+
+**Prompt variant selection**: When `handwritten_prompt` is defined, the handler selects `prompt` if `generated_marker` is defined and occurs anywhere in an included repository file's full content (scanned separately from the 10KB `file_contents` preview sent to the model, while still reading only files inside the repository); otherwise it selects `handwritten_prompt` (and `handwritten_analysis_hints` if defined). The selected variant is recorded in evidence under `llm_prompt_variant` (`default` or `handwritten`).
 
 **`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read (up to 10KB per file, max 5 files) and included as `file_contents` in the `consultation_request`. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
 
@@ -2696,6 +2701,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
 | 1.0.0-alpha.34 | 2026-12-04 | Branch protection remediation: review requirements use `PATCH .../required_pull_request_reviews` directly on protected branches even when reviews were not previously configured, folding into a full `PUT` only when another requirement already needs one (Section 4.5; #546) |
 | 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |
 | 1.0.0-alpha.32 | 2026-11-26 | One creation per path in a remediation run: a later control planning a path another control creates reports `created_by_other_control`, in preview and apply alike (Section 15.2; `FileChange` reasons) |
