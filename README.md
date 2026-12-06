@@ -121,6 +121,8 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 
 If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/darnitdevorg/darnit/issues?q=is%3Aissue+threat-model+coverage).
 
+For details on the multi-file report layout, reviewing findings, and recording mitigation decisions in `.project/threatmodel/mitigations.yaml`, see the [Threat Model Review Guide](docs/threat-model-guide.md).
+
 ## How to Use Darnit
 
 Darnit's product path is **skills invoking MCP tools inside a coding agent** (Claude Code today; other clients coming). You do not call `darnit audit` on the CLI as a daily-use interface -- that command exists for local iteration on framework code and quick sanity checks, not as the front door.

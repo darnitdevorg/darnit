@@ -314,6 +314,8 @@ generate_threat_model(
 - 💉 Potential injection vulnerabilities
 - 🔑 Hardcoded secrets
 
+For details on the `docs/threatmodel/` multi-file layout, reviewing findings, and recording mitigation decisions in `.project/threatmodel/mitigations.yaml`, see the [Threat Model Review Guide](threat-model-guide.md).
+
 ---
 
 ## Attestations
