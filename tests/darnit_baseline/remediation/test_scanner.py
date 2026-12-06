@@ -811,3 +811,49 @@ class TestJavaScriptTestCommandAccuracy:
         flat = flatten_scan_context(ctx)
         assert flat["scan.maintainers_link"] == "[MAINTAINERS.md](MAINTAINERS.md)"
         assert flat["scan.codeowners_link"] == "[CODEOWNERS](.github/CODEOWNERS)"
+
+
+class TestScanGithubAppsPagination:
+    """Pagination tests for ``_scan_github_apps`` using ``gh api --paginate --slurp``."""
+
+    def test_multi_page_slurped_installations_are_combined(self, tmp_path):
+        import json
+        import subprocess
+        from unittest.mock import patch
+
+        from darnit_baseline.remediation.scanner import _scan_github_apps
+
+        slurped = json.dumps([
+            {"total_count": 2, "installations": [{"app_slug": "dependabot"}]},
+            {"total_count": 2, "installations": [{"app_slug": "renovate"}]},
+        ])
+        captured: dict[str, list[str]] = {}
+
+        def _fake_run(args, capture_output=None, text=None, timeout=None):
+            captured["args"] = list(args)
+            return subprocess.CompletedProcess(args, 0, slurped, "")
+
+        with patch("subprocess.run", side_effect=_fake_run):
+            apps = _scan_github_apps(str(tmp_path), owner="my-org")
+
+        assert "--paginate" in captured["args"]
+        assert "--slurp" in captured["args"]
+        assert [a["slug"] for a in apps] == ["dependabot", "renovate"]
+
+    def test_empty_slurped_pages_returns_empty_list(self, tmp_path):
+        import subprocess
+        from unittest.mock import patch
+
+        from darnit_baseline.remediation.scanner import _scan_github_apps
+
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "[]", "")):
+            assert _scan_github_apps(str(tmp_path), owner="my-org") == []
+
+    def test_invalid_json_returns_empty_list(self, tmp_path):
+        import subprocess
+        from unittest.mock import patch
+
+        from darnit_baseline.remediation.scanner import _scan_github_apps
+
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "not-json", "")):
+            assert _scan_github_apps(str(tmp_path), owner="my-org") == []
