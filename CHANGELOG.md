@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit audit` and `darnit plan` now exit 1 with an error when `--include`, `--exclude` or `--tags` leave no controls, instead of printing zero results and exiting 0. This was already the case when `--profile` was used (fixes #856).
 - Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
 - Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies

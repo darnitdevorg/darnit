@@ -338,6 +338,22 @@ def test_audit_profile_with_a_tag_that_leaves_nothing_fails(tmp_path, caplog):
     assert any("leave no controls" in record.message for record in caplog.records)
 
 
+def test_audit_include_with_no_matching_control_fails(tmp_path, caplog):
+    code = main(["audit", "-f", "openssf-baseline", "--include", "NOT-A-REAL-CONTROL", "--no-fail", str(tmp_path)])
+
+    assert code == 1
+    assert any(
+        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+    )
+
+
+def test_audit_tags_with_no_matching_control_fails(tmp_path, caplog):
+    code = main(["audit", "-f", "openssf-baseline", "--tags", "===broken===", "--no-fail", str(tmp_path)])
+
+    assert code == 1
+    assert any("No controls match the filters (--tags ===broken===)" in record.message for record in caplog.records)
+
+
 def test_plan_profile_shows_exactly_level1_quick_controls(tmp_path, caplog):
     """openssf-baseline --profile level1_quick lists that profile and nothing else."""
     from darnit.cli import _resolve_profile_ids
@@ -543,6 +559,19 @@ def test_plan_profile_and_tag_that_leaves_nothing_fails(tmp_path, caplog):
     assert code == 1
     assert shown == set()
     assert any("leave no controls" in record.message for record in caplog.records)
+
+
+def test_plan_include_with_no_matching_control_fails(tmp_path, caplog):
+    code, shown = _run_plan(
+        ["plan", "-f", "openssf-baseline", "--include", "NOT-A-REAL-CONTROL", str(tmp_path)],
+        caplog,
+    )
+
+    assert code == 1
+    assert shown == set()
+    assert any(
+        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+    )
 
 
 def test_plan_profile_include_excluded_entirely_fails(tmp_path, caplog):

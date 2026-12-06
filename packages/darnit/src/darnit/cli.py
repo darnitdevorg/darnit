@@ -285,6 +285,12 @@ def _resolve_profile_ids(profile_name: str, config: Any, controls: list) -> set[
     return profile_ids
 
 
+def _describe_filters(args: argparse.Namespace) -> str:
+    """List the --include, --exclude and --tags values the user passed."""
+    flags = (("--include", args.include), ("--exclude", args.exclude), ("--tags", ",".join(args.tags)))
+    return ", ".join(f"{flag} {value}" for flag, value in flags if value)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -367,8 +373,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     # Apply filters
     controls = filter_controls(controls, filters, include_ids, exclude_ids)
-    if not controls and getattr(args, "profile", None):
-        logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+    if not controls:
+        if getattr(args, "profile", None):
+            logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     logger.info(f"Auditing {repo_path} with {len(controls)} controls")
@@ -529,8 +538,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if total_filtered > 0:
         logger.info(f"({total_filtered} controls filtered out)")
 
-    if total_shown == 0 and profile:
-        logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+    if total_shown == 0 and total_filtered > 0:
+        if profile:
+            logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     return 0
