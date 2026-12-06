@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Add a core approval gate for running the audited project's own code, `darnit.execution.run_execution` (#824).
+  - **Policy.** The operator configuration's new `[execution]` section sets the policy: `container = prompt | manual | auto` and `host = prompt | manual`, both defaulting to `prompt`. A repository's own setting is ignored.
+  - **Approval.** A run is bound by digest to its command, working directory, environment, host or image (by digest), network, timeout, repository and commit. Under `prompt` it runs only after a terminal approval of that one plan: a digest held by a client approves nothing, and host execution is never batch-approved. What is shown, approved, run and recorded comes from one private snapshot checked against that digest.
+  - **Preparation.** The gate exports the commit's files from hash-verified git objects. It uses a git program from an absolute `PATH` entry outside the checkout, and it allows no transport or remote helper, so it runs no program the repository's git configuration names.
+  - **Records.** Each run leaves an operator-side record of the action, approval and exit status; plugins keep their outputs and attach references.
+  - **Status.** No runner ships, and nothing calls the gate yet: it is a Python API for plugin code. `darnit run`, the MCP tools, the harness, and plugins are not wired to it.
+
 - Dependencies: `cryptography` 47.0.0 -> 50.0.2 (GHSA-537c-gmf6-5ccf, GHSA-g6cj-pr64-35w5: vulnerable OpenSSL in the wheels; the `<48` cap in `darnit[attestation]` is now `>=50,<51`), `mcp` 1.26.0 -> 1.30.0, `starlette` 1.0.0 -> 1.10.0, `httpx2`/`httpcore2` 2.9.1 -> 2.16.2, `certifi`, `dnspython`, `python-multipart`, `pydantic-settings`, `opentelemetry-api`, `pydantic-ai-slim` 2.24.0 -> 2.75.0 (which pulls `anthropic` 2.14 and `openai` 3.60): every finding of `pip-audit` on the exported lock, now clean.
 
 ### Changed

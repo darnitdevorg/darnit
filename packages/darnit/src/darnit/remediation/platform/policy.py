@@ -17,12 +17,15 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
-from darnit.config.operator.schema import RemediationMode, RemediationSettings
+from darnit.config.operator.schema import ExecutionSettings, RemediationMode, RemediationSettings
 from darnit.remediation.plan import Approval, FileChange, PlanItem, content_digest
 from darnit.remediation.platform.model import ChangeSet, PlatformTarget
 from darnit.remediation.platform.targets import show_value
+
+if TYPE_CHECKING:
+    from darnit.execution.model import ExecutionPlan
 
 Approver = Callable[[ChangeSet], bool]
 ItemApprover = Callable[[PlanItem, Sequence[str]], bool]
@@ -37,11 +40,16 @@ def _os_user() -> str:
 
 @dataclass(frozen=True)
 class ResolvedPolicy:
-    """The ``[remediation]`` policy in effect, with where it came from and who approves."""
+    """The ``[remediation]`` policy in effect, with where it came from and who approves.
+
+    ``execution`` is the ``[execution]`` policy from the same operator
+    configuration (framework-design 16.2); remediation never reads it.
+    """
 
     settings: RemediationSettings = field(default_factory=RemediationSettings)
     operator_config_digest: str | None = None
     operator: str = field(default_factory=_os_user)
+    execution: ExecutionSettings = field(default_factory=ExecutionSettings)
 
 
 def resolve_policy(audit_target: str | Path) -> ResolvedPolicy:
@@ -57,6 +65,7 @@ def resolve_policy(audit_target: str | Path) -> ResolvedPolicy:
         settings=loaded.config.remediation,
         operator_config_digest=loaded.digest,
         operator=loaded.config.operator.identity or _os_user(),
+        execution=loaded.config.execution,
     )
 
 
@@ -196,7 +205,16 @@ class TerminalApprover:
     Both streams None opens ``/dev/tty`` on first use, so the prompt never
     mixes with the report on stdout. Anything but ``y``/``yes`` is a refusal,
     and so is end of input.
+
+    ``channel`` names how its approvals reach darnit; the execution gate
+    accepts a ``prompt`` approval only from an approver on this channel
+    (framework-design 16.3). The attribute is this class's declaration, not
+    proof that a person answered: the code that chooses the approver is
+    trusted, and anyone who can type at this terminal (or drive it through a
+    pty) can answer it.
     """
+
+    channel = "terminal"
 
     def __init__(
         self,
@@ -232,6 +250,12 @@ class TerminalApprover:
 
     def approve_item(self, item: PlanItem, reasons: Sequence[str]) -> bool:
         return self._ask(describe_plan_item(item, reasons, self._root), "Apply this step?")
+
+    def approve_execution(self, plan: ExecutionPlan, reasons: Sequence[str]) -> bool:
+        """Ask whether to run the audited project's code as ``plan`` describes; asked again for every plan."""
+        from darnit.execution.describe import describe_execution_plan
+
+        return self._ask(describe_execution_plan(plan, reasons), "Run this code?")
 
 
 def terminal_approver(root: str | Path | None = None) -> TerminalApprover | None:
