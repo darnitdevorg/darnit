@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tomllib
 
 import pytest
 
@@ -112,6 +113,163 @@ def test_install_cursor_creates_settings(tmp_path, monkeypatch):
 
     data = json.loads(settings_path.read_text())
     assert "darnit" in data["mcpServers"]
+    assert (tmp_path / ".cursor" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_cursor_mcp_only_skips_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+    exit_code = main(["install", "--client", "cursor", "--mcp-only"])
+
+    assert exit_code == 0
+    assert (tmp_path / ".cursor" / "mcp.json").exists()
+    assert not (tmp_path / ".cursor" / "skills").exists()
+
+
+def test_install_codex_creates_config_and_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+
+    exit_code = main(["install", "--client", "codex"])
+
+    assert exit_code == 0
+    config_path = tmp_path / ".codex" / "config.toml"
+    assert config_path.is_file()
+    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert data["mcp_servers"]["darnit"] == {
+        "command": "uvx",
+        "args": ["--from", "darnit-mcp", "darnit", "serve", "--framework", "openssf-baseline"],
+    }
+    assert (tmp_path / ".codex" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_codex_respects_codex_home_and_preserves_toml(tmp_path, monkeypatch):
+    codex_dir = tmp_path / "custom-codex"
+    codex_dir.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_dir))
+    config_path = codex_dir / "config.toml"
+    config_path.write_text(
+        '# keep this comment\nmodel = "gpt-5"\n\n'
+        '[mcp_servers.darnit]\ncommand = "old"\nargs = ["serve"]\n\n'
+        '[mcp_servers.darnit.env]\nOLD = "1"\n\n'
+        '[mcp_servers.other]\ncommand = "npx"\nargs = [\n  "-y",\n  "example",\n]\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["install", "--client", "codex", "--force", "--mcp-only"])
+
+    assert exit_code == 0
+    raw = config_path.read_text(encoding="utf-8")
+    assert "# keep this comment" in raw
+    assert config_path.with_suffix(".toml.bak").is_file()
+    data = tomllib.loads(raw)
+    assert data["model"] == "gpt-5"
+    assert data["mcp_servers"]["other"] == {"command": "npx", "args": ["-y", "example"]}
+    assert data["mcp_servers"]["darnit"]["command"] == "uvx"
+    assert "env" not in data["mcp_servers"]["darnit"]
+    assert not (codex_dir / "skills").exists()
+
+
+def test_install_codex_invalid_toml_fails_without_backup(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    config_path = tmp_path / ".codex" / "config.toml"
+    config_path.parent.mkdir()
+    config_path.write_text("[broken", encoding="utf-8")
+
+    exit_code = main(["install", "--client", "codex"])
+
+    assert exit_code == 1
+    assert config_path.read_text(encoding="utf-8") == "[broken"
+    assert not config_path.with_suffix(".toml.bak").exists()
+
+
+def test_install_codex_from_source_handles_non_bmp_path(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    bin_dir = tmp_path / "🚀" / ".venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    exe_name = "darnit.exe" if sys.platform == "win32" else "darnit"
+    exe_path = bin_dir / exe_name
+    exe_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(bin_dir / "python"))
+
+    exit_code = main(["install", "--client", "codex", "--from-source", "--mcp-only"])
+
+    assert exit_code == 0
+    data = tomllib.loads((tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8"))
+    assert data["mcp_servers"]["darnit"]["command"] == str(exe_path)
+
+
+def test_install_opencode_creates_config_and_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+
+    exit_code = main(["install", "--client", "opencode"])
+
+    assert exit_code == 0
+    config_path = tmp_path / ".config" / "opencode" / "opencode.json"
+    assert config_path.is_file()
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    assert data["mcp"]["servers"]["darnit"] == {
+        "type": "local",
+        "command": ["uvx", "--from", "darnit-mcp", "darnit", "serve", "--framework", "openssf-baseline"],
+    }
+    assert (tmp_path / ".config" / "opencode" / "skills" / "darnit-audit" / "SKILL.md").is_file()
+
+
+def test_install_opencode_respects_xdg_and_preserves_settings(tmp_path, monkeypatch):
+    xdg_dir = tmp_path / "xdg"
+    opencode_dir = xdg_dir / "opencode"
+    opencode_dir.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg_dir))
+    config_path = opencode_dir / "opencode.json"
+    config_path.write_text(
+        json.dumps(
+            {
+                "$schema": "https://opencode.ai/config.json",
+                "mcp": {
+                    "darnit": {"type": "local", "command": ["old"]},
+                    "servers": {"other": {"type": "local", "command": ["npx", "other"]}},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = main(["install", "--client", "opencode", "--force", "--mcp-only"])
+
+    assert exit_code == 0
+    assert config_path.with_suffix(".json.bak").is_file()
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    assert data["$schema"] == "https://opencode.ai/config.json"
+    assert "darnit" not in data["mcp"]
+    assert data["mcp"]["servers"]["other"] == {"type": "local", "command": ["npx", "other"]}
+    assert data["mcp"]["servers"]["darnit"]["type"] == "local"
+    assert not (opencode_dir / "skills").exists()
+
+
+def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    opencode_dir = tmp_path / ".config" / "opencode"
+    opencode_dir.mkdir(parents=True)
+    jsonc_path = opencode_dir / "opencode.jsonc"
+    jsonc_path.write_text(
+        '// user comment\n{\n  "$schema": "https://opencode.ai/config.json",\n'
+        '  /* block comment */ "model": "anthropic/claude-sonnet-5",\n}\n',
+        encoding="utf-8",
+    )
+
+    exit_code = main(["install", "--client", "opencode", "--mcp-only"])
+
+    assert exit_code == 0
+    assert jsonc_path.with_suffix(".jsonc.bak").is_file()
+    assert not (opencode_dir / "opencode.json").exists()
+    data = json.loads(jsonc_path.read_text(encoding="utf-8"))
+    assert data["$schema"] == "https://opencode.ai/config.json"
+    assert data["model"] == "anthropic/claude-sonnet-5"
+    assert data["mcp"]["servers"]["darnit"]["type"] == "local"
 
 
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):
