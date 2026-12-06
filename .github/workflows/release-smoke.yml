@@ -64,7 +64,7 @@ jobs:
   # T015: install each public package from the selected index in a clean venv,
   # then run a per-package smoke check (CLI version for darnit-mcp, import for
   # the others).
-  # T016: verify each package's Sigstore attestation against the release
+  # T016: verify each package's PEP 740 provenance attestation against the release
   # workflow's OIDC identity.
   pypi_smoke:
     name: pypi_smoke (${{ matrix.package }})
@@ -161,7 +161,7 @@ jobs:
               ;;
           esac
 
-      - name: Verify Sigstore attestation (T016)
+      - name: Verify PEP 740 provenance attestation (T016)
         env:
           PKG: ${{ matrix.package }}
           VERSION: ${{ needs.parse-trigger.outputs.version }}
@@ -285,7 +285,7 @@ jobs:
           echo "$actual" | grep -F "$VERSION"
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: cosign verify image signature
         env:
@@ -367,7 +367,7 @@ jobs:
           echo "$out" | grep -F "$VERSION"
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: cosign verify-blob
         env:

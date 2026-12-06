@@ -75,6 +75,20 @@ def parse_value(value_str: str) -> int | float | str:
     # Return as string
     return value_str
 
+def _validate_value(key: str, value: int | float | str, filter_str: str) -> None:
+    """Reject values that ``matches_filter`` could not compare for this field.
+
+    ``level`` is compared as an integer and ``severity`` as a number, so a
+    non-numeric value (or a fractional level) would otherwise only fail later,
+    inside ``matches_filter``, with an uncaught ``ValueError``.
+
+    Raises:
+        ValueError: If the value is not valid for the field.
+    """
+    if key == "level" and not isinstance(value, int):
+        raise ValueError(f"Invalid filter '{filter_str}': level must be an integer, got '{value}'")
+    if key == "severity" and not isinstance(value, (int, float)):
+        raise ValueError(f"Invalid filter '{filter_str}': severity must be a number, got '{value}'")
 
 def parse_filter(filter_str: str) -> ControlFilter:
     """Parse a filter string like 'level=1' or 'security'.
@@ -84,6 +98,9 @@ def parse_filter(filter_str: str) -> ControlFilter:
 
     Returns:
         A ControlFilter instance
+
+    Raises:
+        ValueError: If ``level`` is not an integer or ``severity`` is not a number.
 
     Examples:
         >>> parse_filter('level=1')
@@ -104,6 +121,7 @@ def parse_filter(filter_str: str) -> ControlFilter:
             if len(parts) == 2:
                 key = parts[0].strip()
                 value = parse_value(parts[1])
+                _validate_value(key, value, filter_str)
                 return ControlFilter(field=key, operator=op, value=value)
 
     # Bare value = tag filter (e.g., "security" matches controls with that tag)

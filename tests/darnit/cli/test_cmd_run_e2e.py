@@ -543,6 +543,86 @@ class TestPreviewByDefault:
         assert stdout.isascii()
 
 
+class TestInteractiveApproval:
+    """`darnit run --feedback interactive --apply`` prompts via /dev/tty."""
+
+    def test_interactive_apply_prompts_and_approves_via_pty(
+        self,
+        minimal_repo_tree: Path,
+        failing_baseline_control: list,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import os
+        import select
+        import sys
+        import time
+
+        from darnit.core.terminal import open_tty_streams
+        from darnit.remediation import executor
+
+        pty = pytest.importorskip("pty")
+        _commit_all(minimal_repo_tree)
+        monkeypatch.setattr(executor, "_step_previewable", lambda *_a, **_kw: False)
+
+        master_fd, slave_fd = pty.openpty()
+        try:
+            slave_path = os.ttyname(slave_fd)
+            monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+            monkeypatch.setattr(
+                "darnit.remediation.platform.policy.open_tty_streams",
+                lambda: open_tty_streams(slave_path),
+            )
+            os.write(master_fd, b"y\n")
+            exit_code, stdout, _stderr = invoke_cmd_run(
+                [str(minimal_repo_tree), "--feedback", "interactive", "--apply"],
+                capsys,
+            )
+            prompt_chunks: list[bytes] = []
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                remaining = deadline - time.monotonic()
+                ready, _, _ = select.select([master_fd], [], [], min(0.1, max(0.0, remaining)))
+                if not ready:
+                    if b"Apply this step? [y/N]" in b"".join(prompt_chunks):
+                        break
+                    continue
+                chunk = os.read(master_fd, 4096)
+                if not chunk:
+                    break
+                prompt_chunks.append(chunk)
+                if b"Apply this step? [y/N]" in b"".join(prompt_chunks):
+                    break
+            prompt_output = b"".join(prompt_chunks)
+            assert b"Apply this step? [y/N]" in prompt_output
+            assert (minimal_repo_tree / "CONTRIBUTING.md").exists()
+            assert "created CONTRIBUTING.md" in stdout
+            assert exit_code == 1
+        finally:
+            os.close(slave_fd)
+            os.close(master_fd)
+
+    def test_noninteractive_apply_does_not_auto_approve(
+        self,
+        minimal_repo_tree: Path,
+        failing_baseline_control: list,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from darnit.remediation import executor
+
+        _commit_all(minimal_repo_tree)
+        monkeypatch.setattr(executor, "_step_previewable", lambda *_a, **_kw: False)
+
+        exit_code, stdout, _stderr = invoke_cmd_run(
+            [str(minimal_repo_tree), "--feedback", "noninteractive", "--apply"],
+            capsys,
+        )
+        assert not (minimal_repo_tree / "CONTRIBUTING.md").exists()
+        assert "needs approval:" in stdout
+        assert exit_code == 1
+
+
 class TestFrameworkOption:
     """#507: ``darnit run --framework NAME`` selects the framework the audit runs."""
 
