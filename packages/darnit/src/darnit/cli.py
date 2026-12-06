@@ -416,6 +416,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
     else:
+        # When stdout isn't an interactive console (piped, redirected to a
+        # file, or captured by a wrapper), Windows doesn't apply PEP 528's
+        # UTF-8 guarantee and Python falls back to the locale encoding
+        # (e.g. cp1252), which can't encode the status icons format_result_text
+        # uses. Replace what it can't encode instead of crashing the command.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="replace")
         sys.stdout.write(
             format_results_text(results, config.framework_name, show_all=args.show_all) + "\n"
         )
