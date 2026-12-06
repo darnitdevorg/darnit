@@ -73,6 +73,16 @@ def test_validation_error_names_file_and_dotted_key(config_home: Path) -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("value", ["0", '"60"'])
+def test_invalid_cache_ttl_names_file_and_dotted_key(config_home: Path, value: str) -> None:
+    path = _write(config_home / "config.toml", f"schema_version = 1\n[cache]\nttl_seconds = {value}\n")
+    with pytest.raises(OperatorConfigError) as exc:
+        load_operator_config()
+    assert str(path) in str(exc.value)
+    assert "cache.ttl_seconds" in str(exc.value)
+
+
+@pytest.mark.unit
 def test_invalid_toml_is_an_error(config_home: Path) -> None:
     _write(config_home / "config.toml", "schema_version = \n")
     with pytest.raises(OperatorConfigError):

@@ -2031,6 +2031,13 @@ The canonical `run_sieve_audit()` function SHALL write audit results to a cache 
 
 Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>/audit-cache.json`), keyed by a hash of the repository's absolute path. This avoids writing any files into the repository itself.
 
+#### Requirement: Operator-controlled cache lifetime (#192)
+- The operator MAY set `[cache] ttl_seconds` to a positive integer in operator configuration (section 14.1); the default SHALL remain 3600 seconds.
+- `read_full_audit_cache()` SHALL pass this value to `read_audit_cache()` for every framework, using the same resolved operator configuration that selects the cache store.
+- A cache SHALL expire when its age exceeds that TTL. The existing version, scope, commit and dirty-state checks SHALL still apply.
+- Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
+- Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
+
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
@@ -2179,6 +2186,7 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
+- The `[cache]` section sets the lifetime of cached full-audit results with `ttl_seconds` (section 10.4), independently of the `[stores.cache]` backend selection.
 - The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. The API key comes only from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (evidence `llm_model`, with the provider's `llm_model_version` when it returns one). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
 #### Scenario: OpenAI provider
