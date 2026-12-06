@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.34
+> **Version**: 1.0.0-alpha.36
 > **Status**: Authoritative
-> **Last Updated**: 2026-12-04
+> **Last Updated**: 2026-12-06
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -624,10 +624,15 @@ confidence_threshold = 0.8
 | Field | Type | Description |
 |-------|------|-------------|
 | `handler` | `str` | MUST be `"llm_eval"` |
-| `prompt` | `str` | Inline prompt template |
+| `prompt` | `str` | Inline prompt template (default / automated generator prompt) |
+| `generated_marker` | `str` | Optional marker string; when present in any included file, `prompt` is used instead of `handwritten_prompt` (#651) |
+| `handwritten_prompt` | `str` | Optional alternative prompt used when `generated_marker` is not found in included file contents (#651) |
 | `files_to_include` | `list[str]` | Files to include in LLM context. Supports `$FOUND_FILE` to reference the file discovered by a preceding `file_exists` handler. |
 | `analysis_hints` | `list[str]` | Hints to guide analysis |
+| `handwritten_analysis_hints` | `list[str]` | Optional hints paired with `handwritten_prompt` (#651) |
 | `confidence_threshold` | `float` | Passed to the model with the consultation. Since feature 041 a judgment's confidence is recorded with it but is never a decision input: a judgment never concludes a control. |
+
+**Prompt variant selection**: When `handwritten_prompt` is defined, the handler selects `prompt` if `generated_marker` is defined and occurs anywhere in an included repository file's full content (scanned separately from the 10KB `file_contents` preview sent to the model, while still reading only files inside the repository); otherwise it selects `handwritten_prompt` (and `handwritten_analysis_hints` if defined). The selected variant is recorded in evidence under `llm_prompt_variant` (`default` or `handwritten`).
 
 **`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read (up to 10KB per file, max 5 files) and included as `file_contents` in the `consultation_request`. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
 
@@ -1163,7 +1168,7 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 
 1. `GET /repos/{o}/{r}` for the default branch; `GET .../branches/{b}`: a missing branch is ERROR; `protected = false` is the unprotected state; `protected = true` is followed by `GET .../protection`. Active rules come from `GET /repos/{o}/{r}/rules/branches/{b}`.
 2. Unprotected: one `PUT .../protection` that sets only the required settings; every other field is sent at its platform default, which equals the current, unprotected state.
-3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), when pull request reviews are already required; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular endpoints of a sub-protection answer 404 when that sub-protection is not enabled, so a requirement whose sub-protection is absent from the protection GET (no `required_pull_request_reviews`, or no `required_status_checks`), and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
+3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), including when reviews are not yet configured on the protected branch (`PATCH .../required_pull_request_reviews` enables review protection without re-sending the whole protection object; fixes #546), unless another requirement already needs a full `PUT`, in which case reviews fold into that `PUT` so only one write is sent; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular status-checks endpoints answer 404 when status checks are not enabled, so a requirement whose `required_status_checks` is absent from the protection GET, and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
 4. The translator is total over a known field list. A protection response containing a field it does not know makes the step ERROR, "cannot preserve unknown protection setting <field>", and nothing is planned.
 
 **Platform calls.** Writes go through `darnit.core.utils.gh_api_write(method, endpoint, payload) -> (body, status, error)`, which sends the JSON body with `gh api -X METHOD --input -` and reads the status. It uses the same responder seam as `gh_api_with_status` (section 3.8).
@@ -1177,10 +1182,14 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 - **AND** any full `PUT` body MUST preserve every other existing value
 - **AND** the read-back MUST show every pre-existing setting unchanged
 
-#### Scenario: Sub-protection not enabled
-- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` (or no `required_status_checks`) and a requirement needs it
-- **THEN** the change set MUST NOT use `PATCH .../required_pull_request_reviews` (or `PATCH .../required_status_checks`)
+#### Scenario: Status-checks sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_status_checks` and a requirement needs it
+- **THEN** the change set MUST NOT use `POST .../required_status_checks/contexts` (which answers 404)
 - **AND** it MUST add the setting through the translated full `PUT`, which preserves every other existing value
+
+#### Scenario: Review sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` and a requirement needs it
+- **THEN** the change set MUST use `PATCH .../required_pull_request_reviews` to enable reviews without re-sending the entire protection object (or fold them into a single `PUT` when another requirement sends one)
 
 #### Scenario: Requirement already satisfied
 - **WHEN** the current settings, or an active ruleset, satisfy every requirement on the target
@@ -2699,7 +2708,9 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.0.0-alpha.34 | 2026-12-04 | Multi-control remediation preview runs plan against a scratch copy of visible files in the system temporary directory reflecting earlier controls' planned changes while preserving checkout identity and scan tree; at apply time, previewable items whose fresh plan digest is not in the approved digests are refused with outcome unchanged and reason stale_preview (Sections 15.2, 15.3; #699) |
+| 1.0.0-alpha.36 | 2026-12-06 | Multi-control remediation preview runs plan against a scratch copy of visible files in the system temporary directory reflecting earlier controls' planned changes while preserving checkout identity and scan tree; at apply time, previewable items whose fresh plan digest is not in the approved digests are refused with outcome unchanged and reason stale_preview (Sections 15.2, 15.3; #699) |
+| 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
+| 1.0.0-alpha.34 | 2026-12-04 | Branch protection remediation: review requirements use `PATCH .../required_pull_request_reviews` directly on protected branches even when reviews were not previously configured, folding into a full `PUT` only when another requirement already needs one (Section 4.5; #546) |
 | 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |
 | 1.0.0-alpha.32 | 2026-11-26 | One creation per path in a remediation run: a later control planning a path another control creates reports `created_by_other_control`, in preview and apply alike (Section 15.2; `FileChange` reasons) |
 | 1.0.0-alpha.31 | 2026-11-24 | `gh_api` step setting `auth_fields`: when an HTTP 2xx response omits any declared field, reports ERROR with error class `auth` naming the elevated permission requirement (Section 3.8; #753) |

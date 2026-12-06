@@ -2146,7 +2146,23 @@ def _consultation_lines(results: list[dict[str, Any]]) -> list[str]:
         md += [consultation.get("instructions", ""), ""]
         findings = consultation.get("findings_to_review", [])
         high_medium = [f for f in findings if f.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")]
-        if high_medium:
+        batches = [
+            b
+            for b in consultation.get("review_batches", [])
+            if b.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")
+        ]
+        if batches:
+            # One entry per query and file, so a repeated pattern is reviewed once.
+            md += [f"### Findings requiring review ({len(high_medium)} in {len(batches)} groups)", ""]
+            for b in batches:
+                lines = ", ".join(str(n) for n in b["lines"])
+                md.append(
+                    f"- **{b['severity_band']}** | `{b['file']}` lines {lines} | {b['title']} ({b['count']} findings)"
+                )
+                if b.get("review_hint"):
+                    md.append(f"  - *{b['review_hint']}*")
+            md.append("")
+        elif high_medium:
             md += [f"### Findings requiring review ({len(high_medium)})", ""]
             for f in high_medium:
                 md.append(f"- **{f['severity_band']}** | `{f['location']}` | {f['title']}")

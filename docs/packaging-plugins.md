@@ -46,7 +46,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 # The framework discovers your plugin via these entry points.
@@ -54,7 +54,7 @@ dependencies = [
 your-framework = "your_plugin:register"            # slug = module:callable
 
 [project.entry-points."darnit.frameworks"]
-your-framework = "your_plugin:get_framework_path"  # optional, for TOML discovery
+your-framework = "your_plugin:get_framework_path"  # resolves the TOML for --framework
 
 [build-system]
 requires = ["hatchling"]
@@ -68,13 +68,13 @@ packages = ["src/your_plugin"]
 # block needed.
 ```
 
-**Important**: the slug on the left side of `darnit.implementations` (`your-framework`) is what `darnit list-controls --implementation <slug>` and similar tools key off. Pick something stable and human-readable.
+Use the same name for both entry points. Pass that name to the CLI with `--framework your-framework`.
 
 ---
 
 ## Step 2 — `__init__.py`
 
-Two callables. `register()` is required; `get_framework_path()` is optional but recommended.
+`register()` returns the implementation instance. `get_framework_path()` tells darnit where to find the framework TOML.
 
 ```python
 """your-framework — plugin for darnit."""
@@ -149,7 +149,7 @@ assert isinstance(YourImplementation(), ComplianceImplementation)
 This is where the work happens. Each control declares its identity, its pass logic (the 4-phase sieve pipeline), and optionally its remediation.
 
 ```toml
-[framework]
+[metadata]
 name = "your-framework"
 display_name = "Your Framework — Human-Readable Name"
 version = "0.1.0"
@@ -234,11 +234,11 @@ CEL syntax is C/Java-style (`&&`, `||`, `!`, NOT Python's `and`/`or`/`not`). Bac
 pip install -e .
 
 # Confirm darnit discovers your plugin
-darnit list-controls --implementation your-framework
-# → YF-01.01 ReadmeExists ...
+darnit plan --framework your-framework
+# → YF-01.01: ReadmeExists
 
 # Run the audit against a sample repo
-darnit audit --implementation your-framework /path/to/sample/repo
+darnit audit --framework your-framework /path/to/sample/repo
 ```
 
 For a programmatic smoke test:
@@ -296,7 +296,7 @@ The names are your entry point names in `darnit.implementations` and `darnit.fra
 The darnit test scaffolding in [`packages/darnit-testchecks/`](../packages/darnit-testchecks/) demonstrates the patterns. The two most useful for a third-party plugin:
 
 1. **Smoke discovery test** — `pip install -e .` your plugin in CI, then assert the entry point resolves and `register()` returns a protocol-conforming instance.
-2. **End-to-end audit test** — fixture a small repo (a real one if you want, or a `tmp_path` skeleton), run `darnit audit --implementation your-framework`, assert specific controls produce the expected status.
+2. **End-to-end audit test** — fixture a small repo (a real one if you want, or a `tmp_path` skeleton), run `darnit audit --framework your-framework`, assert specific controls produce the expected status.
 
 ---
 
