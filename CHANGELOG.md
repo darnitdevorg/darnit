@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
+- Rename the `T016` release smoke step and comment to reflect PEP 740 provenance
+  verification and update `specs/012-packaging-distribution/` to match the
+  `pypi-attestations` recipe and `publisher` check introduced in #674 (closes #607).
 - When an audit has no failing controls but contains unverified controls (ERROR, WARN, PENDING), remediate_audit_findings reports that no controls failed alongside unverified counts and error details instead of claiming all controls pass (fixes #797).
 - Treat audit-cache timestamps without a timezone as cache misses instead of
   raising `TypeError` (fixes #813).
