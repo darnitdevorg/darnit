@@ -4515,6 +4515,7 @@ path = "docs/threatmodel/SUMMARY.md"
 project_reference = "security.threat_model"
 template = "threat_model_basic"
 overwrite = false
+extra_excludes = ["docs", "examples"]
 
 # =============================================================================
 # MCP Server Configuration
