@@ -53,7 +53,8 @@ This tells darnit to call `darnit_hygiene.register()` when discovering implement
 
 ## Step 3: Create the TOML Configuration
 
-Create `packages/darnit-hygiene/hygiene.toml`:
+Create `packages/darnit-hygiene/src/darnit_hygiene/hygiene.toml`, next to the
+implementation module, so it ships inside the package:
 
 ```toml
 [metadata]
@@ -127,10 +128,6 @@ steps = ["Choose the project's license", "Add its full text as LICENSE in the re
 builtin = "audit"
 description = "Run code hygiene audit"
 
-[mcp.tools.remediate]
-builtin = "remediate"
-description = "Auto-fix failing hygiene controls"
-
 [mcp.tools.list_controls]
 builtin = "list_controls"
 description = "List all hygiene controls"
@@ -166,8 +163,11 @@ class HygieneImplementation:
         return "Hygiene v1.0"
 
     def get_framework_config_path(self) -> Path | None:
-        # Navigate: implementation.py → darnit_hygiene/ → src/ → darnit-hygiene/ → hygiene.toml
-        return Path(__file__).parent.parent.parent / "hygiene.toml"
+        # hygiene.toml sits next to this module; importlib.resources finds it
+        # under both editable and wheel installs.
+        from importlib.resources import files
+
+        return Path(str(files(__package__) / "hygiene.toml"))
 
     def register_handlers(self) -> None:
         """Optional hook for custom step types and MCP tool handlers.
@@ -208,13 +208,13 @@ Expected output:
 
 ```
 packages/darnit-hygiene/:
-hygiene.toml  pyproject.toml  src
+pyproject.toml  src
 
 packages/darnit-hygiene/src:
 darnit_hygiene
 
 packages/darnit-hygiene/src/darnit_hygiene:
-__init__.py  implementation.py
+__init__.py  hygiene.toml  implementation.py
 ```
 
 ## Step 7: Install the Package

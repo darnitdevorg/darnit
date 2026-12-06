@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, TextIO
 
+from darnit.core.terminal import TtyStreams, open_tty_streams
 from darnit.harness.question_resolvers import (
     Answer,
     InteractiveAborted,
@@ -45,7 +46,7 @@ class InteractiveTerminalResolver:
         # Either non-None => tests / library callers supplied a channel.
         self._input_stream = input_stream
         self._output_stream = output_stream
-        self._tty: TextIO | None = None
+        self._tty_streams: TtyStreams | None = None
         self._closed = False
 
     def _ensure_streams(self) -> tuple[TextIO, TextIO]:
@@ -65,20 +66,20 @@ class InteractiveTerminalResolver:
         if self._input_stream is not None and self._output_stream is not None:
             return self._input_stream, self._output_stream
 
-        if self._tty is None:
+        if self._tty_streams is None:
             # Import here so a HarnessSetupError from darnit.harness.driver
             # doesn't create an import-cycle at module load time.
             from darnit.harness.driver import HarnessSetupError
 
             try:
-                self._tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+                self._tty_streams = open_tty_streams()
             except OSError as exc:
                 raise HarnessSetupError(
                     "interactive channel unavailable (/dev/tty not openable): "
                     f"{exc.strerror or type(exc).__name__}",
                 ) from exc
 
-        return self._tty, self._tty
+        return self._tty_streams.input, self._tty_streams.output
 
     def _format_prompt(
         self,
@@ -157,12 +158,9 @@ class InteractiveTerminalResolver:
         if self._closed:
             return
         self._closed = True
-        if self._tty is not None:
-            try:
-                self._tty.close()
-            except OSError:
-                pass
-            self._tty = None
+        if self._tty_streams is not None:
+            self._tty_streams.close()
+            self._tty_streams = None
 
 
 def build() -> QuestionResolver:

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from darnit.config.operator.schema import ExecutionSettings, RemediationMode, RemediationSettings
+from darnit.core.terminal import TtyStreams, open_tty_streams
 from darnit.remediation.plan import Approval, FileChange, PlanItem, content_digest
 from darnit.remediation.platform.model import ChangeSet, PlatformTarget
 from darnit.remediation.platform.targets import show_value
@@ -228,12 +229,41 @@ class TerminalApprover:
         self._input = input_stream
         self._output = output_stream
         self._root = root
+        self._owned_streams: TtyStreams | None = None
+        self._closed = False
+
+    @classmethod
+    def from_tty_streams(
+        cls,
+        streams: TtyStreams,
+        *,
+        root: str | Path | None = None,
+    ) -> TerminalApprover:
+        """Construct an approver that takes ownership of ``streams`` and closes them on :meth:`close`."""
+        approver = cls(streams.input, streams.output, root=root)
+        approver._owned_streams = streams
+        return approver
 
     def _streams(self) -> tuple[TextIO, TextIO]:
+        if self._closed:
+            raise RuntimeError("approver is closed")
         if self._input is None or self._output is None:
-            tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
-            self._input = self._output = tty
+            streams = open_tty_streams()
+            self._owned_streams = streams
+            self._input = streams.input
+            self._output = streams.output
         return self._input, self._output
+
+    def close(self) -> None:
+        """Close any terminal streams owned by this approver. Idempotent."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._owned_streams is not None:
+            self._owned_streams.close()
+            self._owned_streams = None
+            self._input = None
+            self._output = None
 
     def _ask(self, lines: list[str], question: str) -> bool:
         source, sink = self._streams()
@@ -266,10 +296,10 @@ def terminal_approver(root: str | Path | None = None) -> TerminalApprover | None
     if not sys.stdin.isatty():
         return None
     try:
-        tty = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
+        streams = open_tty_streams()
     except OSError:
         return None
-    return TerminalApprover(tty, tty, root=root)
+    return TerminalApprover.from_tty_streams(streams, root=root)
 
 
 __all__ = [

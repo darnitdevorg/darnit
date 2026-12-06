@@ -22,10 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Configure OSPS-QA-03.01 remediation as a `platform_setting` requirement instead of falling back to manual instructions on supported platforms. A `platform_setting` `require` value accepts `${context.<key>}` references (expanding list values, deferring unconfirmed keys, and dropping empty values), and `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (fixes #663).
 - In the fenced JSON returned by `remediate_audit_findings`, omit file contents from `file_changes` in the plan and outcomes, keeping path, action, reason, and digests so the result stays well within MCP client limits (fixes #725).
+- The threat model's model consultation leaves out findings whose score (`severity * confidence`) is below `min_score_for_consultation` (default 2.0, the floor of the MEDIUM band, so only LOW findings are left out; a step key of `generate_threat_model`). They stay in the generated files; the payload reports the threshold and how many were left out (fixes #163).
 - `remediate_audit_findings` and the preflight context check no longer block the entire run when a context key is unconfirmed; controls with confirmed or no context proceed through preview and remediation, while controls requiring unconfirmed context report `needs_confirmation` (fixes #767). The run blocks only when every failing control lacks context.
 
 ### Fixed
 
+- Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
+- Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
