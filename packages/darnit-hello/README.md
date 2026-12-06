@@ -26,12 +26,14 @@ src/darnit_hello/
 pip install -e packages/darnit-hello
 
 # Confirm darnit discovers it
-darnit list-controls --implementation hello
-# → HELLO-01.01 ReadmeExists
+darnit plan --framework hello
+# → HELLO-01.01: ReadmeExists
 
 # Run the audit
-darnit audit --implementation hello
+darnit audit --framework hello
 ```
+
+The audit reports `FAIL` if the repository has no top-level README. If it finds one, it reports `WARN` so a reviewer can check the contents.
 
 ## Using as a starting point
 
