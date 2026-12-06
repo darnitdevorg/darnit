@@ -2092,6 +2092,7 @@ class DiscoveryConfig:
 def discover_all(
     repo_root: Path,
     config: DiscoveryConfig | None = None,
+    overlay_root: Path | None = None,
 ) -> DiscoveryResult:
     """Walk ``repo_root`` and produce a complete :class:`DiscoveryResult`.
 
@@ -2101,11 +2102,13 @@ def discover_all(
     """
     config = config or DiscoveryConfig()
     repo_root = Path(repo_root).resolve()
+    analysis_root = Path(overlay_root).resolve() if overlay_root is not None else repo_root
 
     scanned_files, scan_stats = walk_repo(
         repo_root,
         extra_excludes=config.extra_excludes,
         shallow_threshold=config.shallow_threshold,
+        overlay_root=overlay_root,
     )
     shallow = scan_stats.shallow_mode
     if shallow:
@@ -2115,7 +2118,7 @@ def discover_all(
             scan_stats.in_scope_files,
             scan_stats.shallow_threshold,
         )
-    dependency_names = _read_dependency_names(repo_root)
+    dependency_names = _read_dependency_names(analysis_root)
 
     entry_points: list[DiscoveredEntryPoint] = []
     data_stores: list[DiscoveredDataStore] = []
@@ -2214,7 +2217,7 @@ def discover_all(
     # Opengrep enrichment: run bundled rules for taint analysis + structural
     # pattern matching when the binary is available. On absence or failure,
     # degrade cleanly with a logged warning.
-    og_result = _run_opengrep_enrichment(repo_root)
+    og_result = _run_opengrep_enrichment(analysis_root)
     opengrep_available = og_result.available
     opengrep_degraded_reason = og_result.degraded_reason
 

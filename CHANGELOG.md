@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At apply time, verify that every previewable item's fresh plan digest was
+  approved, refusing any item whose plan diverged with an `unchanged` outcome and
+  reason `stale_preview`, preventing apply from writing unreviewed content;
+  multi-control preview runs plan against a scratch tree so earlier planned
+  changes are reflected in subsequent controls without touching the repository
+  (fixes #699).
 - Update stale `kusari-oss/darnit` references to `darnitdevorg/darnit` across package metadata manifests, container documentation, install guides, and recovery runbooks, setting canonical Homepage, Repository, and Issues URLs for future PyPI releases (fixes #583).
 - In the `llm_eval` handler, support `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints` to select the prompt by scanning each included file's full content (independently of the 10KB model context cap), and configure `OSPS-SA-03.02` with `generated_marker = "<!-- darnit:verification-prompt-block -->"` so human-authored threat models are judged on coverage and specificity while long generated threat models still select the generator prompt (fixes #651).
 - Remove unreachable judgment defaults from the Community Specification templates:

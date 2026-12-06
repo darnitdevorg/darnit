@@ -171,3 +171,22 @@ def test_relpath_is_repo_relative(tmp_path: Path) -> None:
     assert files[0].path.is_absolute()
     assert files[0].language == "python"
     assert isinstance(files[0], ScannedFile)
+
+
+def test_overlay_counts_newly_created_excluded_dirs_without_double_counting(tmp_path: Path) -> None:
+    """Preview overlay introducing an extra-excluded dir matches post-apply scan stats."""
+    root = tmp_path / "root"
+    overlay = tmp_path / "overlay"
+    for base in (root, overlay):
+        _write(base / "src/app.py", "pass\n")
+        _write(base / "node_modules/pkg/index.js", "pass\n")
+    _write(root / ".git/HEAD", "ref: refs/heads/main\n")
+    _write(overlay / "docs/TESTING.md", "# testing\n")
+
+    _, preview_stats = walk_repo(root, extra_excludes=("docs", "examples"), overlay_root=overlay)
+
+    _write(root / "docs/TESTING.md", "# testing\n")
+    _, apply_stats = walk_repo(root, extra_excludes=("docs", "examples"))
+
+    assert preview_stats == apply_stats
+    assert preview_stats.excluded_dir_count == 3  # .git, node_modules, docs
