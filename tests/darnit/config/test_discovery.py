@@ -235,22 +235,60 @@ class TestDiscoverProjectName:
         assert result == os.path.basename(str(temp_dir))
 
     def test_reads_name_from_pyproject_toml(self, temp_dir):
-        (temp_dir / "pyproject.toml").write_text(
-            "[project]\nname = 'my-python-lib'\nversion = '0.1.0'\n"
-        )
+        (temp_dir / "pyproject.toml").write_text("[project]\nname = 'my-python-lib'\nversion = '0.1.0'\n")
 
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-python-lib"
 
+    def test_ignores_invalid_pyproject_toml(self, temp_dir):
+        (temp_dir / "pyproject.toml").write_text("not = [valid toml")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
+    def test_ignores_invalid_utf8_pyproject_toml(self, temp_dir):
+        (temp_dir / "pyproject.toml").write_bytes(b"\xff\xfe")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
+    def test_ignores_non_string_pyproject_name(self, temp_dir):
+        (temp_dir / "pyproject.toml").write_text("[project]\nname = 123\n")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
     def test_reads_name_from_cargo_toml(self, temp_dir):
-        (temp_dir / "Cargo.toml").write_text(
-            "[package]\nname = 'my-rust-crate'\nversion = '0.1.0'\n"
-        )
+        (temp_dir / "Cargo.toml").write_text("[package]\nname = 'my-rust-crate'\nversion = '0.1.0'\n")
 
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-rust-crate"
+
+    def test_ignores_invalid_cargo_toml(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_text("not = [valid toml")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
+    def test_ignores_invalid_utf8_cargo_toml(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_bytes(b"\xff\xfe")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
+    def test_ignores_non_string_cargo_name(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_text("[package]\nname = 123\n")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
 
     def test_reads_module_name_from_go_mod(self, temp_dir):
         (temp_dir / "go.mod").write_text("module github.com/example/my-go-app\n\ngo 1.21\n")
@@ -353,13 +391,3 @@ class TestSyncDiscoveredToConfig:
             )
 
         assert changes == []
-def test_discover_project_name_invalid_pyproject_falls_back(tmp_path):
-    """Invalid TOML (e.g. cookiecutter templates) falls back instead of raising."""
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\n'
-        'name = "{{ cookiecutter.project_slug }}"\n'
-        'dependencies = [{% if cookiecutter.x %}"a"{% endif %}]\n',
-        encoding="utf-8",
-    )
-
-    assert discover_project_name(str(tmp_path)) == tmp_path.name
