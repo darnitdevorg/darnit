@@ -46,18 +46,9 @@ pip install --index-url https://test.pypi.org/simple/ \
             --pre darnit-mcp==0.1.0rc1
 ```
 
-### Verify the Sigstore attestation
+### Verify the PEP 740 attestation
 
-```bash
-pip install sigstore
-python -m sigstore verify identity \
-    --bundle darnit_mcp-0.1.0-py3-none-any.whl.sigstore.json \
-    --cert-identity-regexp '^https://github\.com/kusari-oss/darnit/' \
-    --cert-oidc-issuer https://token.actions.githubusercontent.com \
-    darnit_mcp-0.1.0-py3-none-any.whl
-```
-
-The signing identity should match the `release.yml` workflow at the tagged commit.
+See [docs/install/pypi.md](../../docs/install/pypi.md#verify-the-pep-740-attestation) for the verification recipe: inspect `provenance.json` so every bundle's `publisher` is `release.yml` in the `release` environment of `darnitdevorg/darnit`, then run `pypi-attestations verify pypi`. (The `0.1.x` releases were uploaded with an API token and carry no PEP 740 attestation; verification applies from the first Trusted Publishing release onward.)
 
 ---
 

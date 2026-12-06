@@ -269,19 +269,30 @@ class TestGranularWrites:
             )
         ]
 
-
     def test_full_put_comes_last_and_carries_the_granular_changes(self, gh_platform) -> None:
-        gh_platform(_base(protection=_protection(allow_deletions=True)))
+        gh_platform(_base(protection=_protection(enforce_admins=False, allow_deletions=True)))
 
-        operations = only(plan(REPOSITORY, [bp(require_approvals=2), AC_03_02])).change_set.operations
+        operations = only(plan(REPOSITORY, [bp(enforce_admins=True), AC_03_02])).change_set.operations
 
         assert [(op.method, op.endpoint) for op in operations] == [
-            ("PATCH", f"{PROTECTION}/required_pull_request_reviews"),
+            ("POST", f"{PROTECTION}/enforce_admins"),
             ("PUT", PROTECTION),
         ]
         put = operations[1]
-        assert put.body["required_pull_request_reviews"]["required_approving_review_count"] == 2
+        assert put.body["enforce_admins"] is True
         assert put.changes == [FieldChange(field="allow_deletions", before=True, after=False)]
+
+    def test_review_change_folds_into_existing_full_put(self, gh_platform) -> None:
+        gh_platform(_base(protection=_protection(allow_deletions=True)))
+
+        [op] = only(plan(REPOSITORY, [bp(require_approvals=2), AC_03_02])).change_set.operations
+
+        assert (op.method, op.endpoint) == ("PUT", PROTECTION)
+        assert op.body["required_pull_request_reviews"]["required_approving_review_count"] == 2
+        assert op.changes == [
+            FieldChange(field="required_pull_request_reviews.required_approving_review_count", before=1, after=2),
+            FieldChange(field="allow_deletions", before=True, after=False),
+        ]
 
 
 def _without(*names: str) -> dict:
@@ -293,7 +304,7 @@ def _without(*names: str) -> dict:
 
 @pytest.mark.unit
 class TestSubProtectionNotEnabled:
-    """framework-design 4.5, scenario "Sub-protection not enabled": its granular endpoint would answer 404."""
+    """framework-design 4.5, scenarios "Status-checks sub-protection not enabled" and "Review sub-protection not enabled"."""
 
     def test_status_checks_go_into_the_full_put(self, gh_platform) -> None:
         protection = _without("required_status_checks")
@@ -305,28 +316,33 @@ class TestSubProtectionNotEnabled:
         expected = protection_get_to_put(protection)
         expected["required_status_checks"] = {"strict": False, "checks": [{"context": "ci/build"}]}
         assert op.body == expected
-        assert op.changes == [FieldChange(field="required_status_checks", before=None, after={"contexts": ["ci/build"]})]
+        assert op.changes == [
+            FieldChange(field="required_status_checks", before=None, after={"contexts": ["ci/build"]})
+        ]
 
-    def test_review_requirement_goes_into_the_full_put(self, gh_platform) -> None:
+    def test_review_requirement_uses_patch_even_when_not_previously_enabled(self, gh_platform) -> None:
         protection = _without("required_pull_request_reviews")
         gh_platform(_base(protection=protection))
 
         [op] = only(plan(REPOSITORY, [AC_03_01, QA_07_01])).change_set.operations
 
-        assert (op.method, op.endpoint) == ("PUT", PROTECTION)
-        expected = protection_get_to_put(protection)
-        expected["required_pull_request_reviews"] = {"required_approving_review_count": 1}
-        assert op.body == expected
+        assert (op.method, op.endpoint) == ("PATCH", f"{PROTECTION}/required_pull_request_reviews")
+        assert op.body == {"required_approving_review_count": 1}
         assert op.changes == [
-            FieldChange(
-                field="required_pull_request_reviews", before=None, after={"required_approving_review_count": 1}
-            )
+            FieldChange(field="required_pull_request_reviews", before=None, after={"required_approving_review_count": 1})
         ]
 
     def test_apply_succeeds_and_preserves_every_other_setting(self, simulated_gh) -> None:
         protection = _without("required_pull_request_reviews", "required_status_checks")
         gh = simulated_gh(_base(protection=protection))
         auto = ResolvedPolicy(settings=RemediationSettings(platform="auto"), operator_config_digest=None, operator="a")
+
+        [planned] = plan(REPOSITORY, [AC_03_01, QA_07_01, bp(require_status_checks=["ci/build"])])
+        assert [(op.method, op.endpoint) for op in planned.change_set.operations] == [("PUT", PROTECTION)]
+        assert [c.field for c in planned.change_set.operations[0].changes] == [
+            "required_pull_request_reviews",
+            "required_status_checks",
+        ]
 
         [result] = apply(REPOSITORY, [AC_03_01, QA_07_01, bp(require_status_checks=["ci/build"])], policy=auto)
 
@@ -338,6 +354,65 @@ class TestSubProtectionNotEnabled:
         assert after["restrictions"]["users"] == protection["restrictions"]["users"]
         assert after["required_linear_history"] == {"enabled": True}
         assert after["enforce_admins"]["enabled"] is True
+
+    def test_apply_review_requirement_when_absent_uses_patch_only(self, simulated_gh) -> None:
+        protection = _without("required_pull_request_reviews")
+        gh = simulated_gh(_base(protection=protection))
+        auto = ResolvedPolicy(settings=RemediationSettings(platform="auto"), operator_config_digest=None, operator="a")
+
+        [result] = apply(REPOSITORY, [AC_03_01, QA_07_01], policy=auto)
+
+        assert result.kind == "applied", result.error
+        assert [(w.method, w.endpoint) for w in gh.writes] == [("PATCH", f"{PROTECTION}/required_pull_request_reviews")]
+        after = gh.protection()
+        assert after["required_pull_request_reviews"]["required_approving_review_count"] == 1
+        assert after["restrictions"]["users"] == protection["restrictions"]["users"]
+        assert after["required_linear_history"] == {"enabled": True}
+        assert after["enforce_admins"]["enabled"] is True
+
+    def test_require_pull_request_only_uses_patch_with_zero_count(self, simulated_gh) -> None:
+        protection = _without("required_pull_request_reviews")
+        gh = simulated_gh(_base(protection=protection))
+        auto = ResolvedPolicy(settings=RemediationSettings(platform="auto"), operator_config_digest=None, operator="a")
+
+        [planned] = plan(REPOSITORY, [AC_03_01])
+        [op] = planned.change_set.operations
+        assert (op.method, op.endpoint) == ("PATCH", f"{PROTECTION}/required_pull_request_reviews")
+        assert op.body == {"required_approving_review_count": 0}
+        assert op.changes == [
+            FieldChange(
+                field="required_pull_request_reviews", before=None, after={"required_approving_review_count": 0}
+            )
+        ]
+
+        [result] = apply(REPOSITORY, [AC_03_01], policy=auto)
+        assert result.kind == "applied", result.error
+        assert [(w.method, w.endpoint) for w in gh.writes] == [("PATCH", f"{PROTECTION}/required_pull_request_reviews")]
+        assert gh.protection()["required_pull_request_reviews"]["required_approving_review_count"] == 0
+
+    def test_unknown_field_does_not_block_enabling_reviews_via_patch(self, gh_platform) -> None:
+        protection = _without("required_pull_request_reviews")
+        protection["future_setting"] = {"enabled": True}
+        gh_platform(_base(protection=protection))
+
+        [op] = only(plan(REPOSITORY, [AC_03_01, QA_07_01])).change_set.operations
+
+        assert (op.method, op.endpoint) == ("PATCH", f"{PROTECTION}/required_pull_request_reviews")
+        assert op.body == {"required_approving_review_count": 1}
+
+    def test_apply_with_allow_deletions_folds_reviews_into_single_put(self, simulated_gh) -> None:
+        protection = _without("required_pull_request_reviews")
+        protection["allow_deletions"] = {"enabled": True}
+        gh = simulated_gh(_base(protection=protection))
+        auto = ResolvedPolicy(settings=RemediationSettings(platform="auto"), operator_config_digest=None, operator="a")
+
+        [result] = apply(REPOSITORY, [AC_03_01, QA_07_01, AC_03_02], policy=auto)
+
+        assert result.kind == "applied", result.error
+        assert [(w.method, w.endpoint) for w in gh.writes] == [("PUT", PROTECTION)]
+        after = gh.protection()
+        assert after["required_pull_request_reviews"]["required_approving_review_count"] == 1
+        assert after["allow_deletions"] == {"enabled": False}
 
 
 @pytest.mark.unit
