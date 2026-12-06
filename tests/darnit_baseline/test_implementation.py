@@ -1,4 +1,5 @@
 """Tests for darnit_baseline implementation."""
+
 import importlib
 
 import pytest
@@ -135,9 +136,33 @@ class TestHandlerRegistration:
         impl.register_handlers()
 
         from darnit.sieve.handler_registry import get_sieve_handler_registry
+
         sieve_registry = get_sieve_handler_registry()
         assert sieve_registry.get("github_branch_protection") is not None
         assert sieve_registry.get("generate_threat_model") is not None
+
+    @pytest.mark.unit
+    def test_generate_threat_model_accepts_extra_excludes_step_key(self):
+        """TOML validation must allow extra_excludes on generate_threat_model steps."""
+        from darnit.config.control_loader import validate_remediation_steps
+        from darnit.config.framework_schema import HandlerInvocation
+        from darnit.sieve.handler_registry import get_sieve_handler_registry
+
+        impl = OSPSBaselineImplementation()
+        impl.register_handlers()
+
+        info = get_sieve_handler_registry().get("generate_threat_model")
+        assert info is not None
+        assert info.settings is not None
+        assert "extra_excludes" in info.settings
+
+        inv = HandlerInvocation(
+            handler="generate_threat_model",
+            path="docs/threatmodel/SUMMARY.md",
+            extra_excludes=["generated", "vendor_custom"],
+        )
+        validate_remediation_steps("openssf-baseline", "OSPS-SA-03.02", [inv])
+
 
 class TestRegisterFunction:
     """Tests for the register() entry point function."""
@@ -147,4 +172,3 @@ class TestRegisterFunction:
         """Test register() returns an OSPSBaselineImplementation."""
         impl = register()
         assert isinstance(impl, OSPSBaselineImplementation)
-

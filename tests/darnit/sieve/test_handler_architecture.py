@@ -260,6 +260,37 @@ class TestHandlerRegistry:
         assert r1 is r2
 
 
+class TestHandlerContextTyping:
+    """Tests for HandlerContext.execution_context forward-reference typing (#195)."""
+
+    @pytest.mark.unit
+    def test_execution_context_forward_reference_resolves(self):
+        from typing import get_type_hints
+
+        from darnit.core.models import ExecutionContext
+
+        assert HandlerContext.__annotations__["execution_context"] == "ExecutionContext | None"
+        hints = get_type_hints(HandlerContext, localns={"ExecutionContext": ExecutionContext})
+        assert hints["execution_context"] == ExecutionContext | None
+
+    @pytest.mark.unit
+    def test_no_runtime_circular_import(self):
+        import subprocess
+        import sys
+
+        for stmt in (
+            "import darnit.sieve.handler_registry; import darnit.core.models",
+            "import darnit.core.models; import darnit.sieve.handler_registry",
+        ):
+            proc = subprocess.run(
+                [sys.executable, "-c", stmt],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+
+
 # =============================================================================
 # 10.2: HandlerInvocation schema tests
 # =============================================================================

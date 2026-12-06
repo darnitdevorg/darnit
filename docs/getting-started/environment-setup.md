@@ -11,7 +11,9 @@ You'll need the following tools installed:
 | Python | 3.11+ | Runtime (project targets 3.11/3.12) |
 | [uv](https://docs.astral.sh/uv/) | Latest | Dependency management and task runner |
 | [Git](https://git-scm.com/) | 2.x | Version control |
-| [GitHub CLI](https://cli.github.com/) (`gh`) | Latest | GitHub API access for integration tests |
+| [GitHub CLI](https://cli.github.com/) (`gh`) | Latest | GitHub API access for live audits and integration tests |
+
+For end-user install channels and audit runtime requirements, see [Runtime prerequisites](../install/README.md#runtime-prerequisites).
 
 **Platform**: macOS and Linux are the primary development platforms. Windows users should use [WSL](https://learn.microsoft.com/en-us/windows/wsl/) (Windows Subsystem for Linux).
 

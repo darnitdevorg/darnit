@@ -57,8 +57,10 @@ uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit /pat
 `uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
 after 0.1.1, the first whose `darnit-mcp` provides the `darnit` command
 ([#621](https://github.com/darnitdevorg/darnit/issues/621)). See
-[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag, and
-[`docs/install/README.md`](docs/install/README.md) for the other channels.
+[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag,
+[`docs/install/README.md`](docs/install/README.md) for the other channels and
+[runtime prerequisites](docs/install/README.md#runtime-prerequisites), and
+[`docs/USAGE_GUIDE.md`](docs/USAGE_GUIDE.md) for running audits and MCP integration.
 
 To set up from source with one command (it offers to install uv, sets darnit up, and audits a repository), see [One-command setup](docs/install/from-source.md#one-command-setup).
 
@@ -66,7 +68,7 @@ To set up from source with one command (it offers to install uv, sets darnit up,
 > Container, Homebrew, and standalone-binary channels are not published yet -
 > tracked in [#229](https://github.com/darnitdevorg/darnit/issues/229).
 
-To work on darnit itself:
+To work on darnit itself (see [Environment Setup](docs/getting-started/environment-setup.md)):
 
 ```bash
 git clone https://github.com/darnitdevorg/darnit
@@ -118,6 +120,8 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 | Systems software, daemons, libraries, ML pipelines | Not modeled |
 
 If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/darnitdevorg/darnit/issues?q=is%3Aissue+threat-model+coverage).
+
+For details on the multi-file report layout, reviewing findings, and recording mitigation decisions in `.project/threatmodel/mitigations.yaml`, see the [Threat Model Review Guide](docs/threat-model-guide.md).
 
 ## How to Use Darnit
 

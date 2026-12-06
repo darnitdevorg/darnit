@@ -11,15 +11,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dependencies: `cryptography` 47.0.0 -> 50.0.2 (GHSA-537c-gmf6-5ccf, GHSA-g6cj-pr64-35w5: vulnerable OpenSSL in the wheels; the `<48` cap in `darnit[attestation]` is now `>=50,<51`), `mcp` 1.26.0 -> 1.30.0, `starlette` 1.0.0 -> 1.10.0, `httpx2`/`httpcore2` 2.9.1 -> 2.16.2, `certifi`, `dnspython`, `python-multipart`, `pydantic-settings`, `opentelemetry-api`, `pydantic-ai-slim` 2.24.0 -> 2.75.0 (which pulls `anthropic` 2.14 and `openai` 3.60): every finding of `pip-audit` on the exported lock, now clean.
 
+### Added
+
+- `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
+
 ### Changed
 
+- In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
+  even when reviews are not yet configured on the protected branch, unless another requirement
+  already emits a full PUT (fixes #546).
 - Configure OSPS-QA-03.01 remediation as a `platform_setting` requirement instead of falling back to manual instructions on supported platforms. A `platform_setting` `require` value accepts `${context.<key>}` references (expanding list values, deferring unconfirmed keys, and dropping empty values), and `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (fixes #663).
 - In the fenced JSON returned by `remediate_audit_findings`, omit file contents from `file_changes` in the plan and outcomes, keeping path, action, reason, and digests so the result stays well within MCP client limits (fixes #725).
+- The threat model's model consultation leaves out findings whose score (`severity * confidence`) is below `min_score_for_consultation` (default 2.0, the floor of the MEDIUM band, so only LOW findings are left out; a step key of `generate_threat_model`). They stay in the generated files; the payload reports the threshold and how many were left out (fixes #163).
+- The threat model's model consultation groups the findings it lists by query and file in `review_batches` (lines, count, highest severity, one review hint per batch), and the remediation report lists one entry per batch, so a pattern repeated across many lines is reviewed once. `findings_to_review` is unchanged (fixes #164).
 - `remediate_audit_findings` and the preflight context check no longer block the entire run when a context key is unconfirmed; controls with confirmed or no context proceed through preview and remediation, while controls requiring unconfirmed context report `needs_confirmation` (fixes #767). The run blocks only when every failing control lacks context.
 
 ### Fixed
 
 - Update stale `kusari-oss/darnit` references to `darnitdevorg/darnit` across package metadata manifests, container documentation, install guides, and recovery runbooks, setting canonical Homepage, Repository, and Issues URLs for future PyPI releases (fixes #583).
+- In the `llm_eval` handler, support `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints` to select the prompt by scanning each included file's full content (independently of the 10KB model context cap), and configure `OSPS-SA-03.02` with `generated_marker = "<!-- darnit:verification-prompt-block -->"` so human-authored threat models are judged on coverage and specificity while long generated threat models still select the generator prompt (fixes #651).
+- Remove unreachable judgment defaults from the Community Specification templates:
+  `csl_license_dual.tmpl` no longer substitutes `MIT` for an unconfirmed
+  `csl_code_license`, and the `csl_spec_name` hint no longer claims it defaults to
+  the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
+  (refs #525).
+- Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
+- Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).

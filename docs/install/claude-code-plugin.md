@@ -28,7 +28,7 @@ The plugin runs `darnit serve` from the `darnit-mcp` package (`uvx --from darnit
 - **`uvx`** (preferred — install [uv](https://docs.astral.sh/uv/getting-started/installation/) and you get `uvx` for free)
 - **`pipx`** (fallback — install [pipx](https://pipx.pypa.io/stable/installation/))
 
-If neither is present, the plugin's MCP server exits with `127` and prints a clear message naming both options. No silent failures.
+If neither is present, the plugin's MCP server exits with `127` and prints a clear message naming both options. No silent failures. For `git` and `gh` requirements during live audits, see [Runtime prerequisites](README.md#runtime-prerequisites).
 
 ## Install
 

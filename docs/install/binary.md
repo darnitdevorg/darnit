@@ -71,7 +71,7 @@ gh attestation verify \
 ## What's not in the binary
 
 - **Python 3.11/3.12** — must be present on the host (prerequisite above).
-- **`git` and `gh` CLIs** — some darnit controls invoke them at runtime. If you only have the binary, install `git` and the [GitHub CLI](https://cli.github.com/) separately, or use the [container image](container.md) which bundles them.
+- **`git` and `gh` CLIs** — required on `PATH` for live audits (see [Runtime prerequisites](README.md#runtime-prerequisites)), or use the [container image](container.md) which bundles them.
 - **Windows support** — Windows binaries are not produced (out of scope; darnit's controls assume POSIX tooling).
 - **Linux musl/Alpine** — tree-sitter native bindings don't build cleanly on musl; use the container image or `pip install` instead.
 

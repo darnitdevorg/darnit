@@ -29,10 +29,13 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from darnit.core.authority import Authority
 from darnit.core.error_class import ERROR_CLASSES, ErrorClass
+
+if TYPE_CHECKING:
+    from darnit.core.models import ExecutionContext
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +178,7 @@ class HandlerContext:
     usable_project: dict[str, Any] = field(default_factory=dict)
     gathered_evidence: dict[str, Any] = field(default_factory=dict)
     dependency_results: dict[str, Any] = field(default_factory=dict)
-    execution_context: Any | None = None
+    execution_context: ExecutionContext | None = None
     # Feature 031: assigned by the orchestrator's dispatch site when the
     # invocation targets the built-in ``mcp`` handler. None for every
     # other handler kind. A ``None`` value inside the mcp handler

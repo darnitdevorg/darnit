@@ -43,7 +43,7 @@ brew untap kusari-oss/tap   # optional
 
 You still need on your PATH:
 - **Python 3.11 or 3.12** (the shiv shebang depends on it for first-run extraction)
-- **`git`** and the **[`gh` CLI](https://cli.github.com/)** — most darnit audit controls shell out to them
+- **`git` and `gh`** — see [Runtime prerequisites](README.md#runtime-prerequisites)
 
 Homebrew auto-installs Python 3.12 as a dependency of the formula. `git` is pre-installed on macOS; for Linux brew users, install via your distro's package manager or via `brew install git gh`.
 
