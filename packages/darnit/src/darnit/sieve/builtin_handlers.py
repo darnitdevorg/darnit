@@ -25,7 +25,7 @@ import logging
 import os
 import re
 import subprocess
-from typing import Any
+from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
@@ -1159,13 +1159,49 @@ def _regex_match_files(
     )
 
 
+_MAX_LLM_FILE_CHARS = 10_000
+_MARKER_SCAN_CHUNK_CHARS = 65_536
+
+
+def _stream_contains_marker(
+    fh: IO[Any],
+    marker: str,
+    preview: str,
+    max_preview_chars: int = _MAX_LLM_FILE_CHARS,
+    chunk_size: int = _MARKER_SCAN_CHUNK_CHARS,
+) -> bool:
+    """Return True if *marker* appears in *preview* or anywhere remaining in *fh*.
+
+    Scans in bounded chunks with an overlap tail so markers spanning chunk
+    boundaries (including the 10,000-character preview cut) are detected in
+    constant memory.
+    """
+    if marker in preview:
+        return True
+    if len(preview) < max_preview_chars:
+        return False
+    overlap_len = max(len(marker) - 1, 0)
+    tail = preview[-overlap_len:] if overlap_len else ""
+    while True:
+        chunk = fh.read(chunk_size)
+        if not chunk:
+            return False
+        window = tail + chunk
+        if marker in window:
+            return True
+        tail = window[-overlap_len:] if overlap_len else ""
+
+
 def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Request LLM evaluation with confidence threshold.
 
     Config fields:
-        prompt: str - Prompt for LLM evaluation
+        prompt: str - Prompt for LLM evaluation (or default prompt when generated_marker is present)
+        handwritten_prompt: str - Optional alternative prompt when generated_marker is absent (#651)
+        generated_marker: str - Optional marker string in included files indicating generated content (#651)
         confidence_threshold: float - Minimum confidence to accept (default: 0.8)
         analysis_hints: list[str] - Hints for the LLM
+        handwritten_analysis_hints: list[str] - Optional hints for handwritten_prompt (#651)
         files_to_include: list[str] - Files whose contents to bundle with
             the consultation. Supports:
             - literal paths (relative to repo root or absolute)
@@ -1188,7 +1224,8 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
     since actual LLM invocation happens at the MCP server level.
     """
     prompt = config.get("prompt", "")
-    if not prompt:
+    handwritten_prompt = config.get("handwritten_prompt", "")
+    if not prompt and not handwritten_prompt:
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE,
             message="No prompt specified for LLM evaluation",
@@ -1200,11 +1237,15 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
     #   $RESOLVED_FILES  -> gathered_evidence["resolved_files"] (from regex/pattern; issue #402)
     # Literal paths are opened directly; missing files are silently skipped.
     files_to_include = config.get("files_to_include", [])
+    generated_marker = config.get("generated_marker") or ""
+    scan_marker = bool(handwritten_prompt and generated_marker)
+    marker_found = False
     file_contents: dict[str, str] = {}
     skipped: list[str] = []
     seen_file_ids: set[tuple[int, int] | str] = set()
 
     def _read(resolved: str) -> None:
+        nonlocal marker_found
         if not resolved or len(file_contents) >= 5:
             return
         cand = os.path.join(context.local_path, resolved) if not os.path.isabs(resolved) else resolved
@@ -1220,7 +1261,10 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
         try:
             with open_in_repository(context.local_path, full, encoding="utf-8", errors="ignore") as fh:
                 rel = os.path.relpath(full, context.local_path).replace(os.sep, "/")
-                file_contents[rel] = fh.read()[:10000]
+                preview = fh.read(_MAX_LLM_FILE_CHARS)
+                file_contents[rel] = preview
+                if scan_marker and not marker_found and _stream_contains_marker(fh, generated_marker, preview):
+                    marker_found = True
         except OSError:
             pass
 
@@ -1242,16 +1286,34 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
         for candidate in context.gathered_evidence.get("resolved_files", []) or []:
             _read(candidate)
 
+    analysis_hints = config.get("analysis_hints", [])
+    handwritten_hints = config.get("handwritten_analysis_hints")
+    evidence: dict[str, Any] = {"skipped_outside_repository": skipped} if skipped else {}
+
+    # Issue #651: when handwritten_prompt is configured, select between prompt
+    # and handwritten_prompt based on generated_marker. If any included
+    # repository file contains generated_marker (checked against the full
+    # file, not only the 10KB model preview), use prompt; otherwise use
+    # handwritten_prompt.
+    if handwritten_prompt:
+        if not marker_found:
+            prompt = handwritten_prompt
+            if handwritten_hints is not None:
+                analysis_hints = handwritten_hints
+            evidence["llm_prompt_variant"] = "handwritten"
+        else:
+            evidence["llm_prompt_variant"] = "default"
+
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
         message="LLM consultation requested",
-        evidence={"skipped_outside_repository": skipped} if skipped else {},
+        evidence=evidence,
         details={
             "consultation_request": {
                 "prompt": prompt,
                 "control_id": context.control_id,
                 "confidence_threshold": config.get("confidence_threshold", 0.8),
-                "analysis_hints": config.get("analysis_hints", []),
+                "analysis_hints": analysis_hints,
                 "gathered_evidence": context.gathered_evidence,
                 "file_contents": file_contents,
             },
@@ -1480,14 +1542,24 @@ def platform_setting_handler(config: dict[str, Any], context: HandlerContext) ->
     from darnit.remediation.platform import (
         PlatformRequirement,
         PlatformSession,
+        UnresolvedContextError,
         platform_repository,
+        resolve_platform_require,
         resolve_policy,
     )
 
     try:
-        request = PlatformRequirement(
-            target=config.get("target"), require=config.get("require") or {}, branch=config.get("branch")
+        require = resolve_platform_require(
+            config.get("require") or {},
+            context.usable_project,
         )
+        request = PlatformRequirement(
+            target=config.get("target"), require=require, branch=config.get("branch")
+        )
+    except UnresolvedContextError as e:
+        from darnit.remediation.executor import ConfirmationRequired
+
+        raise ConfirmationRequired(e.key) from e
     except ValueError as e:
         return HandlerResult(status=HandlerResultStatus.ERROR, message=f"Invalid platform_setting: {e}")
 
@@ -2042,7 +2114,15 @@ def register_builtin_handlers() -> None:
         phase="llm",
         handler_fn=llm_eval_handler,
         description="AI evaluation with confidence threshold",
-        settings={"prompt", "confidence_threshold", "analysis_hints", "files_to_include"},
+        settings={
+            "prompt",
+            "handwritten_prompt",
+            "generated_marker",
+            "confidence_threshold",
+            "analysis_hints",
+            "handwritten_analysis_hints",
+            "files_to_include",
+        },
     )
     # RFC-0001 Stage 1 (feature 025 T045): llm_extract for value extraction.
     # Like llm_eval, it never concludes a control.

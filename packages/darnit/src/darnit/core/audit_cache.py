@@ -321,7 +321,7 @@ def read_audit_cache(
             if (datetime.now(UTC) - cached_time).total_seconds() > ttl_seconds:
                 logger.debug("Audit cache expired per TTL (%s seconds)", ttl_seconds)
                 return None
-        except ValueError:
+        except (ValueError, TypeError):
             logger.debug("Audit cache has invalid timestamp: %s", timestamp_str)
             return None
     else:
