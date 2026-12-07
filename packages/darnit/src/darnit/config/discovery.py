@@ -167,8 +167,10 @@ def discover_project_name(local_path: str) -> str | None:
             with open_in_repository(local_path, pyproj_path, 'rb') as f:
                 data = tomllib.load(f)
                 if "project" in data and "name" in data["project"]:
-                    return data["project"]["name"]
-    except (OSError, ImportError):
+                    name = data["project"]["name"]
+                    if isinstance(name, str):
+                        return name
+    except (OSError, ImportError, tomllib.TOMLDecodeError, UnicodeDecodeError):
         pass
 
     # Try Cargo.toml
@@ -179,8 +181,10 @@ def discover_project_name(local_path: str) -> str | None:
             with open_in_repository(local_path, cargo_path, 'rb') as f:
                 data = tomllib.load(f)
                 if "package" in data and "name" in data["package"]:
-                    return data["package"]["name"]
-    except (OSError, ImportError):
+                    name = data["package"]["name"]
+                    if isinstance(name, str):
+                        return name
+    except (OSError, ImportError, tomllib.TOMLDecodeError, UnicodeDecodeError):
         pass
 
     # Try go.mod
