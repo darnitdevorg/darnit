@@ -597,6 +597,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a framework configuration file."""
     from darnit.config import load_framework_config, validate_framework_config
+    from darnit.config.control_loader import load_controls_from_framework
 
     framework_path = Path(args.framework_path)
     if not framework_path.exists():
@@ -610,6 +611,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     errors = validate_framework_config(config)
+
+    # The step rules are only checked when controls load.
+    try:
+        loaded = {control.control_id for control in load_controls_from_framework(config)}
+    except Exception as e:
+        errors.append(str(e))
+    else:
+        errors.extend(
+            f"Control '{cid}' could not be loaded (see the warning above)"
+            for cid in config.controls
+            if cid not in loaded
+        )
 
     if errors:
         logger.error(f"Validation failed with {len(errors)} error(s):")
