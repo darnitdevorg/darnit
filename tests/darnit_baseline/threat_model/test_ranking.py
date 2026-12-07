@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from collections import Counter
+
 import pytest
 
 from darnit_baseline.threat_model.discovery_models import (
@@ -180,6 +183,69 @@ class TestApplyCap:
         emitted, overflow = apply_cap(findings, max_findings=0)
         assert len(emitted) == 3
         assert overflow.total == 0
+
+
+def _apply_cap_or_fail(findings: list[CandidateFinding], max_findings: int):
+    """Run apply_cap in a thread so a regression of #855 fails instead of hanging the suite."""
+    result: list = []
+    worker = threading.Thread(target=lambda: result.append(apply_cap(findings, max_findings=max_findings)), daemon=True)
+    worker.start()
+    worker.join(timeout=10)
+    assert not worker.is_alive(), "apply_cap did not return (diversity rebalance loops)"
+    return result[0]
+
+
+def _many(category: StrideCategory, count: int, *, severity: int, prefix: str) -> list[CandidateFinding]:
+    return [
+        _mk(category=category, severity=severity, confidence=0.75, query_id=f"{prefix}{i:02d}", line=i + 1)
+        for i in range(count)
+    ]
+
+
+class TestDiversityRebalanceTerminates:
+    """Issue #855: two categories in similar numbers made the rebalance swap forever."""
+
+    def test_two_categories_from_the_issue_return(self) -> None:
+        findings = _many(StrideCategory.TAMPERING, 30, severity=6, prefix="t") + _many(
+            StrideCategory.INFORMATION_DISCLOSURE, 30, severity=5, prefix="i"
+        )
+        emitted, overflow = _apply_cap_or_fail(findings, max_findings=50)
+
+        assert len(emitted) == 60
+        assert overflow.total == 10
+        # Information disclosure already fills its 40% (20 of 50), so promoting
+        # more would only make it dominant: the ranked order is kept.
+        top = Counter(f.category for f in emitted[:50])
+        assert top == {StrideCategory.TAMPERING: 30, StrideCategory.INFORMATION_DISCLOSURE: 20}
+
+    @pytest.mark.parametrize(
+        ("first", "second", "cap"), [(30, 30, 50), (12, 12, 20), (6, 5, 10), (40, 20, 50), (3, 3, 5)]
+    )
+    def test_two_categories_always_return(self, first: int, second: int, cap: int) -> None:
+        findings = _many(StrideCategory.TAMPERING, first, severity=6, prefix="t") + _many(
+            StrideCategory.SPOOFING, second, severity=6, prefix="s"
+        )
+        emitted, overflow = _apply_cap_or_fail(findings, max_findings=cap)
+
+        assert len(emitted) == first + second
+        assert overflow.total == first + second - cap
+
+    def test_promoted_category_never_goes_over_the_threshold(self) -> None:
+        findings = (
+            _many(StrideCategory.TAMPERING, 10, severity=7, prefix="t")
+            + _many(StrideCategory.INFORMATION_DISCLOSURE, 10, severity=5, prefix="a")
+            + _many(StrideCategory.SPOOFING, 10, severity=5, prefix="b")
+        )
+        emitted, _ = _apply_cap_or_fail(findings, max_findings=10)
+
+        top = Counter(f.category for f in emitted[:10])
+        # Tampering is cut to the 40% threshold, information disclosure (higher
+        # ranked, by query_id) fills to the threshold, spoofing takes the rest.
+        assert top == {
+            StrideCategory.TAMPERING: 4,
+            StrideCategory.INFORMATION_DISCLOSURE: 4,
+            StrideCategory.SPOOFING: 2,
+        }
 
 
 class TestTrimmedOverflowInvariant:
