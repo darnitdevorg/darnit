@@ -1155,6 +1155,38 @@ description = "Control without a level"
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [
+        ('handler = "file_exist"\nfiles = ["README.md"]', "step type 'file_exist' is not registered"),
+        ('handler = "file_exists"\nfils = ["README.md"]', "unknown step key 'fils'"),
+        # The loader only warns here and drops the control.
+        ('handler = "exec"\ncommand = "echo \\"abc"', "Control 'TY-01' could not be loaded"),
+    ],
+)
+def test_validate_rejects_steps_that_audit_would_reject(tmp_path, caplog, step, expected):
+    """`darnit validate` runs the same step checks as audit instead of calling the file valid."""
+    framework_file = tmp_path / "typo.toml"
+    framework_file.write_text(
+        f"""[metadata]
+name = "typo"
+display_name = "Typo"
+version = "0.1.0"
+
+[controls."TY-01"]
+name = "ReadmeExists"
+description = "Repository has a README"
+
+[[controls."TY-01".passes]]
+{step}
+"""
+    )
+
+    assert main(["validate", str(framework_file)]) == 1
+    assert expected in caplog.text
+
+
+@pytest.mark.unit
 def test_audit_fails_closed_on_invalid_control_level(tmp_path, caplog):
     """Audit rejects frameworks with control levels outside 1-3 instead of dropping them (fixes #701)."""
     import logging
