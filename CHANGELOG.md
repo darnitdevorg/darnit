@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
 - The threat model's ranking no longer loops forever when the findings fall into two STRIDE categories in similar numbers: the diversity rebalance promotes a finding only if its category stays at or under the threshold, so `generate_threat_model` and the threat model remediation return (fixes #855).
 - Composite framework overrides on nested `ControlConfig` fields (`passes`, `remediation`, `locator`, `on_pass`) now revalidate from a dumped dictionary instead of `model_copy()`, coercing raw TOML dicts into typed models so `merge_configs()` and `darnit audit` no longer fail with `AttributeError` and invalid override payloads fail validation on load (fixes #868).
