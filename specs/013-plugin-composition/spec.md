@@ -177,6 +177,10 @@ The architect ships `acme-baseline 1.0.0` referencing `openssf-baseline`. Six mo
 
 - **FR-018**: A composite MAY source from another composite. When a `[[compose]]` block references a source that is itself a composite, the framework MUST fetch the source's FULLY RESOLVED control set (not its raw `[[compose]]` configuration) and apply the composite's inclusion/exclusion filters against that resolved set. Depth is bounded only by FR-012's cycle detection.
 
+#### Templates and context
+
+- **FR-019**: A composite MUST receive the `[templates]` and `[context]` definitions of every source that contributes at least one control. The composite's own definition wins; sources that define a name differently follow FR-009 / FR-010; `affects` lists are combined; a source's `file =` template is read from the source's folder.
+
 ### Key Entities
 
 - **Composite implementation**: A darnit implementation whose controls are at least partially assembled from other implementations. Identified by its own slug; registers via the standard `darnit.implementations` entry point.

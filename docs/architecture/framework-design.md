@@ -93,6 +93,13 @@ Each ID in a `[[compose]]` block's `include_controls` list must exist in that bl
 An unknown ID fails framework loading and the error names the source and the missing ID.
 Other filters can still narrow a valid selection to zero controls.
 
+A composite also takes the `[templates]` and `[context]` definitions of every source that contributes at least one control, because controls refer to both by name.
+
+- A definition declared by the composite itself SHALL replace the source's, and the replacement SHALL be logged.
+- Two sources that define the same name differently SHALL fail framework loading, naming the table and both sources, unless `allow_conflicts = true`, in which case the later `[[compose]]` block wins. Context definitions that differ only in `hint`, `no_detect_hint`, `presentation_hint`, `examples` or `affects` do not conflict.
+- A context key's `affects` lists SHALL be combined.
+- A source's `file =` template SHALL be read from the source's folder.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:

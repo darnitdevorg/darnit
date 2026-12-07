@@ -193,6 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (entry or depth limit) or meets an unrecognized file, the check runs as
   before (fixes #308).
 - On Windows, `git` no longer hangs when `darnit serve` starts it: child processes get the null device as stdin instead of the MCP input pipe.
+- A composite framework now gets the `[templates]` and `[context]` definitions of its sources, not only their controls: remediation of a composed control writes its files and confirmed answers are read. Sources that define a name differently are refused unless `allow_conflicts` is set, and composed controls keep their source's order. A composite that loads today can now be refused for such a clash, and its audit results can change (for example FAIL to N/A once a confirmed answer is read) (fixes #902).
 
 ### Added
 
