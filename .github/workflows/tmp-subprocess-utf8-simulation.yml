@@ -29,7 +29,7 @@ jobs:
           child = [
               sys.executable,
               "-c",
-              "import sys; sys.stdout.buffer.write('café'.encode('utf-8'))",
+              "import sys; sys.stdout.buffer.write('caf\\u00e9'.encode('utf-8'))",
           ]
 
           try:
@@ -47,6 +47,6 @@ jobs:
               errors="replace",
               check=True,
           )
-          assert result.stdout == "café", repr(result.stdout)
+          assert result.stdout == "caf\u00e9", repr(result.stdout)
           print("PASS: explicit UTF-8 decoding returns the correct text")
           PY
