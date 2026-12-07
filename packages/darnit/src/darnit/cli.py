@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from darnit.core.logging import configure_logging, get_logger
+from darnit.core.utils import detect_default_branch as _detect_default_branch
 from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
@@ -1783,30 +1784,6 @@ def cmd_config_migrate(args: argparse.Namespace) -> int:
     )
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
-
-
-# Helpers
-
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            # refs/remotes/origin/main -> main
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
 
 
 # Main Entry Point
