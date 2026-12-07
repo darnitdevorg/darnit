@@ -87,6 +87,32 @@ class TestSuccessfulResponses:
         assert result.status == HandlerResultStatus.ERROR
         assert result.error_class == "evaluation"
 
+    @pytest.mark.parametrize(
+        ("expr", "type_name"),
+        [
+            ("response.body.security_and_analysis.secret_scanning.status", "str"),  # "disabled", was PASS
+            ("response.body.visibility", "str"),
+            ("size(response.body)", "int"),
+            ("response.body.security_and_analysis", "dict"),
+            ("response.body.topics", "list"),  # empty, was FAIL
+            ("response.body.open_issues", "int"),  # 0, was FAIL
+        ],
+    )
+    def test_non_boolean_expr_is_error(self, recorded, expr: str, type_name: str) -> None:
+        """Issue #863: a value that is not a boolean is not a verdict, truthy or not."""
+        body = {
+            "visibility": "private",
+            "topics": [],
+            "open_issues": 0,
+            "security_and_analysis": {"secret_scanning": {"status": "disabled"}},
+        }
+        recorded({PROTECTION: {"status": 200, "body": body}})
+        result = _run({"expr": expr})
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert f"evaluated to {type_name}, not a boolean" in result.message
+        assert result.evidence["expr"] == expr
+
 
 class TestDeclaredFailure:
     def test_404_declared_fails(self, recorded) -> None:

@@ -164,6 +164,48 @@ def test_fail_when_expr_false(tmp_path, mock_mcp_server_command, mcp_counter_fil
 
 
 # ---------------------------------------------------------------------------
+# Issue #863: a non-boolean expr is ERROR, never PASS or FAIL
+# ---------------------------------------------------------------------------
+
+
+def test_non_boolean_expr_is_error(mock_pool_ctx):
+    _, ctx, _ = mock_pool_ctx
+    result = mcp_handler(
+        {"server": "mock", "tool": "get_score", "args": {}, "expr": "result.score"},  # 8.5, was PASS
+        ctx,
+    )
+    assert result.status == HandlerResultStatus.ERROR
+    assert result.error_class == "evaluation"
+    assert "evaluated to float, not a boolean" in result.message
+    assert result.evidence["mcp_calls"][0]["raw_response"]["score"] == 8.5
+
+
+@pytest.mark.parametrize(
+    ("expr", "type_name"),
+    [
+        ("result.name", "str"),
+        ("result.score", "float"),
+        ("result.count", "int"),
+        ("result", "dict"),
+        ("result.tags", "list"),
+    ],
+)
+def test_eval_cel_over_result_rejects_non_boolean(expr, type_name):
+    from darnit.sieve.builtin_handlers import _eval_cel_over_result
+
+    ok, value, error = _eval_cel_over_result(expr, {"name": "", "score": 0.0, "count": 3, "tags": []})
+    assert (ok, value) == (False, None)
+    assert error == f"expr evaluated to {type_name}, not a boolean"
+
+
+@pytest.mark.parametrize(("expr", "expected"), [("result.score >= 7.0", True), ("result.score < 7.0", False)])
+def test_eval_cel_over_result_keeps_booleans(expr, expected):
+    from darnit.sieve.builtin_handlers import _eval_cel_over_result
+
+    assert _eval_cel_over_result(expr, {"score": 8.5}) == (True, expected, None)
+
+
+# ---------------------------------------------------------------------------
 # T021: arg substitution against context
 # ---------------------------------------------------------------------------
 

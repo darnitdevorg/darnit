@@ -729,6 +729,19 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 evidence=evidence,
                 error_class="evaluation",
             )
+        if not isinstance(cel_result.value, bool):
+            # A string, map or number is not a verdict: treating it as truthy
+            # would conclude PASS from a mistyped expression (#863).
+            message = (
+                f"expr over the response from {endpoint} evaluated to {type(cel_result.value).__name__}, not a boolean"
+            )
+            _log_environmental_failure(context.control_id, "gh_api", "evaluation", message)
+            return HandlerResult(
+                status=HandlerResultStatus.ERROR,
+                message=message,
+                evidence=evidence,
+                error_class="evaluation",
+            )
         if cel_result.value:
             return HandlerResult(
                 status=HandlerResultStatus.PASS,
@@ -1977,6 +1990,7 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
                 status=HandlerResultStatus.ERROR,
                 message=f"MCP expr evaluation failed: {cel_error}",
                 evidence=evidence,
+                error_class="evaluation",
             )
         if cel_value:
             return HandlerResult(
@@ -2042,9 +2056,9 @@ def _eval_cel_over_result(
 ) -> tuple[bool, Any, str | None]:
     """Evaluate ``expr`` against ``{"result": raw_response}``.
 
-    Returns ``(ok, value, error)``. ``ok=False`` means evaluation itself
-    failed (surface as ERROR); ``ok=True`` means it produced a value that
-    the caller interprets as truthy/falsy.
+    Returns ``(ok, value, error)``. ``ok=False`` means evaluation failed or
+    the value is not a boolean (surface as ERROR); ``ok=True`` means it
+    produced ``True`` or ``False``.
     """
     try:
         from .cel_evaluator import evaluate_cel
@@ -2054,6 +2068,9 @@ def _eval_cel_over_result(
     cel_result = evaluate_cel(expr, {"result": raw_response})
     if not cel_result.success:
         return False, None, str(cel_result.error)
+    if not isinstance(cel_result.value, bool):
+        # Not a verdict; treating it as truthy would conclude PASS (#863).
+        return False, None, f"expr evaluated to {type(cel_result.value).__name__}, not a boolean"
     return True, cel_result.value, None
 
 
