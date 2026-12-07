@@ -587,9 +587,10 @@ def generate_threat_model_handler(
     # Derive output directory from the configured path's parent.
     output_dir = posixpath.dirname(path)
 
+    owner = context.owner or None
+    repo = context.repo or None
+
     try:
-        owner_ctx = context.owner or None
-        repo_ctx = context.repo or None
         contents: dict[str, str] = {
             path: render_summary(
                 groups=groups,
@@ -599,8 +600,8 @@ def generate_threat_model_handler(
                 overflow_hint=overflow_hint,
                 repo_path=checkout_path,
                 cli_families=ts_output.cli_families,
-                owner=owner_ctx,
-                repo=repo_ctx,
+                owner=owner,
+                repo=repo,
             ),
             posixpath.join(output_dir, "data-flow.md"): render_data_flow(result=result, options=options),
             posixpath.join(output_dir, "raw-findings.json"): render_raw_json(
@@ -608,8 +609,8 @@ def generate_threat_model_handler(
                 all_findings=ranked,
                 sidecar_matches=sidecar_matches,
                 repo_path=checkout_path,
-                owner=owner_ctx,
-                repo=repo_ctx,
+                owner=owner,
+                repo=repo,
             ),
         }
         # Per-class detail files: findings/<slug>.md

@@ -44,6 +44,10 @@ def render_raw_json(
         will include a ``mitigation`` field in the output.
     repo_path:
         Path to the repository root, used to derive the display name.
+    owner:
+        Optional repository owner given by caller.
+    repo:
+        Optional repository name given by caller.
 
     Returns
     -------
@@ -127,6 +131,8 @@ def render_raw_json(
             "by_language": dict(stats.by_language),
             "shallow_mode": stats.shallow_mode,
             "shallow_threshold": stats.shallow_threshold,
+            "oversized_file_count": stats.oversized_file_count,
+            "max_file_bytes": stats.max_file_bytes,
         }
 
     # -- assemble payload ---------------------------------------------------

@@ -615,6 +615,19 @@ def _apply_declarative_remediation(
                 "declarative": True,
             }
 
+        if dry_run and "template_error" in result.details:
+            # Raised while planning: nothing of this remediation would run, so
+            # the preview reports the error instead of listing it (#152).
+            return {
+                "control_id": control_id,
+                "status": "error",
+                "description": description,
+                "controls": [control_id],
+                "message": result.message,
+                "details": result.details,
+                "declarative": True,
+            }
+
         plan_items = [item.model_dump(mode="json") for item in result.plan]
         if enhance_with_llm and (dry_run or result.needs_approval or result.refused):
             planned_changes = [c for item in result.plan for c in item.file_changes]

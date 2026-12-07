@@ -11,6 +11,7 @@ from darnit.config.framework_schema import (
     HandlerInvocation,
     ProjectUpdateRemediationConfig,
     RemediationConfig,
+    TemplateConfig,
 )
 from darnit.remediation import manifest
 from darnit.remediation.executor import RemediationExecutor
@@ -561,6 +562,22 @@ def test_run_output_names_the_creating_control() -> None:
     results[0]["file_changes"] = results[0]["plan"][0]["file_changes"]
     lines = _remediation_lines(results, applied=True)
     assert any(line.strip() == "SUPPORT.md: not written (created by OSPS-DO-03.01)" for line in lines), lines
+
+
+def test_run_preview_shows_a_template_error(repo: Path) -> None:
+    """`darnit run` without --apply says why a broken template's remediation will not run (#152)."""
+    from darnit.cli import _remediation_lines
+
+    executor = RemediationExecutor(local_path=str(repo), templates={"t": TemplateConfig(content="<< REOP >>\n")})
+    config = RemediationConfig(handlers=[HandlerInvocation(handler="file_create", path="OUT.md", template="t")])
+    result = executor.execute("C-1", config, dry_run=True)
+
+    lines = _remediation_lines(
+        [{"control_id": "C-1", "success": result.success, "message": result.message, "details": result.details}],
+        applied=False,
+    )
+
+    assert any(line.strip().startswith("error: template 't': uses an undefined variable") for line in lines), lines
 
 
 def test_every_report_names_the_creating_control():

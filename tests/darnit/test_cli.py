@@ -1054,6 +1054,30 @@ def test_format_results_text_show_all_does_not_duplicate_sections():
 
 
 @pytest.mark.unit
+def test_audit_text_output_survives_a_stdout_that_cannot_encode_the_icons(tmp_path, monkeypatch):
+    """Windows defaults sys.stdout.encoding to cp1252, which can't encode the
+    status icons format_result_text uses. cmd_audit must replace what the
+    stream can't encode instead of crashing with UnicodeEncodeError."""
+    import io
+
+    def fake_audit(**kwargs):
+        return _mixed_results(), {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+
+    cp1252_stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", cp1252_stdout)
+
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(tmp_path)])
+
+    assert code == 0
+    cp1252_stdout.flush()
+    rendered = cp1252_stdout.buffer.getvalue().decode("cp1252")
+    assert "OSPS-FAIL-01.01" in rendered
+    assert "?" in rendered  # unencodable icons replaced, not raised
+
+
+@pytest.mark.unit
 def test_validate_command_executes_on_all_shipped_frameworks():
     """`darnit validate` succeeds on every shipped framework TOML."""
     from pathlib import Path
@@ -1160,3 +1184,23 @@ files = ["nonexistent.txt"]
         exit_code = main(["audit", "-f", str(framework_file), "-o", "json", "--no-fail", str(repo)])
     assert exit_code == 1
     assert "Invalid control level 4" in caplog.text
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+@pytest.mark.parametrize(
+    "tag, message",
+    [
+        ("level=abc", "level must be an integer, got 'abc'"),
+        ("level=1.5", "level must be an integer, got '1.5'"),
+        ("severity=high", "severity must be a number, got 'high'"),
+    ],
+)
+def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, tag, message, tmp_path, caplog):
+    """An invalid level or severity in --tags exits 1 with a clear error (fixes #860)."""
+    import logging
+
+    with caplog.at_level(logging.ERROR):
+        code = main([command, "-f", "openssf-baseline", "-t", tag, str(tmp_path)])
+
+    assert code == 1
+    assert message in caplog.text

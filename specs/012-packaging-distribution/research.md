@@ -49,12 +49,12 @@ A future hardened-image variant (Chainguard- or distroless-based) is tracked as 
 **Rationale**:
 - All three mechanisms share the same OIDC identity (the GitHub Actions workflow's identity), so one signing identity covers every artifact across every channel.
 - No long-lived publishing tokens or signing keys live anywhere — satisfies spec FR-007.
-- Sigstore attestations on PyPI (PEP 740) are now the default expectation for serious open-source Python projects; users verify them with `pypi-attestations verify pypi` against the downloaded wheel (pip itself has no verification option).
+- Sigstore attestations on PyPI (PEP 740) are now the default expectation for serious open-source Python projects; users inspect the provenance `publisher` block (`release.yml`, `release` environment) and verify the wheel with `pypi-attestations verify pypi` (pip itself has no verification option).
 - cosign + GHCR provides verifiable image signatures consumable by every major policy engine (Kyverno, Connaisseur, Sigstore Policy Controller).
 - The same cosign workflow signs detached blobs for binary downloads. Users verify with `cosign verify-blob`.
 
 **Verification surfaces** (must be documented in `docs/install/`):
-- PyPI: `python -m sigstore verify identity --bundle <bundle> --cert-identity <workflow-uri> --cert-oidc-issuer https://token.actions.githubusercontent.com <wheel>`
+- PyPI: verify every `publisher` in `<provenance.json>` is `release.yml` in the `release` environment of `darnitdevorg/darnit`, then run `pypi-attestations verify pypi --repository https://github.com/darnitdevorg/darnit --provenance-file <provenance.json> <wheel>`
 - GHCR: `cosign verify ghcr.io/kusari-oss/darnit:<tag> --certificate-identity-regexp '^https://github\.com/kusari-oss/darnit/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`
 - Binary blob: `cosign verify-blob --bundle <.sigstore> --certificate-identity-regexp ... <binary>`
 
