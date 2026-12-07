@@ -278,6 +278,88 @@ Please report security issues to security@example.com
         assert "security@example.com" in result.value
 
     @pytest.mark.unit
+    def test_private_reporting_in_security_md_proposes_the_form(self, temp_repo):
+        (Path(temp_repo) / "SECURITY.md").write_text(
+            "Use GitHub private vulnerability reporting. Do not open a public issue.\n"
+        )
+
+        result = ContextSieve().detect("security_contact", temp_repo, "acme", "widgets")
+
+        assert result.is_usable
+        assert result.value == "https://github.com/acme/widgets/security/advisories/new"
+        assert result.signals[0].evidence["file"] == "SECURITY.md"
+
+    @pytest.mark.unit
+    def test_email_in_security_md_is_kept_over_private_reporting(self, temp_repo):
+        (Path(temp_repo) / "SECURITY.md").write_text(
+            "Report to security@widgets.dev.\nGitHub private vulnerability reporting is also open.\n"
+        )
+        from darnit.core.utils import RecordedGhApi, set_gh_api_responder
+
+        responder = RecordedGhApi({
+            "/repos/acme/widgets/private-vulnerability-reporting": {
+                "status": 200,
+                "body": {"enabled": True},
+            }
+        })
+        previous = set_gh_api_responder(responder)
+        try:
+            result = ContextSieve().detect("security_contact", temp_repo, "acme", "widgets")
+        finally:
+            set_gh_api_responder(previous)
+
+        assert result.value == "security@widgets.dev"
+        assert responder.calls == []
+
+    @pytest.mark.unit
+    def test_advisories_url_in_security_md_is_kept(self, temp_repo):
+        (Path(temp_repo) / "docs").mkdir()
+        (Path(temp_repo) / "docs" / "SECURITY.md").write_text(
+            "Report at https://github.com/acme/widgets/security/advisories/new\n"
+        )
+
+        result = ContextSieve().detect("security_contact", temp_repo, None, None)
+
+        assert result.value == "https://github.com/acme/widgets/security/advisories/new"
+
+    @pytest.mark.unit
+    def test_enabled_private_reporting_proposes_the_form(self, temp_repo):
+        from darnit.core.utils import RecordedGhApi, set_gh_api_responder
+
+        responder = RecordedGhApi({
+            "/repos/acme/widgets/private-vulnerability-reporting": {
+                "status": 200,
+                "body": {"enabled": True},
+            }
+        })
+        previous = set_gh_api_responder(responder)
+        try:
+            result = ContextSieve().detect("security_contact", temp_repo, "acme", "widgets")
+        finally:
+            set_gh_api_responder(previous)
+
+        assert result.value == "https://github.com/acme/widgets/security/advisories/new"
+        assert result.signals[0].method == "GitHub private vulnerability reporting"
+
+    @pytest.mark.unit
+    def test_disabled_private_reporting_proposes_nothing(self, temp_repo):
+        from darnit.core.utils import RecordedGhApi, set_gh_api_responder
+
+        responder = RecordedGhApi({
+            "/repos/acme/widgets/private-vulnerability-reporting": {
+                "status": 200,
+                "body": {"enabled": False},
+            }
+        })
+        previous = set_gh_api_responder(responder)
+        try:
+            result = ContextSieve().detect("security_contact", temp_repo, "acme", "widgets")
+        finally:
+            set_gh_api_responder(previous)
+
+        assert result.signals == []
+
+    @pytest.mark.unit
     def test_detect_governance_from_file(self, temp_repo):
         """Detects governance model from GOVERNANCE.md."""
         (Path(temp_repo) / "GOVERNANCE.md").write_text("""

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `get_pending_data` can propose `security_contact` from a security policy that documents private vulnerability reporting, or from the GitHub private-reporting endpoint when no contact was read from a file. The value stays an unconfirmed candidate labelled with its origin (fixes #649).
 - Harness counts timed-out LLM calls in `llm_calls.total`, and classifies
   `pydantic-ai` `UnexpectedModelBehavior` (unusable model responses) as error class
   `evaluation` instead of `unavailable` (fixes #800).
