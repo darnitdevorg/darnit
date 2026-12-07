@@ -104,7 +104,7 @@ darnit/
 │   │       ├── remediation/         # RemediationExecutor, helpers, GitHub API
 │   │       ├── filtering/           # Tag-based control filtering
 │   │       ├── server/              # MCP server factory, tool registration
-│   │       │   └── tools/           # Built-in MCP tools: audit, list_controls
+│   │       │   └── tools/           # Built-in MCP tools: audit, list_controls, harness loop, judgments, confirm_project_data
 │   │       ├── tools/               # Audit orchestration, helpers
 │   │       └── formatters/          # Output formatting (markdown, SARIF)
 │   │
@@ -195,7 +195,7 @@ Darnit operates at three distinct layers. Each has built-in primitives and plugi
 
 **Layer 2 (Remediation)** answers: "How do I fix it?" Using built-in actions (create file from template, run command, call API, update project config) or custom Python functions.
 
-**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit controls and list controls) or custom Python tool handlers.
+**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit, list controls, harness loop, judgments, project data confirmation) or custom Python tool handlers.
 
 For simple frameworks, all three layers can be TOML-only — no Python required.
 
