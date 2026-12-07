@@ -1084,9 +1084,9 @@ def test_format_results_text_show_all_does_not_duplicate_sections():
 
 @pytest.mark.unit
 def test_audit_text_output_survives_a_stdout_that_cannot_encode_the_icons(tmp_path, monkeypatch):
-    """Windows defaults sys.stdout.encoding to cp1252, which can't encode the
-    status icons format_result_text uses. cmd_audit must replace what the
-    stream can't encode instead of crashing with UnicodeEncodeError."""
+    """A piped or redirected stdout on Windows can fall back to cp1252, which
+    can't encode the status icons format_result_text uses. cmd_audit must
+    replace what the stream can't encode instead of crashing."""
     import io
 
     def fake_audit(**kwargs):
