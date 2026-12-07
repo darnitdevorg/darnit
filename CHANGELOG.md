@@ -192,6 +192,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shell scripts and otherwise only non-code files; if the scan is cut short
   (entry or depth limit) or meets an unrecognized file, the check runs as
   before (fixes #308).
+- On Windows, `git` no longer hangs when `darnit serve` starts it: child processes get the null device as stdin instead of the MCP input pipe.
 
 ### Added
 

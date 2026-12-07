@@ -1574,6 +1574,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         from darnit.server import create_server
+        from darnit.server.stdin_isolation import isolate_stdin
     except ImportError:
         logger.error("MCP server dependencies not installed. Run: pip install mcp")
         return 1
@@ -1597,6 +1598,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         try:
             server = create_server(config_path, **launch)
             logger.info(f"Starting MCP server from {config_path}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1641,6 +1643,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return 1
             server = create_server(str(framework_path), **launch)
             logger.info(f"Starting MCP server with framework: {framework_name}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
