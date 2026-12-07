@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code changed. New control RE-02.03 (`repro_run_verified`) passes when a run of the audited commit
   verifies and was signed by a trusted key or identity; RE-02.01 reads network evidence from
   verified runs.
+- An OpenSSF Security Insights file also proposes the project's maintainers
+  as an unconfirmed candidate: GitHub accounts from schema 1.x
+  `core-maintainers` or the `social` links of schema 2.x `core-team`
+  members. Names, emails, and handles on other services are not turned into
+  GitHub handles (#497).
 - `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
 - Operator configuration supports `[llm] base_url` to direct model judgments to local or custom OpenAI-compatible endpoints (Ollama, LM Studio, vLLM) via OpenAI Chat Completions (while hosted OpenAI continues using the Responses API). When configured, the provider API key is optional, preflight checks endpoint reachability fast (<2s), ambient environment base URL variables are ignored, and every judgment records `llm_endpoint` and `llm_endpoint_kind` in its evidence (fixes #764).
 
