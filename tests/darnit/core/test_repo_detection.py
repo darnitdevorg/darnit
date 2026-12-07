@@ -275,5 +275,9 @@ class TestDetectCheckoutIdentity:
         ):
             assert detect_checkout_identity(str(temp_git_repo)) is None
 
-    def test_detect_checkout_identity_missing_dir_returns_none(self, tmp_path: Path) -> None:
-        assert detect_checkout_identity(str(tmp_path / "missing")) is None
+    def test_detect_checkout_identity_not_a_directory_returns_none(self, tmp_path: Path) -> None:
+        with patch(
+            "darnit.core.utils.subprocess.run",
+            side_effect=NotADirectoryError("[WinError 267] The directory name is invalid"),
+        ):
+            assert detect_checkout_identity(str(tmp_path / "missing")) is None
