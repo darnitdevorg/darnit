@@ -335,6 +335,21 @@ class TestFileExistsHandlerDepthLimited:
 class TestExecHandler:
     """Tests for the exec built-in handler."""
 
+    def test_uses_utf8_with_replacement_for_subprocess_output(self, ctx, monkeypatch: pytest.MonkeyPatch):
+        captured = {}
+
+        def run(command, **kwargs):
+            captured.update(kwargs)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("darnit.sieve.builtin_handlers.subprocess.run", run)
+
+        result = exec_handler({"command": ["tool"]}, ctx)
+
+        assert result.status == HandlerResultStatus.PASS
+        assert captured["encoding"] == "utf-8"
+        assert captured["errors"] == "replace"
+
     def test_pass_on_zero_exit(self, ctx):
         result = exec_handler({"command": ["true"]}, ctx)
         assert result.status == HandlerResultStatus.PASS

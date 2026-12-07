@@ -201,7 +201,13 @@ def gh_api_with_status(
         args.append("--paginate")
     args.append(endpoint)
     try:
-        result = subprocess.run(args, capture_output=True, text=True)
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 
@@ -270,7 +276,14 @@ def gh_api_write(method: str, endpoint: str, payload: Mapping[str, Any] | list[A
         args += ["--input", "-"]
         stdin = json.dumps(payload)
     try:
-        result = subprocess.run(args, input=stdin, capture_output=True, text=True)
+        result = subprocess.run(
+            args,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 

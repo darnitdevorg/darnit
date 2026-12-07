@@ -482,6 +482,8 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             timeout=timeout,
             cwd=cwd,
             env=env,
+            encoding="utf-8",
+            errors="replace",
         )
     except subprocess.TimeoutExpired:
         message = f"Command timed out after {timeout}s: {resolved_cmd[0]}"
