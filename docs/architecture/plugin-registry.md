@@ -35,7 +35,8 @@ Plugins SHALL declare their capabilities in package metadata.
 
 #### Scenario: Entry point registration
 - **WHEN** a plugin is installed via pip
-- **THEN** it SHALL register via the `darnit.plugins` entry point group
+- **THEN** it SHALL register its implementation via the `darnit.implementations` entry point group
+- **AND** SHALL register its framework TOML path via the `darnit.frameworks` entry point group
 
 #### Scenario: Plugin metadata
 - **WHEN** a plugin is loaded
@@ -65,16 +66,11 @@ The framework SHALL isolate plugins to limit security impact.
 - **AND** SHALL report a security error
 
 ### Requirement: Plugin discovery
-The framework SHALL discover plugins from multiple sources.
+The framework SHALL discover plugins from the entry points of installed packages.
 
 #### Scenario: Installed packages
-- **WHEN** a package with `darnit.plugins` entry point is installed
-- **THEN** the framework SHALL discover it automatically
-
-#### Scenario: Local plugins
-- **WHEN** repository contains `.darnit/plugins/` directory with Python modules
-- **THEN** the framework SHALL load plugins from that directory
-- **AND** SHALL treat them as unsigned
+- **WHEN** a package with a `darnit.implementations` or `darnit.frameworks` entry point is installed
+- **THEN** the framework SHALL discover it automatically, unless `[plugins] allowed` leaves it out
 
 ### Requirement: Plugin documentation
 The framework SHALL provide clear documentation about plugin security.
