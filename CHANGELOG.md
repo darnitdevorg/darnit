@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Skills (`darnit-audit`, `darnit-comply`, `darnit-data`, `darnit-remediate`) now fail fast when their required darnit MCP tool is missing and point to `darnit install` (fixes #389).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
