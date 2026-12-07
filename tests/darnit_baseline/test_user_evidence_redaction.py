@@ -113,13 +113,14 @@ class TestAc0101:
         assert result["evidence"]["response"]["body"] == {"login": OWNER, "two_factor_authentication": True}
         assert "user-owned" in result["evidence"]["verification_steps"][0]
 
-    def test_hidden_user_mfa_reports_evaluation_error(self, tmp_path, recorded_platform):
+    def test_hidden_user_mfa_reports_auth_error(self, tmp_path, recorded_platform):
         recorded_platform.record("/user", {"body": {"login": OWNER}})
         (result,) = _audit(tmp_path)
 
         assert result["status"] == "ERROR"
-        assert result["error"]["class"] == "evaluation"
+        assert result["error"]["class"] == "auth"
         assert "two_factor_authentication" in result["error"]["cause"]
+        assert "read:user" in result["error"]["cause"]
 
     @pytest.mark.parametrize(
         ("body", "expected"),
