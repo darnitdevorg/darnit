@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from darnit.core.utils import detect_default_branch as _detect_default_branch
+
 logger = logging.getLogger(__name__)
 
 
@@ -182,20 +184,3 @@ def _audit_single_repo(
                 "results": [],
                 "summary": {},
             }
-
-
-def _detect_default_branch(repo_path: str) -> str:
-    """Detect the default branch name from a cloned repo."""
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-    return "main"
