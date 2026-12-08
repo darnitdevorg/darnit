@@ -309,7 +309,7 @@ Please report security issues to security@example.com
             set_gh_api_responder(previous)
 
         assert result.value == "security@widgets.dev"
-        assert responder.calls == []
+        assert "/repos/acme/widgets/private-vulnerability-reporting" in responder.calls
 
     @pytest.mark.unit
     def test_advisories_url_in_security_md_is_kept(self, temp_repo):

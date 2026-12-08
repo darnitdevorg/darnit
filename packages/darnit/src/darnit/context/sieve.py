@@ -180,10 +180,7 @@ class ContextSieve:
         if "deterministic" in detectors:
             try:
                 detector = detectors["deterministic"]
-                if key == "security_contact":
-                    deterministic_signals = detector(local_path, owner, repo)
-                else:
-                    deterministic_signals = detector(local_path)
+                deterministic_signals = detector(local_path, owner, repo)
                 signals.extend(deterministic_signals)
                 logger.debug(f"Deterministic phase: {len(deterministic_signals)} signals")
 
@@ -215,7 +212,7 @@ class ContextSieve:
                 logger.warning(f"Heuristic detection failed for '{key}': {e}")
 
         # Phase 3: API (requires owner/repo)
-        if "api" in detectors and owner and repo and not (key == "security_contact" and signals):
+        if "api" in detectors and owner and repo:
             try:
                 api_signals = detectors["api"](local_path, owner, repo)
                 signals.extend(api_signals)
@@ -249,7 +246,12 @@ class ContextSieve:
     # Maintainers Detection
     # =========================================================================
 
-    def _detect_maintainers_deterministic(self, local_path: str) -> list[ContextSignal]:
+    def _detect_maintainers_deterministic(
+        self,
+        local_path: str,
+        owner: str | None = None,
+        repo: str | None = None,
+    ) -> list[ContextSignal]:
         """Detect maintainers from explicit files.
 
         Sources:
@@ -583,7 +585,12 @@ class ContextSieve:
     # Governance Model Detection
     # =========================================================================
 
-    def _detect_governance_deterministic(self, local_path: str) -> list[ContextSignal]:
+    def _detect_governance_deterministic(
+        self,
+        local_path: str,
+        owner: str | None = None,
+        repo: str | None = None,
+    ) -> list[ContextSignal]:
         """Detect governance model from GOVERNANCE.md."""
         signals = []
         path = Path(local_path)
