@@ -303,7 +303,13 @@ def repro_build_env_declared_handler(
     A stronger declaration wins: a repository with a flake and a floating
     Dockerfile passes on the flake.
     """
-    from .container_pinning import ContainerClassification, classify
+    from .container_pinning import (
+        ACCEPTABLE_PINS,
+        ContainerClassification,
+        classify,
+        classify_reference,
+        extract_documented_containers,
+    )
 
     path = Path(ctx.local_path)
 
@@ -436,6 +442,85 @@ def repro_build_env_declared_handler(
     if found_deferred:
         return _pass()
 
+    # When no container build files or deferred files are present (or all have
+    # NO_IMAGES), check root documentation for container image candidates (#535).
+    # Do not add documentation files to env_files_found: documented containers
+    # could be test databases or auxiliary tools rather than the build environment.
+    doc_candidates: list[Path] = []
+    try:
+        doc_candidates = sorted(
+            [
+                entry
+                for entry in path.iterdir()
+                if entry.is_file() and not entry.is_symlink() and entry.name.lower().startswith("readme")
+            ],
+            key=lambda p: p.name,
+        )
+    except OSError as exc:
+        logger.debug("could not search documentation files in %s: %s", path, exc)
+
+    documented: list[dict[str, Any]] = []
+    doc_unpinned: list[tuple[str, str, str]] = []
+    for doc_path in doc_candidates:
+        doc_name = doc_path.relative_to(path).as_posix()
+        try:
+            content = read_repository_text(path, doc_path)
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.debug("could not read %s: %s", doc_path, exc)
+            continue
+
+        for snippet, image in extract_documented_containers(content):
+            kind = classify_reference(image)
+            documented.append(
+                {
+                    "file": doc_name,
+                    "command": snippet,
+                    "image": image,
+                    "classification": kind.value,
+                }
+            )
+            if kind not in ACCEPTABLE_PINS:
+                doc_unpinned.append((doc_name, snippet, image))
+
+    if documented:
+        evidence["documented_containers"] = documented
+        doc_files = ", ".join(dict.fromkeys(entry["file"] for entry in documented))
+
+        def _preview(commands: list[str]) -> str:
+            if len(commands) <= 2:
+                return "; ".join(commands)
+            return f"{'; '.join(commands[:2])}; +{len(commands) - 2} more"
+
+        if doc_unpinned:
+            unpinned_images = [f"{doc_name}: {img}" for doc_name, _, img in doc_unpinned]
+            evidence["unpinned_images"] = unpinned_images
+            cmd_preview = _preview([cmd for _, cmd, _ in doc_unpinned])
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=(
+                    f"{doc_files} mentions container images ({cmd_preview}) "
+                    f"that are not pinned ({'; '.join(unpinned_images)}); "
+                    "if one of them is the build environment, pin it by digest "
+                    "(image@sha256:...)"
+                ),
+                confidence=0.85,
+                evidence=evidence,
+            )
+
+        cmd_preview = _preview([entry["command"] for entry in documented])
+        return HandlerResult(
+            status=HandlerResultStatus.PASS,
+            message=(
+                f"{doc_files} mentions container images pinned by digest "
+                f"({cmd_preview}); confirm whether one of them is the "
+                "build environment"
+            ),
+            confidence=0.85,
+            evidence=evidence,
+        )
+
+    searched = list(inherently_pinned.keys()) + list(container_files.keys()) + list(deferred.keys()) + ["README*"]
+    evidence["searched"] = searched
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
         message="No build environment declaration found",

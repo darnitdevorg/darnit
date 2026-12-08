@@ -2,7 +2,7 @@
 
 For users who want to **try an unreleased feature**, contribute to darnit, or run a specific commit/branch before it ships through one of the published channels ([PyPI](pypi.md), [container](container.md), [Homebrew](homebrew.md), [binary](binary.md), [Claude Code plugin](claude-code-plugin.md)).
 
-There are two routes: install straight from the git URL with `uv tool install` (no clone), or clone the repository and work in the checkout.
+There are two routes: install straight from the git URL with `uv tool install` (no clone), or clone the repository and work in the checkout. For `git` and `gh` requirements during live audits, see [Runtime prerequisites](README.md#runtime-prerequisites) (or [Environment Setup](../getting-started/environment-setup.md) for contributor setup).
 
 ## One-command setup
 

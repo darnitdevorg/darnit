@@ -12,6 +12,7 @@ executor writes them and records them in the run manifest.
 
 from __future__ import annotations
 
+import math
 import os
 import posixpath
 from dataclasses import dataclass, field
@@ -81,6 +82,7 @@ def _run_ts_pipeline(
     local_path: str,
     shallow_threshold: int,
     max_findings: int,
+    extra_excludes: tuple[str, ...] = (),
 ) -> _TsRunOutput:
     """Run the full pipeline: discovery → ranking → grouping.
 
@@ -94,7 +96,10 @@ def _run_ts_pipeline(
 
         result = discover_all(
             Path(local_path),
-            config=DiscoveryConfig(shallow_threshold=shallow_threshold),
+            config=DiscoveryConfig(
+                shallow_threshold=shallow_threshold,
+                extra_excludes=extra_excludes,
+            ),
         )
     except Exception as exc:  # noqa: BLE001 — never break the handler
         logger.warning(
@@ -152,9 +157,63 @@ def _run_ts_pipeline(
     )
 
 
+DEFAULT_MIN_SCORE_FOR_CONSULTATION = 2.0
+"""Findings scoring below this (``severity * confidence``) are left out of the
+model's review list (issue #163). They stay in the rendered threat model. The
+default is the floor of the MEDIUM band in ``severity_band``, so only LOW
+findings are left out."""
+
+
+def _build_review_batches(
+    reviewed: list[CandidateFinding],
+    review_items: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Group the reviewed findings by query and file, so a repeated pattern is judged once.
+
+    ``reviewed`` and ``review_items`` are parallel lists; each batch's
+    ``finding_indexes`` point into ``review_items`` (``findings_to_review``).
+    Batches are ordered by their highest score, like the query groups.
+    """
+    index_of = {id(f): i for i, f in enumerate(reviewed)}
+    batches: list[dict[str, Any]] = []
+    for group in group_by_query_id(reviewed):
+        by_file: dict[str, list[CandidateFinding]] = {}
+        for f in group.findings:
+            by_file.setdefault(f.primary_location.file, []).append(f)
+        for file, members in by_file.items():
+            indexes = [index_of[id(f)] for f in members]
+            top = max(members, key=lambda f: f.severity * f.confidence)
+            if len(members) == 1:
+                hint = review_items[indexes[0]]["review_hint"]
+            else:
+                hint = (
+                    f"{len(members)} findings from the same query in the same file. "
+                    "Read one or two, then judge the pattern once: does external "
+                    "input reach these calls, and is it checked first? Name any "
+                    "line that does not fit the pattern."
+                )
+            batches.append(
+                {
+                    "title": group.class_name,
+                    "category": group.stride_category.value,
+                    "query_id": group.query_id,
+                    "file": file,
+                    "lines": sorted({f.primary_location.line for f in members}),
+                    "count": len(members),
+                    "severity_band": _severity_band(top.severity, top.confidence),
+                    "score": round(top.severity * top.confidence, 2),
+                    "finding_indexes": indexes,
+                    "review_hint": hint,
+                }
+            )
+    batches.sort(key=lambda b: b["score"], reverse=True)
+    return batches
+
+
 def _build_llm_consultation(
     findings: list[CandidateFinding],
     path: str,
+    min_score: float = DEFAULT_MIN_SCORE_FOR_CONSULTATION,
 ) -> dict[str, Any]:
     """Build an LLM consultation payload for threat model verification.
 
@@ -169,9 +228,19 @@ def _build_llm_consultation(
        project-specific context
     4. Remove false positives from the file
     5. Commit the refined file
+
+    Findings whose score (``severity * confidence``) is below ``min_score``
+    are not listed for review; the payload says how many were left out and
+    at what threshold, so the omission is visible.
+
+    ``review_batches`` groups the listed findings by query and file, so a
+    pattern repeated across many lines is reviewed once (issue #164).
+    ``findings_to_review`` keeps every finding, unchanged.
     """
+    reviewed = [f for f in findings if f.severity * f.confidence >= min_score]
+    excluded = len(findings) - len(reviewed)
     review_items: list[dict[str, Any]] = []
-    for f in findings:
+    for f in reviewed:
         band = _severity_band(f.severity, f.confidence)
         item: dict[str, Any] = {
             "title": f.title,
@@ -213,11 +282,15 @@ def _build_llm_consultation(
 
     band_counts = Counter(i["severity_band"] for i in review_items)
     category_counts = Counter(i["category"] for i in review_items)
+    batches = _build_review_batches(reviewed, review_items)
 
     return {
         "action": "review_threat_model",
         "file_path": path,
         "total_findings": len(review_items),
+        "total_batches": len(batches),
+        "min_score_for_consultation": min_score,
+        "excluded_below_threshold": excluded,
         "summary": {
             "by_severity": dict(band_counts),
             "by_category": dict(category_counts),
@@ -234,9 +307,22 @@ def _build_llm_consultation(
             "reach this code, what data flows through, existing "
             "mitigations)\n"
             "4. For false positives: remove the finding from the file\n"
-            "5. After reviewing all findings, commit the refined file"
+            "5. After reviewing all findings, commit the refined file\n\n"
+            "Findings that share a query and a file are grouped in "
+            "review_batches. Judge each batch once and apply the result to "
+            "every finding it lists (finding_indexes point into "
+            "findings_to_review); call out any finding that differs from "
+            "the rest of its batch."
+            + (
+                f"\n\n{excluded} finding(s) scoring below {min_score} are in "
+                "the file but not listed here; leave them unless you are "
+                "reviewing the whole file."
+                if excluded
+                else ""
+            )
         ),
         "findings_to_review": review_items,
+        "review_batches": batches,
     }
 
 
@@ -287,6 +373,25 @@ def _changes_evidence(changes: list[FileChange]) -> dict[str, Any]:
     }
 
 
+def _parse_extra_excludes(raw: Any) -> tuple[str, ...]:
+    """Normalize ``extra_excludes`` handler config into a tuple of non-empty directory names."""
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return (stripped,) if stripped else ()
+    if isinstance(raw, (list, tuple, set)):
+        items: list[str] = []
+        for item in raw:
+            if not isinstance(item, str):
+                raise ValueError(f"extra_excludes entries must be strings, got {type(item).__name__}")
+            stripped = item.strip()
+            if stripped:
+                items.append(stripped)
+        return tuple(items)
+    raise ValueError(f"extra_excludes must be a list of directory names, got {type(raw).__name__}")
+
+
 def generate_threat_model_handler(
     config: dict[str, Any],
     context: HandlerContext,
@@ -302,7 +407,14 @@ def generate_threat_model_handler(
     Config fields:
         path: str - Output file path relative to repository root
         overwrite: bool - Replace existing files git tracks (default: false)
+        min_score_for_consultation: float - Findings whose score
+            (severity * confidence) is below this are not listed for model
+            review (default: 2.0, the floor of the MEDIUM
+            band, so only LOW findings are left out)
         content: str - Pre-resolved template content (fallback, provided by executor)
+        shallow_threshold: int - In-scope file count above which shallow mode activates (default: 500)
+        max_findings: int - Maximum number of ranked findings emitted (default: 50)
+        extra_excludes: list[str] - Additional directory names to exclude from discovery
 
     Context fields:
         local_path: str - Repository root path
@@ -328,6 +440,20 @@ def generate_threat_model_handler(
 
     shallow_threshold = int(config.get("shallow_threshold", 500))
     max_findings = int(config.get("max_findings", 50))
+    try:
+        min_score = float(config.get("min_score_for_consultation", DEFAULT_MIN_SCORE_FOR_CONSULTATION))
+        if not math.isfinite(min_score):
+            raise ValueError(min_score)
+    except (TypeError, ValueError):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="min_score_for_consultation must be a number",
+            evidence={"path": path},
+        )
+    try:
+        extra_excludes = _parse_extra_excludes(config.get("extra_excludes"))
+    except ValueError as e:
+        return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
     def outside(paths: list[str]) -> HandlerResult | None:
         escaping = [p for p in paths if not _contained(root, p)]
@@ -356,7 +482,12 @@ def generate_threat_model_handler(
         )
 
     # Run the tree-sitter pipeline: discover → rank → group.
-    ts_output = _run_ts_pipeline(local_path, shallow_threshold, max_findings)
+    ts_output = _run_ts_pipeline(
+        local_path,
+        shallow_threshold,
+        max_findings,
+        extra_excludes=extra_excludes,
+    )
     ts_evidence = ts_output.evidence
 
     if ts_output.result is None:
@@ -443,6 +574,9 @@ def generate_threat_model_handler(
     # Derive output directory from the configured path's parent.
     output_dir = posixpath.dirname(path)
 
+    owner = context.owner or None
+    repo = context.repo or None
+
     try:
         contents: dict[str, str] = {
             path: render_summary(
@@ -453,6 +587,8 @@ def generate_threat_model_handler(
                 overflow_hint=overflow_hint,
                 repo_path=local_path,
                 cli_families=ts_output.cli_families,
+                owner=owner,
+                repo=repo,
             ),
             posixpath.join(output_dir, "data-flow.md"): render_data_flow(result=result, options=options),
             posixpath.join(output_dir, "raw-findings.json"): render_raw_json(
@@ -460,6 +596,8 @@ def generate_threat_model_handler(
                 all_findings=ranked,
                 sidecar_matches=sidecar_matches,
                 repo_path=local_path,
+                owner=owner,
+                repo=repo,
             ),
         }
         # Per-class detail files: findings/<slug>.md
@@ -499,7 +637,7 @@ def generate_threat_model_handler(
         else:
             sidecar_note = f"{SIDECAR_PATH} resolves outside the repository; its stale flags were not updated"
 
-    consultation = _build_llm_consultation(ranked, path)
+    consultation = _build_llm_consultation(ranked, path, min_score)
     return HandlerResult(
         status=HandlerResultStatus.PASS,
         message=(

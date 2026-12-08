@@ -1,6 +1,6 @@
 # darnit-baseline
 
-OpenSSF Baseline (OSPS v2026.02.19) compliance implementation for the [darnit](../darnit) framework — **62 controls** across **8 domains** and **3 maturity levels** (25 L1, 17 L2, 20 L3).
+OpenSSF Baseline (OSPS v2026.02.19) compliance implementation for the [darnit](../darnit) framework — **64 controls** across **8 domains** and **3 maturity levels** (24 L1, 19 L2, 21 L3).
 
 ## How Controls Are Verified
 
@@ -42,7 +42,6 @@ Controls gated by `platform = "github"` require the GitHub CLI (`gh`). Additiona
 | Control | Lvl | What It Checks | How | Auto-Remediation |
 |---------|-----|----------------|-----|------------------|
 | BR-01.01 | 1 | Workflows handle untrusted inputs safely *(GitHub Actions)* | `exec` zizmor / `pattern` | `exec` zizmor --fix |
-| BR-01.02 | 1 | Branch names handled safely in workflows *(GitHub Actions)* | `pattern` workflows | Manual |
 | BR-02.01 | 2 | Unique version IDs per release *(if has_releases)* | `exec` gh release list | Manual |
 | BR-02.02 | 3 | Assets clearly linked to release IDs | `exec` gh release list | Manual |
 | BR-03.01 | 1 | Repository URL uses HTTPS | `exec` gh api | — |
@@ -94,7 +93,7 @@ Controls gated by `platform = "github"` require the GitHub CLI (`gh`). Additiona
 | QA-01.02 | 1 | Commit history is publicly visible | `exec` gh api | Manual |
 | QA-02.01 | 1 | Dependency manifest exists | `file` package.json, pyproject.toml, etc. | Manual |
 | QA-02.02 | 3 | SBOM delivered with compiled assets *(if has_compiled_assets)* | `pattern` workflows | Creates sbom.yml |
-| QA-03.01 | 2 | Status checks required before merge | `exec` gh api | Manual |
+| QA-03.01 | 2 | Status checks required before merge | `exec` gh api | Platform: require status checks (confirmed context) |
 | QA-04.01 | 1 | Subprojects are documented *(if has_subprojects)* | `pattern` README, docs | Manual |
 | QA-04.02 | 3 | Subprojects enforce equal security *(if has_subprojects)* | `pattern` security files | Manual |
 | QA-05.01 | 1 | No generated executables in repo | `pattern` absence check | Manual |
@@ -143,7 +142,7 @@ Confirm context with the `confirm_project_data` MCP tool, which records who conf
 | `has_releases` | boolean | Yes | BR-02.01, BR-04.01, BR-06.01, LE-03.02, SA-03.01 | When-clause: controls only run if `true` |
 | `is_library` | boolean | No | DO-04.01, BR-01.01 | Audit hints for accuracy |
 | `has_compiled_assets` | boolean | No | QA-02.02 | When-clause: control only runs if `true` |
-| `ci_provider` | enum | Yes | BR-01.01, BR-01.02, AC-04.01, AC-04.02 | When-clause: controls only run if `"github"` |
+| `ci_provider` | enum | Yes | BR-01.01, AC-04.01, AC-04.02 | When-clause: controls only run if `"github"` |
 | `license_type` | enum (`mit`, `apache-2.0`, `bsd-3-clause`, `other`) | No | LE-02.01, LE-03.01 | Selects the LICENSE template when no license file exists; `other` gives manual steps. darnit never picks a license |
 
 **Auto-detected without prompting:** `detected_ecosystem` (from manifest files: pyproject.toml → python, package.json → node, Cargo.toml → rust, go.mod → go) is detected automatically by `collect_auto_context()` and injected into both audit and remediation paths. It never appears in `get_pending_data` questions.
@@ -223,7 +222,7 @@ Five templates have `llm_enhance` prompts (marked with \*) that request LLM-base
 | QA-06.02 | `docs/TESTING.md` | Production | Ecosystem-aware: Python (pytest/coverage), Node (npm test/jest), Rust (cargo test), Go (go test/race). Auto-detected via `detected_ecosystem` context |
 | QA-06.03 | `docs/TEST-REQUIREMENTS.md` | Scaffold | Contribution test requirements; `make test` placeholder |
 
-### Platform Settings (5 requirements)
+### Platform Settings (6 requirements)
 
 Each is a `platform_setting` requirement handled by the platform engine, not a payload. Requirements on the same branch in one run are combined into one change set.
 
@@ -231,20 +230,20 @@ Each is a `platform_setting` requirement handled by the platform engine, not a p
 |---------|--------|-------------|--------|
 | AC-03.01 | `branch_protection` | `require_pull_request` | platform |
 | AC-03.02 | `branch_protection` | `prevent_deletion` | platform |
+| QA-03.01 | `branch_protection` | `require_status_checks` (from confirmed `required_status_checks` context) | platform |
 | QA-07.01 | `branch_protection` | `require_approvals = 1` (a minimum; never lowers a higher count) | platform |
 | QA-01.01 | `repository` | `visibility = "public"` | high-impact: all code, history, and Actions logs become public |
 | VM-03.01 | `vulnerability_reporting` | `enabled = true` | platform |
 
 OSPS-AC-01.01 (organization two-factor enforcement) has no API and is manual under every policy.
 
-### Exec (2 actions)
+### Exec (1 action)
 
 | Control | Command | Notes |
 |---------|---------|-------|
 | BR-01.01 | `zizmor --fix=all --offline` | Requires external `zizmor` tool. Applies all fixes including unsafe. GitHub Actions only |
-| BR-01.02 | `zizmor --fix=all --offline` | Same command, targets branch name injection patterns |
 
-### Manual-Only (19 controls)
+### Manual-Only (18 controls)
 
 These controls provide step-by-step guidance but cannot be auto-remediated.
 
@@ -265,7 +264,6 @@ These controls provide step-by-step guidance but cannot be auto-remediated.
 | BR-05.01 | Standard dependency tooling — tool adoption is a project-level decision |
 | BR-02.02 | Assets linked to release IDs — release artifact process is project-specific |
 | DO-07.01 | Build instructions - project-specific |
-| QA-03.01 | Required status checks — which checks to require depends on CI setup |
 | QA-04.02 | Subproject security parity — requires cross-repo security review |
 | VM-01.01 | Disclosure process in SECURITY.md — content verification is judgment-based |
 | VM-04.01 | Security advisory support — GitHub platform feature, manual enablement |

@@ -7,12 +7,13 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from darnit.core.error_class import ErrorClass
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import open_in_repository, within_repository
-from darnit.trust.identity import IdentitySource, RepositoryIdentity, canonical_identity
+from darnit.trust.identity import IdentitySource, RepositoryIdentity, canonical_identity, spelled_identity
 
 logger = get_logger("utils")
 
@@ -500,9 +501,10 @@ def detect_repo_from_git(
 
     Returns:
         Dict with owner, repo, url, is_private, default_branch,
-        resolved_path, source, and identity (the remote's canonical
-        ``host/namespace/name``, or None) -- or None if detection fails
-        entirely.
+        resolved_path, source, identity (the remote's canonical
+        ``host/namespace/name``, or None), and spelled_identity (the same,
+        with the path spelled as the remote spells it) -- or None if
+        detection fails entirely.
     """
     resolved_path, error = validate_local_path(local_path)
     if error:
@@ -519,6 +521,7 @@ def detect_repo_from_git(
             "resolved_path": resolved_path,
             "source": "explicit",
             "identity": None,
+            "spelled_identity": None,
         }
 
     # Detect from git remotes
@@ -527,6 +530,7 @@ def detect_repo_from_git(
     detected_repo = None
     source = None
     identity = None
+    spelled = None
 
     for remote in remotes:
         url = _get_remote_url(remote, resolved_path)
@@ -536,6 +540,7 @@ def detect_repo_from_git(
                 detected_owner, detected_repo = parsed
                 source = remote
                 identity = canonical_identity(url)
+                spelled = spelled_identity(url)
                 break
 
     # Apply explicit overrides for partial specification
@@ -560,6 +565,7 @@ def detect_repo_from_git(
         "resolved_path": resolved_path,
         "source": source or "fallback",
         "identity": identity,
+        "spelled_identity": spelled,
     }
 
 
@@ -655,6 +661,27 @@ def get_git_commit(local_path: str) -> str | None:
     except (FileNotFoundError, OSError, subprocess.SubprocessError) as e:
         logger.debug(f"git rev-parse failed: {type(e).__name__}")
     return None
+
+
+def detect_default_branch(repo_path: str | Path) -> str:
+    """Read the full default branch name from origin/HEAD, falling back to main."""
+    try:
+        result = subprocess.run(
+            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
+            capture_output=True,
+            text=True,
+            cwd=repo_path,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "main"
+
+    if result.returncode == 0:
+        ref = result.stdout.strip()
+        prefix = "refs/remotes/origin/"
+        if ref.startswith(prefix):
+            return ref.removeprefix(prefix)
+    return "main"
 
 
 def get_git_ref(local_path: str) -> str | None:

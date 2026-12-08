@@ -16,11 +16,21 @@ darnit ships through five channels. Pick the one that matches your situation; ea
 
 If you're not sure: **`uv tool install git+https://github.com/darnitdevorg/darnit`** puts `darnit` on PATH with every plugin ([from-source.md](from-source.md)), and **`uvx --from darnit-mcp darnit`** runs the PyPI release without installing it. The package is `darnit-mcp`; the command is `darnit`. `uv tool install darnit-mcp` and `pipx install darnit-mcp` need a release after 0.1.1, the first whose `darnit-mcp` declares the `darnit` command ([#621](https://github.com/darnitdevorg/darnit/issues/621)). The other channels exist because real-world environments have constraints (no Python, locked-down CI runners, brew-only macOS workflows, agent-first usage).
 
+## Runtime prerequisites
+
+Running a live audit requires the following tools on `PATH` (unless noted for your install channel):
+
+- **`git`** — used for repository detection and git metadata checks.
+- **`gh` ([GitHub CLI](https://cli.github.com/))** — used by controls that query the GitHub API; run `gh auth login` (or set `GH_TOKEN` / `GITHUB_TOKEN`) before auditing GitHub repositories.
+- **Python 3.11 or 3.12** — required on the host for PyPI, source, shiv binary/Homebrew, and `uvx`/`pipx` plugin installs.
+
+The [container image](container.md) bundles Python, `git`, and `gh`. All other channels use `git` and `gh` from your host environment. For contributor setup (forking, cloning, and `uv sync`), see [Environment Setup](../getting-started/environment-setup.md); for running audits and MCP integration, see the [Usage Guide](../USAGE_GUIDE.md).
+
 ## What's the same across all channels
 
 - **One `darnit` command** on PATH after install. Use `darnit audit`, `darnit remediate`, `darnit list-controls`, etc.
 - **Same version, same artifact identity.** A release tag (`v0.1.0`) produces a Sigstore-signed PyPI wheel, a cosign-signed container image, four cosign-signed binaries, a Homebrew formula bump, and a Claude Code plugin zip — all derived from the same tagged commit. `darnit --version` reports the same string regardless of which channel installed it.
-- **Verifiable signing identity.** Every channel ships with a signature you can verify back to `kusari-oss/darnit`'s `release.yml` workflow. The exact verification command differs per channel; each page has it.
+- **Verifiable signing identity.** Every channel ships with a signature you can verify back to `darnitdevorg/darnit`'s `release.yml` workflow. The exact verification command differs per channel; each page has it.
 
 ## What differs
 
@@ -41,16 +51,15 @@ If you're not sure: **`uv tool install git+https://github.com/darnitdevorg/darni
 Every install page has a "Verify" section with the exact command. The common shape:
 
 ```bash
-# PyPI (Sigstore)
-python -m sigstore verify identity \
-  --bundle <bundle> \
-  --cert-identity-regexp '^https://github\.com/kusari-oss/darnit/' \
-  --cert-oidc-issuer https://token.actions.githubusercontent.com \
-  <artifact>
+# PyPI (PEP 740 attestations)
+pypi-attestations verify pypi \
+  --repository https://github.com/darnitdevorg/darnit \
+  --provenance-file <provenance.json> \
+  <wheel>
 
 # Container / binary (cosign)
 cosign verify[-blob] \
-  --certificate-identity-regexp '^https://github\.com/kusari-oss/darnit/' \
+  --certificate-identity-regexp '^https://github\.com/darnitdevorg/darnit/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   <artifact>
 ```
@@ -62,13 +71,15 @@ If any of these fail with "identity mismatch", **do not trust the artifact** —
 Occasionally a release will succeed on some channels and fail on others (PyPI succeeded, container build failed, etc.). When that happens:
 
 - The successful channels stay published — they were signed correctly.
-- A `release-failure` issue appears on the [upstream repo](https://github.com/kusari-oss/darnit/labels/release-failure) naming the failed channel.
+- A `release-failure` issue appears on the [upstream repo](https://github.com/darnitdevorg/darnit/labels/release-failure) naming the failed channel.
 - The release notes include a per-channel timing table; channels that failed or exceeded the SC-007 budget are flagged.
 
 If you're trying to use a channel that's behind, check the latest release notes and the `release-failure` label.
 
 ## See also
 
+- [Usage Guide](../USAGE_GUIDE.md) — running audits, output formats, and MCP setup
+- [Environment Setup](../getting-started/environment-setup.md) — contributor prerequisites and local workspace setup
 - [Third-party plugin packaging guide](../packaging-plugins.md) — building your own darnit-compatible plugin
 - [Maintainer release runbook](../../packaging/README.md) — for the team cutting releases
 - [Recovery procedures](../../packaging/RECOVERY.md) — per-channel partial-failure recovery
