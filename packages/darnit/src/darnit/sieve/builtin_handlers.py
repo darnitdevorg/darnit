@@ -496,19 +496,20 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
         # A missing executable and an unusable working directory both raise
         # FileNotFoundError on some platforms. Distinguish them so a bad
         # local_path is not reported as a missing tool.
+        error_evidence: dict[str, Any]
         if isinstance(exc, FileNotFoundError) and (cwd is None or os.path.isdir(cwd)):
             message = f"Command not found: {resolved_cmd[0]}"
             error_class: ErrorClass = "missing_tool"
-            evidence = {"command": resolved_cmd}
+            error_evidence = {"command": resolved_cmd}
         else:
             message = f"Command could not run in working directory {cwd!s}: {exc}"
             error_class = "unavailable"
-            evidence = {"command": resolved_cmd, "cwd": str(cwd)}
+            error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
         _log_environmental_failure(context.control_id, "exec", error_class, message)
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
             message=message,
-            evidence=evidence,
+            evidence=error_evidence,
             error_class=error_class,
         )
 
