@@ -136,6 +136,7 @@ class TestWriteReadRoundTrip:
             "level",
             "framework",
             "target",
+            "operator_config_digest",
             "results",
             "summary",
         }
@@ -516,6 +517,28 @@ class TestScopeMismatch:
         assert read_audit_cache(str(temp_git_repo), expected_target=None) is not None
         assert read_audit_cache(str(temp_git_repo), expected_target="github.com/org/trusted") is None
 
+    @pytest.mark.parametrize("digest", [None, "original-digest"])
+    def test_operator_config_digest_must_match_when_expected(
+        self, temp_git_repo, sample_results, sample_summary, digest
+    ):
+        repo = str(temp_git_repo)
+        write_audit_cache(repo, sample_results, sample_summary, 3, "openssf-baseline", operator_config_digest=digest)
+
+        assert read_audit_cache(repo, expected_operator_config_digest=digest) is not None
+        assert read_audit_cache(repo, expected_operator_config_digest="new-digest") is None
+        assert read_audit_cache(repo) is not None
+
+    def test_missing_operator_config_digest_is_a_scoped_miss(self, temp_git_repo, sample_results, sample_summary):
+        repo = str(temp_git_repo)
+        write_audit_cache(repo, sample_results, sample_summary, 3, "openssf-baseline")
+        cache_path = _get_cache_dir(repo) / CACHE_FILENAME
+        envelope = json.loads(cache_path.read_text(encoding="utf-8"))
+        del envelope["operator_config_digest"]
+        cache_path.write_text(json.dumps(envelope), encoding="utf-8")
+
+        assert read_audit_cache(repo, expected_operator_config_digest=None) is None
+        assert read_audit_cache(repo) is not None
+
     def test_unscoped_read_still_hits(self, temp_git_repo, sample_results, sample_summary):
         """Existing callers that pass no expectations are unaffected."""
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 1, "amber")
@@ -562,7 +585,9 @@ class TestFilteredDecision:
         assert audit_cache_key("/repo", None) == "audit-cache"
 
 
-def _write_full_audit(repo, results, summary, *, level=3, framework="openssf-baseline", target=None):
+def _write_full_audit(
+    repo, results, summary, *, level=3, framework="openssf-baseline", target=None, digest=None
+):
     """Write the way run_sieve_audit does: through the resolved store, under the shared key."""
     from darnit.stores.selection import resolve_stores
     from darnit.tools.audit import audit_cache_key
@@ -576,6 +601,7 @@ def _write_full_audit(repo, results, summary, *, level=3, framework="openssf-bas
             level,
             framework,
             target=target,
+            operator_config_digest=digest,
             store=bundle.cache,
             cache_key=audit_cache_key(str(repo), None),
         )
@@ -647,7 +673,7 @@ class TestFullAuditCacheRead:
         from darnit.tools.audit import read_full_audit_cache
 
         operator = _cache_operator(temp_git_repo, seconds)
-        _write_full_audit(temp_git_repo, sample_results, sample_summary, framework=framework)
+        _write_full_audit(temp_git_repo, sample_results, sample_summary, framework=framework, digest=operator.digest)
         cache_clock[0] += timedelta(seconds=age)
 
         cache = read_full_audit_cache(str(temp_git_repo), framework, level=3, operator_config=operator)

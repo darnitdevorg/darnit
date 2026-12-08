@@ -2085,7 +2085,7 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
-- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results (assuming no commit change)
+- **AND** subsequent reads of the cache from the same repository SHALL return the cached results while the entry is fresh and matches the requested scope
 - **AND** audit failure (exception before completing) SHALL NOT write to the cache
 - **AND** a post-remediation re-check (`run_sieve_audit(controls=..., write_cache=False)`, section 15.5) SHALL NOT write to the cache
 
@@ -2097,14 +2097,16 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 
 #### Requirement: The cache envelope records the audit's scope
 - **WHEN** `write_audit_cache()` is called
-- **THEN** the envelope SHALL record `framework` and `level`
+- **THEN** the envelope SHALL record `framework`, `level`, and `operator_config_digest` (null when using the built-in defaults)
 - **AND** `run_sieve_audit()` SHALL NOT write the cache for a filtered audit, so a subset of the controls is never stored where a full audit is expected
 - **AND** `run_sieve_audit()` SHALL treat an audit as filtered when it has tags, or when its caller passed `controls` without stating `cache_filtered`; a caller that passes the full control set SHALL state `cache_filtered=False`
 - **AND** the cache key SHALL be derived in one place (`audit_cache_key()`), used by the writer, the reader and the invalidation
 
 #### Requirement: A cache read may constrain the scope it accepts
-- **WHEN** `read_audit_cache()` is called with `expected_framework` or `expected_level`
+- **WHEN** `read_audit_cache()` is called with a framework, level, trust target, or operator configuration digest expectation
 - **THEN** a mismatch on any supplied expectation SHALL be treated as a cache miss
+- **AND** when a digest is expected, an entry without the digest field SHALL be a miss, even if the current configuration uses built-in defaults
+- **AND** remediation and pending-data cache reads SHALL require the current operator configuration digest
 - **AND** a caller supplying none of them SHALL be unaffected
 - **AND** an envelope whose `version` differs from `CACHE_VERSION` SHALL be a miss, since an older envelope may hold a filtered audit
 

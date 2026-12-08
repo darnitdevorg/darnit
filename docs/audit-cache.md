@@ -41,12 +41,14 @@ The cache reader checks these conditions in order:
 | Read | Missing, unreadable, or malformed entry. |
 | Format version | The saved version differs from the current cache format. |
 | Scope | The requested framework, level, or repository trust target differs. |
+| Operator configuration | The current configuration digest differs from the saved digest, or the entry is missing that field. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
 | Working tree | The checkout changed between clean and dirty. |
 
-For example, a new commit or a clean checkout becoming dirty makes the cache
-stale. A level-1 audit cannot supply cached results for level-3 remediation.
+For example, editing an operator configuration file makes the cache stale
+even if the checkout is clean and HEAD is the same. A level-1 audit cannot
+supply cached results for level-3 remediation.
 
 The working-tree check compares a boolean, not file contents. Editing an
 already-dirty checkout does not by itself invalidate the cache. Changes to

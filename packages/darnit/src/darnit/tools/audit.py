@@ -229,9 +229,8 @@ def read_full_audit_cache(
 ) -> dict[str, Any] | None:
     """Return the cached full audit of ``framework_name`` at ``level``, or None.
 
-    A cache from another framework, another level or another trust target is
-    a miss (issue #542, issue #659). A filtered audit is never cached, so it
-    cannot be returned here.
+    A cache from another framework, level, trust target or operator configuration
+    is a miss. A filtered audit is never cached, so it cannot be returned here.
     """
     from darnit.core.audit_cache import read_audit_cache
 
@@ -247,6 +246,7 @@ def read_full_audit_cache(
             expected_framework=framework_name,
             expected_level=level,
             expected_target=target,
+            expected_operator_config_digest=operator_config.digest,
             store=stores_bundle.cache,
             cache_key=cache_key,
         )
@@ -1224,6 +1224,7 @@ def run_sieve_audit(
                 level,
                 resolved_fw or "",
                 target=target,
+                operator_config_digest=operator_config.digest,
                 store=stores_bundle.cache,
                 cache_key=cache_key,
             )
