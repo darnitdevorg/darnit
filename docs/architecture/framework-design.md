@@ -2121,6 +2121,11 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - **AND** a caller supplying none of them SHALL be unaffected
 - **AND** an envelope whose `version` differs from `CACHE_VERSION` SHALL be a miss, since an older envelope may hold a filtered audit
 
+#### Requirement: Unknown working-tree state is a cache miss
+- **WHEN** Git cannot determine the working-tree state, whether from a nonzero exit, timeout, or operating-system error
+- **THEN** the state SHALL remain unknown rather than being treated as dirty
+- **AND** a cache entry written with unknown state, or read while the state is unknown, SHALL be a cache miss
+
 #### Requirement: Remediation consumes cached audit results
 - **WHEN** `remediate_audit_findings()` is called
 - **THEN** it SHALL read through the store selected by `[stores.cache]`, the same store the audit writes to

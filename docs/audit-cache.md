@@ -43,7 +43,7 @@ The cache reader checks these conditions in order:
 | Scope | The requested framework, level, or repository trust target differs. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
-| Working tree | The checkout changed between clean and dirty. |
+| Working tree | The checkout changed between clean and dirty, or the saved or current state is unknown because Git could not determine it. |
 
 For example, a new commit or a clean checkout becoming dirty makes the cache
 stale. A level-1 audit cannot supply cached results for level-3 remediation.
