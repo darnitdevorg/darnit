@@ -82,3 +82,14 @@ def test_a_lock_that_would_add_dockerfile_instructions_is_refused(change):
 def test_env_values_stay_on_their_line():
     text = environment.dockerfile(_plain_lock(env={"MSG": "a\nRUN echo injected"}))
     assert "RUN echo injected" not in text.splitlines()
+
+
+@pytest.mark.parametrize("distribution", ["rhel", "fedora", "alpine"])
+def test_a_distribution_no_resolver_covers_is_refused(distribution):
+    """Only dpkg packages are resolved, so only Debian and Ubuntu rebuild as an image (review of 2026-12-08)."""
+    lock = _plain_lock(**{"os_release.id": distribution, "os_release.version_id": "10.3"})
+    with pytest.raises(RunError, match="--host-environment"):
+        environment.dockerfile(lock)
+    assert "FROM docker.io/library/ubuntu:24.04" in environment.dockerfile(
+        _plain_lock(**{"os_release.id": "ubuntu", "os_release.version_id": "24.04"})
+    )

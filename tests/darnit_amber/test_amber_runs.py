@@ -225,3 +225,11 @@ def test_verify_is_an_mcp_tool_that_needs_the_signer(amber):
 
     outside = json.loads(verify_amber_run(art, bundle="../elsewhere", pubkey=str(amber["pub"])))
     assert outside["verified"] is False and "not inside" in outside["error"]
+
+
+@pytest.mark.parametrize("command", ["run", "rerun"])
+def test_a_run_cannot_be_made_without_a_timestamp(command):
+    """A run signed with a key and no timestamp never verifies, so the CLI does not offer it (review of 2026-12-08)."""
+    with pytest.raises(SystemExit) as exit_:
+        cli.main([command, "--no-timestamp", "--", "true"] if command == "run" else [command, "--no-timestamp"])
+    assert exit_.value.code == 2  # argparse: unrecognized argument

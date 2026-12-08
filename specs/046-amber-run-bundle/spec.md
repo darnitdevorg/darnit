@@ -55,6 +55,14 @@ Review of 2026-11-27 (rerun of a downloaded artifact, self-verification, exit co
 - Q: Can statement values reach the Dockerfile as they are? -> A: No. Each value the Dockerfile takes from a lock (distribution, version, architecture, package names and versions, paths, variable names) must match a strict pattern, or the lock is refused (FR-007).
 - Q: Does keyless stay the default? -> A: Yes; it is the right default for a researcher publishing a result. The README and the login prompt say that the certificate names the signer's email address and is recorded in Rekor, a public log whose entries cannot be edited, and that `--key` avoids this and is the only way on a machine without a browser.
 
+### Session 2026-12-08
+
+Review of 2026-12-08 (Marco's items 6-8 of 2026-11-27).
+
+- Q: Can a run be made without a timestamp? -> A: No. `--no-timestamp` is removed: a run signed with a key and no timestamp never verifies, so it could not be rerun either (FR-008).
+- Q: Which distributions can a rerun rebuild as an image? -> A: Debian and Ubuntu, whose packages the dpkg resolver names. Another distribution's packages stay unresolved and its base image may not exist (`rhel:10.3`), so `dockerfile` refuses it and `--host-environment` is the way to rerun (FR-009).
+- Q: Does the lock keep files the run itself wrote (a pip cache, /tmp)? -> A: Yes, for now; two runs on the same machine can then grade `different_environment`. Dropping files first written during the trace is a follow-up.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Record and verify a run (Priority: P1)
@@ -92,6 +100,8 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 - **FR-005**: A rerun MUST grade `drift` when an output changed or the command's exit code differs from the run's.
 - **FR-006**: A rerun MUST NOT run `git status` (or any command that runs repository-configured hooks such as `core.fsmonitor`) in the source it is given.
 - **FR-007**: `dockerfile` MUST refuse a lock with a value outside its strict pattern, rather than escape it.
+- **FR-008**: Every signature `run` makes with a key MUST carry an RFC 3161 timestamp; the CLI MUST NOT offer to omit it.
+- **FR-009**: `dockerfile` MUST refuse a lock whose distribution is not one a resolver covers (Debian, Ubuntu).
 - **FR-010**: A run of a checkout without a remote MUST be named `local`, with no part of its path.
 
 ### Key Entities
@@ -105,7 +115,7 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 
 - **SC-001**: A changed record never verifies (`tests/darnit_amber/test_amber_runs.py`).
 - **SC-002**: A rerun of an unchanged experiment reports identical results (`test_amber_runs.py`).
-- **SC-003**: A lock renders to a Dockerfile that installs the locked versions, and a lock whose values would add instructions is refused (`test_envlock.py`).
+- **SC-003**: A lock renders to a Dockerfile that installs the locked versions, and a lock whose values would add instructions is refused, as is a distribution other than Debian or Ubuntu (`test_envlock.py`).
 - **SC-004**: A rerun that exits differently with identical outputs is drift; `verify` without a named signer refuses; a rerun of a local source with a planted `core.fsmonitor` does not run it (`test_amber_runs.py`).
 
 ## Assumptions

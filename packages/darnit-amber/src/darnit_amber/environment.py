@@ -256,6 +256,11 @@ def _check_lock(lock: dict[str, Any]) -> None:
                 )
 
 
+# The distributions an image can be rebuilt for: those whose packages a resolver names (dpkg). Another
+# distribution's packages stay unresolved, and its base image may not exist (rhel:10.3), so it is refused.
+IMAGE_DISTRIBUTIONS = ("debian", "ubuntu")
+
+
 def dockerfile(lock: dict[str, Any]) -> str:
     """The lock as a Dockerfile: its distribution's base image for its platform, its packages, its variables."""
     plat, release = lock.get("platform") or {}, lock.get("os_release") or {}
@@ -264,6 +269,11 @@ def dockerfile(lock: dict[str, Any]) -> str:
     if not release.get("id") or not release.get("version_id"):
         raise RunError("the lock does not record the run's distribution (/etc/os-release)")
     _check_lock(lock)
+    if release["id"] not in IMAGE_DISTRIBUTIONS:
+        raise RunError(
+            f"an image can be rebuilt only for {' or '.join(IMAGE_DISTRIBUTIONS)} for now, not {release['id']};"
+            " pass --host-environment to rerun on this machine"
+        )
 
     by_resolver = {r: [s for s in lock["sources"] if s["resolver"] == r] for r in ("dpkg", "python", "pypi")}
     # The platform is not in FROM: build_image passes it to `docker build --platform`, which BuildKit prefers.

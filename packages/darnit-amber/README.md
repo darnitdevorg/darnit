@@ -41,7 +41,7 @@ It prints each check and exits 0 only when all pass.
 
 1. Verifies the run against the signer you name (it never runs anything from a run that does not verify).
 2. Shows the command and asks before running it. `--yes` skips the question, and is needed when stdin is not a terminal. It asks in an image too: there the command still runs with the checkout mounted and with network access, and building the image runs its install steps.
-3. Rebuilds the run's environment as a Docker image from the lock and runs the same command at the same commit inside it. `--host-environment` runs it on this machine instead, as you.
+3. Rebuilds the run's environment as a Docker image from the lock and runs the same command at the same commit inside it. `--host-environment` runs it on this machine instead, as you. Only a run on Debian or Ubuntu can be rebuilt as an image for now; for another distribution, `--host-environment` is the only way.
 4. Compares the results and the exit code.
 5. Opens a shell where it ran (`--no-shell` to skip). `--sign` also records the rerun as a signed run of its own.
 
@@ -64,7 +64,7 @@ By default a run is signed **keyless** with [Sigstore](https://www.sigstore.dev/
 
 **Keyless signing publishes who you are.** The signing certificate names the identity you signed in with (your email address, for a personal login), and the signature and certificate are recorded in [Rekor](https://docs.sigstore.dev/logging/overview/), a public transparency log. Entries in it cannot be edited or removed. If you do not want your email address in a public log, sign with a key.
 
-`--key key.pem` signs with your own key instead, and publishes nothing but a hash to the timestamp authority. It is also the only way to sign on a machine without a browser (outside CI). The bundle then carries `key.pub`, and every signature gets an RFC 3161 timestamp (`--no-timestamp` turns that off, and verify then fails).
+`--key key.pem` signs with your own key instead, and publishes nothing but a hash to the timestamp authority. It is also the only way to sign on a machine without a browser (outside CI). The bundle then carries `key.pub`, and every signature gets an RFC 3161 timestamp, which `verify` requires.
 
 `verify` and `rerun` require the signer you expect, as the researcher gave it to you:
 

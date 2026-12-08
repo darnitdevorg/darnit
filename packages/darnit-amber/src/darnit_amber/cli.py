@@ -117,12 +117,11 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument(
             "--key", type=Path, help="sign with this key (PEM) instead of keyless, as you sign in to Sigstore"
         )  # on rerun, only with --sign
-        q.add_argument("--no-timestamp", action="store_true", help="do not timestamp (verify then fails)")
 
     argv = sys.argv[1:] if argv is None else list(argv)
     command = argv[argv.index("--") + 1 :] if "--" in argv else []
     a = p.parse_args(argv[: len(argv) - len(command) - 1] if command else argv)
-    tsa = None if getattr(a, "no_timestamp", False) else TSA_URL
+    tsa = TSA_URL  # every signature with a key is timestamped: verify requires it
 
     # Run, Verify, or Rerun
     result = {}
