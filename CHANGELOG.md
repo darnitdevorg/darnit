@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `yaml_inject` remediation handler now scans past internal blank lines, comments, and column-0 sequence items when locating the end of the `insert_after` YAML block (and inserts after leading comments and `---` when `insert_after` is absent), preventing invalid YAML when workflows have blank lines inside `on:`.
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
