@@ -193,6 +193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (entry or depth limit) or meets an unrecognized file, the check runs as
   before (fixes #308).
 
+- Updated container `entrypoint.sh` subcommand dispatch and container installation docs (`docs/install/README.md`, `docs/install/container.md`, `packaging/container/README.md`) to match current `darnit` CLI subcommands (fixes #909).
+
 ### Added
 
 - `darnit harness` can use OpenAI for model judgments: set `[llm]

@@ -3,7 +3,7 @@
 # darnit container entrypoint.
 #
 # Dispatches the first positional argument:
-#   audit, serve, list, plan, profiles, validate, init, run, harness, config, install, --version, --help
+#   audit, serve, list, plan, profiles, validate, init, run, harness, config, install,trust, --version, --help
 #     → forwarded to `darnit` CLI
 #   mcp
 #     → forwarded to `darnit serve` (stdio MCP server)
@@ -20,7 +20,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 case "$1" in
-    audit|serve|list|plan|profiles|validate|init|run|harness|config|install|--version|--help|-h|-V)
+    audit|serve|list|plan|profiles|validate|init|run|harness|config|install|trust|--version|--help|-h|-V)
         exec darnit "$@"
         ;;
     mcp)
