@@ -29,6 +29,7 @@ from darnit.config.framework_schema import (
     FrameworkMetadata,
     HandlerInvocation,
     RemediationConfig,
+    TemplateConfig,
 )
 from darnit.config.merger import merge_configs
 from darnit.core import audit_cache
@@ -230,6 +231,37 @@ def test_preview_has_no_outcomes_and_writes_nothing(repo: Path) -> None:
     run = _run_block(output)
     assert run["mode"] == "preview" and run["outcomes"] == []
     assert not (repo / "CONTRIBUTING.md").exists()
+
+
+@pytest.mark.integration
+def test_preview_reports_a_template_error_and_does_not_list_it_as_would_apply(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken = FrameworkConfig(
+        metadata=FrameworkMetadata(name="openssf-baseline", display_name="Test", version="1.0"),
+        templates={"broken": TemplateConfig(content="Repository: << REOP >>\n")},
+        controls={
+            "T-BROKEN": _control(
+                _present("SUPPORT.md"),
+                RemediationConfig(
+                    handlers=[HandlerInvocation(handler="file_create", path="SUPPORT.md", template="broken")]
+                ),
+            ),
+        },
+    )
+    monkeypatch.setattr(orchestrator, "_get_framework_config", lambda: broken)
+    monkeypatch.setattr(
+        audit_cache, "read_audit_cache", lambda *_a, **_k: {"results": [{"id": "T-BROKEN", "status": "FAIL"}]}
+    )
+
+    output = orchestrator.remediate_audit_findings(local_path=str(repo), owner=OWNER, repo=REPO)
+
+    report = output.split("```json")[0]
+    assert "## Would Apply (0 remediations)" in report
+    errors = report.split("## Errors (1)")[1]
+    assert "### T-BROKEN" in errors
+    assert "template 'broken': uses an undefined variable" in errors
+    assert not (repo / "SUPPORT.md").exists()
 
 
 @pytest.mark.integration

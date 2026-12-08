@@ -11,7 +11,9 @@ You'll need the following tools installed:
 | Python | 3.11+ | Runtime (project targets 3.11/3.12) |
 | [uv](https://docs.astral.sh/uv/) | Latest | Dependency management and task runner |
 | [Git](https://git-scm.com/) | 2.x | Version control |
-| [GitHub CLI](https://cli.github.com/) (`gh`) | Latest | GitHub API access for integration tests |
+| [GitHub CLI](https://cli.github.com/) (`gh`) | Latest | GitHub API access for live audits and integration tests |
+
+For end-user install channels and audit runtime requirements, see [Runtime prerequisites](../install/README.md#runtime-prerequisites).
 
 **Platform**: macOS and Linux are the primary development platforms. Windows users should use [WSL](https://learn.microsoft.com/en-us/windows/wsl/) (Windows Subsystem for Linux).
 
@@ -56,7 +58,7 @@ This project uses a fork-based workflow. All contributions come through pull req
 
 ### 1. Fork the repository
 
-Go to [github.com/kusari-oss/darnit](https://github.com/kusari-oss/darnit) and click **Fork**.
+Go to [github.com/darnitdevorg/darnit](https://github.com/darnitdevorg/darnit) and click **Fork**.
 
 ### 2. Clone your fork
 
@@ -68,7 +70,7 @@ cd darnit
 ### 3. Add the upstream remote
 
 ```bash
-git remote add upstream https://github.com/kusari-oss/darnit.git
+git remote add upstream https://github.com/darnitdevorg/darnit.git
 ```
 
 ### 4. Verify remotes
@@ -81,8 +83,8 @@ Expected output:
 ```
 origin    https://github.com/YOUR-USERNAME/darnit.git (fetch)
 origin    https://github.com/YOUR-USERNAME/darnit.git (push)
-upstream  https://github.com/kusari-oss/darnit.git (fetch)
-upstream  https://github.com/kusari-oss/darnit.git (push)
+upstream  https://github.com/darnitdevorg/darnit.git (fetch)
+upstream  https://github.com/darnitdevorg/darnit.git (push)
 ```
 
 ## Install Dependencies

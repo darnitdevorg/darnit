@@ -964,3 +964,119 @@ def test_composite_mcp_config_preserved_through_resolution(composite_fixtures_di
     assert resolved.model_extra is not None
     assert "mcp" in resolved.model_extra
     assert resolved.model_extra["mcp"]["tools"]["audit_mcp_preserve_test"]["builtin"] == "audit"
+
+
+# ---------------------------------------------------------------------------
+# Override revalidation for nested ControlConfig models
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_override_passes_and_remediation_coerce_to_typed_models(
+    composite_fixtures_dir, fixture_source_loader, tmp_path
+):
+    """Overriding passes or remediation produces typed models usable by merge_configs()."""
+    from darnit.config.control_loader import load_controls_from_effective
+    from darnit.config.framework_schema import HandlerInvocation, RemediationConfig
+    from darnit.config.merger import merge_configs
+
+    comp_toml = tmp_path / "override-passes-remediation.toml"
+    comp_toml.write_text(
+        """
+[metadata]
+name = "test-override-passes"
+display_name = "Test: override passes and remediation"
+version = "1.0.0"
+
+[[compose]]
+source = "mock-source-a"
+include_controls = ["MOCK-AC-01.01"]
+
+[overrides."MOCK-AC-01.01"]
+passes = [{ handler = "file_exists", files = ["README.md"] }]
+remediation = { handlers = [{ handler = "file_create", path = "README.md", content = "# hi" }] }
+""",
+        encoding="utf-8",
+    )
+
+    cfg = _parse_framework_only(comp_toml)
+    resolved = resolve_composition(cfg, source_loader=fixture_source_loader)
+
+    ctrl = resolved.controls["MOCK-AC-01.01"]
+    assert ctrl.passes is not None and len(ctrl.passes) == 1
+    assert isinstance(ctrl.passes[0], HandlerInvocation)
+    assert ctrl.passes[0].handler == "file_exists"
+    assert ctrl.passes[0].model_dump().get("files") == ["README.md"]
+
+    assert isinstance(ctrl.remediation, RemediationConfig)
+    assert ctrl.remediation.handlers is not None and len(ctrl.remediation.handlers) == 1
+    assert isinstance(ctrl.remediation.handlers[0], HandlerInvocation)
+    assert ctrl.remediation.handlers[0].handler == "file_create"
+
+    # Provenance tags survive dump + revalidation.
+    assert ctrl.tags.get(_TAG_COMPOSED_FROM) == "mock-source-a"
+    assert ctrl.tags.get(_TAG_ORIGINAL_CONTROL_ID) == "MOCK-AC-01.01"
+
+    # Downstream merge + control loading must succeed (previously raised AttributeError on raw dict).
+    effective = merge_configs(resolved)
+    controls = load_controls_from_effective(effective)
+    assert len(controls) == 1
+    assert controls[0].control_id == "MOCK-AC-01.01"
+
+
+@pytest.mark.unit
+def test_override_locator_and_on_pass_coerce_to_typed_models():
+    """Extra ControlConfig model fields overridden as dicts are coerced to their schema types."""
+    from darnit.config.framework_schema import LocatorConfig, OnPassConfig
+
+    base_ctrl = ControlConfig(name="Base", description="base desc", level=1, tags={"level": 1})
+    override = OverrideBlock(
+        locator={"discover": ["SECURITY.md"], "kind": "file"},
+        on_pass={"project_update": {"security.policy.path": "SECURITY.md"}},
+    )
+
+    updated = _apply_override("TEST-01", base_ctrl, override)
+    assert isinstance(updated.locator, LocatorConfig)
+    assert updated.locator.discover == ["SECURITY.md"]
+    assert isinstance(updated.on_pass, OnPassConfig)
+    assert updated.on_pass.project_update == {"security.policy.path": "SECURITY.md"}
+
+
+@pytest.mark.unit
+def test_override_invalid_passes_rejected():
+    """Malformed passes overrides raise ValidationError during override application."""
+    base_ctrl = ControlConfig(name="Base", description="base desc", level=1, tags={"level": 1})
+
+    # Missing required `handler` field in a pass invocation
+    with pytest.raises(ValidationError, match="handler"):
+        _apply_override("TEST-01", base_ctrl, OverrideBlock(passes=[{"files": ["README.md"]}]))
+
+    # Legacy phase-bucketed dict format (caught by ControlConfig.validate_passes_format)
+    with pytest.raises(ValidationError, match="Legacy phase-bucketed"):
+        _apply_override(
+            "TEST-01",
+            base_ctrl,
+            OverrideBlock.model_construct(
+                passes={"deterministic": {"files": ["README.md"]}},
+                tags={},
+                _fields_set={"passes"},
+            ),
+        )
+
+
+@pytest.mark.unit
+def test_override_invalid_remediation_rejected():
+    """Malformed remediation overrides raise ValidationError during override application."""
+    base_ctrl = ControlConfig(name="Base", description="base desc", level=1, tags={"level": 1})
+
+    # Handler entry missing required `handler` key
+    with pytest.raises(ValidationError, match="handler"):
+        _apply_override(
+            "TEST-01",
+            base_ctrl,
+            OverrideBlock(remediation={"handlers": [{"path": "README.md"}]}),
+        )
+
+    # Wrong top-level type for remediation
+    with pytest.raises(ValidationError):
+        _apply_override("TEST-01", base_ctrl, OverrideBlock(remediation="not-a-remediation-config"))

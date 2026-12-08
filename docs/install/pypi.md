@@ -90,7 +90,7 @@ For most users, `uv tool install darnit-mcp` (or `pip install darnit-mcp` in a v
 
 - **Python 3.11 or 3.12** — older Python versions are not supported and will fail to install
 - **Network access to pypi.org** (or test.pypi.org for pre-releases)
-- Some darnit controls invoke `git` and the `gh` CLI at audit time. If you only `pip install`, you'll need to install those separately. The [container image](container.md) bundles them.
+- **`git` and `gh`** on `PATH` for live audits — see [Runtime prerequisites](README.md#runtime-prerequisites)
 
 ## Troubleshooting
 

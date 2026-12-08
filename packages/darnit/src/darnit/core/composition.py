@@ -525,7 +525,13 @@ def _apply_override(
 
     update["tags"] = merged_tags
 
-    return ControlConfig.model_validate(ctrl.model_copy(update=update))
+    # Dump and re-validate from a plain dict rather than passing a model_copy
+    # instance to model_validate(): in Pydantic v2, model_validate() on an
+    # existing instance skips field validation and nested-model coercion
+    # (leaving overridden `passes`, `remediation`, `locator`, etc. as raw dicts).
+    merged_data = ctrl.model_dump(mode="python")
+    merged_data.update(update)
+    return ControlConfig.model_validate(merged_data)
 
 
 # =============================================================================

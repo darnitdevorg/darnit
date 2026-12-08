@@ -30,10 +30,12 @@ import json
 import os
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 from darnit.core.logging import configure_logging, get_logger
+from darnit.core.utils import detect_default_branch as _detect_default_branch
 from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
@@ -93,9 +95,48 @@ def format_result_text(result: dict) -> str:
     return f"  {icon} {control_id}: {status}{pending_tag}{ec_tag} - {details}"
 
 
-def format_results_text(results: list[CheckResult], framework_name: str, show_all: bool = False) -> str:
+def audited_repository(repo_path: Path, target: str | None) -> dict[str, str]:
+    """Which repository an audit's platform checks ask about, and where that came from (#344).
+
+    ``source`` is ``"--repo"`` for the identity the operator named, the git
+    remote's name (``"origin"`` or ``"upstream"``) when it came from the
+    checkout, or ``"none"`` when no owner is known: the name is then the
+    directory's, and steps that need ``$OWNER`` report ERROR ``unavailable``.
+    """
+    from darnit.core.utils import detect_repo_from_git
+    from darnit.trust.decision import owner_repo_from_identity
+
+    if target:
+        owner, repo = owner_repo_from_identity(target)
+        return {"owner": owner, "repo": repo, "source": "--repo", "path": str(repo_path)}
+    info = detect_repo_from_git(str(repo_path))
+    if info:
+        return {"owner": info["owner"], "repo": info["repo"], "source": info["source"], "path": str(repo_path)}
+    return {"owner": "", "repo": repo_path.name, "source": "none", "path": str(repo_path)}
+
+
+def format_audited_repository(repository: dict[str, str]) -> str:
+    """One line naming the audited repository and where its identity came from."""
+    source = repository["source"]
+    if source == "none":
+        return (
+            f"Repository: {repository['path']} (no owner known: no git remote names one and --repo "
+            "was not given; platform checks that need it cannot run)"
+        )
+    origin = "--repo" if source == "--repo" else f"git remote '{source}'"
+    return f"Repository: {repository['owner']}/{repository['repo']} (from {origin}), checkout {repository['path']}"
+
+
+def format_results_text(
+    results: list[CheckResult],
+    framework_name: str,
+    show_all: bool = False,
+    repository: dict[str, str] | None = None,
+) -> str:
     """Format all results for text output."""
     lines = [f"\n=== {framework_name} Audit Results ===\n"]
+    if repository:
+        lines.append(format_audited_repository(repository) + "\n")
 
     # Group by status
     by_status = {}
@@ -285,6 +326,12 @@ def _resolve_profile_ids(profile_name: str, config: Any, controls: list) -> set[
     return profile_ids
 
 
+def _describe_filters(args: argparse.Namespace) -> str:
+    """List the --include, --exclude and --tags values the user passed."""
+    flags = (("--include", args.include), ("--exclude", args.exclude), ("--tags", ",".join(args.tags)))
+    return ", ".join(f"{flag} {value}" for flag, value in flags if value)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -347,7 +394,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 0
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
@@ -367,17 +418,20 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     # Apply filters
     controls = filter_controls(controls, filters, include_ids, exclude_ids)
-    if not controls and getattr(args, "profile", None):
-        logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+    if not controls:
+        if getattr(args, "profile", None):
+            logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     logger.info(f"Auditing {repo_path} with {len(controls)} controls")
 
-    # Detect owner/repo from git if available
-    from darnit.core.utils import detect_owner_repo
-    from darnit.trust.decision import owner_repo_from_identity
-
-    owner, repo = owner_repo_from_identity(target) if target else detect_owner_repo(str(repo_path))
+    # Detect owner/repo from git if available, and say which (#344): on a
+    # fork checkout the platform checks must visibly name the repository.
+    repository = audited_repository(repo_path, target)
+    owner, repo = repository["owner"], repository["repo"]
+    logger.info(format_audited_repository(repository))
     default_branch = _detect_default_branch(repo_path)
 
     # Delegate to canonical audit pipeline
@@ -409,14 +463,24 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     from darnit.tools.audit import audit_report_metadata
 
-    metadata = audit_report_metadata(operator_config, str(repo_path), target, config.framework_name)
+    metadata = {
+        "repository": repository,
+        **audit_report_metadata(operator_config, str(repo_path), target, config.framework_name),
+    }
 
     # Output results
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
     else:
+        # When stdout isn't an interactive console (piped, redirected to a
+        # file, or captured by a wrapper), Windows doesn't apply PEP 528's
+        # UTF-8 guarantee and Python falls back to the locale encoding
+        # (e.g. cp1252), which can't encode the status icons format_result_text
+        # uses. Replace what it can't encode instead of crashing the command.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="replace")
         sys.stdout.write(
-            format_results_text(results, config.framework_name, show_all=args.show_all) + "\n"
+            format_results_text(results, config.framework_name, show_all=args.show_all, repository=repository) + "\n"
         )
         sys.stdout.write(format_audit_metadata_text(metadata) + "\n")
 
@@ -459,7 +523,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
@@ -529,8 +597,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if total_filtered > 0:
         logger.info(f"({total_filtered} controls filtered out)")
 
-    if total_shown == 0 and profile:
-        logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+    if total_shown == 0 and total_filtered > 0:
+        if profile:
+            logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     return 0
@@ -539,6 +610,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a framework configuration file."""
     from darnit.config import load_framework_config, validate_framework_config
+    from darnit.config.control_loader import load_controls_from_framework
 
     framework_path = Path(args.framework_path)
     if not framework_path.exists():
@@ -552,6 +624,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     errors = validate_framework_config(config)
+
+    # The step rules are only checked when controls load.
+    try:
+        loaded = {control.control_id for control in load_controls_from_framework(config)}
+    except Exception as e:
+        errors.append(str(e))
+    else:
+        errors.extend(
+            f"Control '{cid}' could not be loaded (see the warning above)"
+            for cid in config.controls
+            if cid not in loaded
+        )
 
     if errors:
         logger.error(f"Validation failed with {len(errors)} error(s):")
@@ -752,6 +836,208 @@ def _local_darnit_executable() -> Path | None:
     return Path(found) if found else None
 
 
+_TOML_SECTION_RE = re.compile(
+    r'^\s*\[\[?\s*(?P<name>(?:[A-Za-z0-9_-]+|"[^"]*"|\'[^\']*\')'
+    r'(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|\'[^\']*\'))*)\s*\]\]?\s*(?:#.*)?$'
+)
+_TOML_KEY_PART_RE = re.compile(r'"[^"]*"|\'[^\']*\'|[A-Za-z0-9_-]+')
+
+
+def _codex_home() -> Path:
+    codex_home = os.environ.get("CODEX_HOME", "").strip()
+    return Path(codex_home) if codex_home else Path.home() / ".codex"
+
+
+def _toml_str(value: str) -> str:
+    # json.dumps(..., ensure_ascii=True) emits UTF-16 surrogates for non-BMP characters, which TOML rejects.
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _render_codex_darnit_section(darnit_entry: dict[str, Any]) -> str:
+    args_toml = ", ".join(_toml_str(arg) for arg in darnit_entry["args"])
+    return f"[mcp_servers.darnit]\ncommand = {_toml_str(darnit_entry['command'])}\nargs = [{args_toml}]\n"
+
+
+def _replace_codex_darnit_section(text: str, data: dict[str, Any], darnit_entry: dict[str, Any]) -> str:
+    existing_mcp = data.get("mcp_servers", {})
+    if not isinstance(existing_mcp, dict):
+        raise ValueError("'mcp_servers' in settings file is not a TOML table")
+
+    rendered = _render_codex_darnit_section(darnit_entry)
+    if not text:
+        new_text = rendered
+    else:
+        blocks: list[tuple[bool, list[str]]] = []
+        current_is_darnit = False
+        current_lines: list[str] = []
+        for line in text.splitlines(keepends=True):
+            match = _TOML_SECTION_RE.match(line)
+            if match is not None:
+                if current_lines:
+                    blocks.append((current_is_darnit, current_lines))
+                parts = [p.strip("\"'") for p in _TOML_KEY_PART_RE.findall(match.group("name"))]
+                current_is_darnit = parts[:2] == ["mcp_servers", "darnit"]
+                current_lines = [line]
+            else:
+                current_lines.append(line)
+        if current_lines:
+            blocks.append((current_is_darnit, current_lines))
+
+        if not any(is_darnit for is_darnit, _ in blocks):
+            if "darnit" in existing_mcp:
+                raise ValueError("mcp_servers.darnit is not a [mcp_servers.darnit] table; edit it by hand")
+            sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+            new_text = f"{text}{sep}{rendered}"
+        else:
+            out: list[str] = []
+            replaced = False
+            has_later_non_darnit = [
+                any(not later_darnit for later_darnit, _ in blocks[idx + 1 :]) for idx in range(len(blocks))
+            ]
+            for idx, (is_darnit, block_lines) in enumerate(blocks):
+                if not is_darnit:
+                    out.extend(block_lines)
+                elif not replaced:
+                    out.append(rendered + ("\n" if has_later_non_darnit[idx] else ""))
+                    replaced = True
+            new_text = "".join(out)
+
+    new_data = tomllib.loads(new_text)
+    expected = {**data, "mcp_servers": {**existing_mcp, "darnit": darnit_entry}}
+    if new_data != expected:
+        raise ValueError("editing mcp_servers.darnit would alter other settings; edit it by hand")
+    return new_text
+
+
+def _install_codex_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
+    import shutil
+
+    text = ""
+    data: dict[str, Any] = {}
+    if settings_path.exists():
+        text = settings_path.read_text(encoding="utf-8")
+        try:
+            data = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as e:
+            logger.error(f"Invalid TOML in settings file: {settings_path}: {e}")
+            return False
+
+    existing_mcp = data.get("mcp_servers", {})
+    if not isinstance(existing_mcp, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp_servers' is not a table")
+        return False
+
+    if "darnit" in existing_mcp and not force:
+        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+        if response not in {"y", "yes"}:
+            logger.info("Install cancelled.")
+            return False
+
+    try:
+        new_text = _replace_codex_darnit_section(text, data, darnit_entry)
+    except ValueError as e:
+        logger.error(f"Failed to update settings file {settings_path}: {e}")
+        return False
+
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
+
+    try:
+        settings_path.write_text(new_text, encoding="utf-8")
+    except OSError as e:
+        logger.error(f"Failed to write settings file: {e}")
+        return False
+
+    return True
+
+
+def _opencode_config_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    return (Path(xdg) if xdg else Path.home() / ".config") / "opencode"
+
+
+def _opencode_settings_path(config_dir: Path) -> Path:
+    json_path = config_dir / "opencode.json"
+    jsonc_path = config_dir / "opencode.jsonc"
+    if not json_path.exists() and jsonc_path.exists():
+        return jsonc_path
+    return json_path
+
+
+_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
+_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
+
+
+def _loads_jsonc(text: str) -> Any:
+    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    normalized = _JSONC_TRAILING_COMMA_RE.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments
+    )
+    return json.loads(normalized)
+
+
+_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
+_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
+
+
+def _loads_jsonc(text: str) -> Any:
+    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    normalized = _JSONC_TRAILING_COMMA_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments)
+    return json.loads(normalized)
+
+
+def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
+    import shutil
+
+    config: dict[str, Any] = {}
+    if settings_path.exists():
+        raw = settings_path.read_text(encoding="utf-8")
+        try:
+            loaded = _loads_jsonc(raw) if settings_path.suffix == ".jsonc" else json.loads(raw)
+        except json.JSONDecodeError as e:
+            logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+            return False
+        if not isinstance(loaded, dict):
+            logger.error(f"Failed to update settings file {settings_path}: root value is not a JSON object")
+            return False
+        config = loaded
+
+    mcp = config.get("mcp", {})
+    if not isinstance(mcp, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp' is not an object")
+        return False
+    servers = mcp.get("servers", {})
+    if not isinstance(servers, dict):
+        logger.error(f"Failed to update settings file {settings_path}: 'mcp.servers' is not an object")
+        return False
+
+    if ("darnit" in servers or "darnit" in mcp) and not force:
+        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+        if response not in {"y", "yes"}:
+            logger.info("Install cancelled.")
+            return False
+
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
+
+    mcp_section = config.setdefault("mcp", {})
+    mcp_section.pop("darnit", None)
+    mcp_section.setdefault("servers", {})["darnit"] = {
+        "type": "local",
+        "command": [darnit_entry["command"], *darnit_entry["args"]],
+    }
+
+    try:
+        settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    except Exception as e:
+        logger.error(f"Failed to write settings file: {e}")
+        return False
+
+    return True
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     """Install darnit MCP server config and skills into a supported client."""
     import shutil
@@ -788,81 +1074,97 @@ def cmd_install(args: argparse.Namespace) -> int:
         }
     logger.info("Registering MCP server command: %s %s", darnit_entry["command"], " ".join(darnit_entry["args"]))
 
-    if args.client in ("claude", "claude-code"):
-        if args.project:
-            settings_path = Path.cwd() / ".mcp.json"
-            logger.warning(
-                "Writing a project-scoped MCP registration to %s. Anyone who can change this "
-                "repository can change how darnit is launched for it, including which operator "
-                "configuration it reads. Registering at user scope (the default, without --project) "
-                "is recommended.",
-                settings_path,
-            )
-        else:
-            settings_path = Path.home() / ".claude.json"
-    elif args.client == "claude-desktop":
-        if sys.platform == "darwin":
-            base = Path.home() / "Library" / "Application Support" / "Claude"
-        elif sys.platform == "win32":
-            base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "Claude"
-        else:
-            base = Path.home() / ".config" / "Claude"
-        settings_path = base / "claude_desktop_config.json"
-    else:  # cursor
-        settings_path = Path.home() / ".cursor" / "mcp.json"
+    if args.client == "codex":
+        settings_path = _codex_home() / "config.toml"
+        if not _install_codex_mcp_config(settings_path, darnit_entry, force=args.force):
+            return 1
+    elif args.client == "opencode":
+        settings_path = _opencode_settings_path(_opencode_config_dir())
+        if not _install_opencode_mcp_config(settings_path, darnit_entry, force=args.force):
+            return 1
+    else:
+        if args.client in ("claude", "claude-code"):
+            if args.project:
+                settings_path = Path.cwd() / ".mcp.json"
+                logger.warning(
+                    "Writing a project-scoped MCP registration to %s. Anyone who can change this "
+                    "repository can change how darnit is launched for it, including which operator "
+                    "configuration it reads. Registering at user scope (the default, without --project) "
+                    "is recommended.",
+                    settings_path,
+                )
+            else:
+                settings_path = Path.home() / ".claude.json"
+        elif args.client == "claude-desktop":
+            if sys.platform == "darwin":
+                base = Path.home() / "Library" / "Application Support" / "Claude"
+            elif sys.platform == "win32":
+                base = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "Claude"
+            else:
+                base = Path.home() / ".config" / "Claude"
+            settings_path = base / "claude_desktop_config.json"
+        else:  # cursor
+            settings_path = Path.home() / ".cursor" / "mcp.json"
 
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
 
-    config = {}
-    if settings_path.exists():
+        config: dict[str, Any] = {}
+        if settings_path.exists():
+            try:
+                config = json.loads(settings_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as e:
+                logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+                return 1
+
+            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+            shutil.copy2(settings_path, backup_path)
+
+        mcp_servers = config.setdefault("mcpServers", {})
+
+        if "darnit" in mcp_servers and not args.force:
+            response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
+            if response not in {"y", "yes"}:
+                logger.info("Install cancelled.")
+                return 1
+
+        mcp_servers["darnit"] = darnit_entry
+
         try:
-            config = json.loads(settings_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
+            json.dumps(config)  # validate before write
+            settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Failed to write settings file: {e}")
             return 1
-
-        backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
-        shutil.copy2(settings_path, backup_path)
-
-    mcp_servers = config.setdefault("mcpServers", {})
-
-    if "darnit" in mcp_servers and not args.force:
-        response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
-        if response not in {"y", "yes"}:
-            logger.info("Install cancelled.")
-            return 1
-
-    mcp_servers["darnit"] = darnit_entry
-
-    try:
-        json.dumps(config)  # validate before write
-        settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    except Exception as e:
-        logger.error(f"Failed to write settings file: {e}")
-        return 1
 
     logger.info(f"✓ Installed darnit MCP server config in {settings_path}")
 
     # Install skills
-    if not args.mcp_only and args.client in ("claude", "claude-code"):
-        if args.project:
-            skills_target = Path.cwd() / ".claude" / "skills"
-            logger.info(f"Installing skills (project) → {skills_target}")
-        else:
-            skills_target = Path.home() / ".claude" / "skills"
-            logger.info(f"Installing skills (global) → {skills_target}")
+    skills_target: Path | None = None
+    if args.client in ("claude", "claude-code"):
+        skills_target = (Path.cwd() if args.project else Path.home()) / ".claude" / "skills"
+    elif args.client == "codex":
+        skills_target = _codex_home() / "skills"
+    elif args.client == "cursor":
+        skills_target = Path.home() / ".cursor" / "skills"
+    elif args.client == "opencode":
+        skills_target = _opencode_config_dir() / "skills"
 
-        count = _install_skills(skills_target, force=args.force)
-        if count > 0:
-            logger.info(f"✓ Installed {count} skill(s)")
-        elif count == 0:
-            logger.info("  No new skills to install")
-    elif args.mcp_only:
-        logger.info("  Skipping skill installation (--mcp-only)")
+    if skills_target is not None:
+        if args.mcp_only:
+            logger.info("  Skipping skill installation (--mcp-only)")
+        else:
+            scope = "project" if args.project and args.client in ("claude", "claude-code") else "global"
+            logger.info(f"Installing skills ({scope}) → {skills_target}")
+            count = _install_skills(skills_target, force=args.force)
+            if count > 0:
+                logger.info(f"✓ Installed {count} skill(s)")
+            elif count == 0:
+                logger.info("  No new skills to install")
+            logger.info("Skills available: /darnit-audit, /darnit-data, /darnit-comply, /darnit-remediate")
 
     logger.info("Next step: restart your AI client and use the configured MCP server.")
-    logger.info("Skills available: /darnit-audit, /darnit-data, /darnit-comply, /darnit-remediate")
     return 0
+
 
 # Safety ceiling on audit<->collect_context rounds. Each iteration resolves ALL
 # pending questions in one batch (the answers comprehension in cmd_run), so this
@@ -893,6 +1195,8 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
         if result.get("status") == "skipped":
             body.append(f"skipped: {result.get('reason', '')}")
         elif not applied:
+            if "template_error" in result.get("details", {}):
+                body.append(f"error: {result.get('message', '')}")
             for item in result.get("plan", []):
                 for change in item["file_changes"]:
                     if change["action"] == "none":
@@ -1013,12 +1317,16 @@ def cmd_run(args: argparse.Namespace) -> int:
                 from darnit.remediation.platform import terminal_approver
 
                 approver = terminal_approver(state.local_path) if feedback_mode == "interactive" else None
-                state = remediate(
-                    state,
-                    dry_run=not args.apply,
-                    approver=approver,
-                    item_approver=approver.approve_item if approver is not None else None,
-                )
+                try:
+                    state = remediate(
+                        state,
+                        dry_run=not args.apply,
+                        approver=approver,
+                        item_approver=approver.approve_item if approver is not None else None,
+                    )
+                finally:
+                    if approver is not None:
+                        approver.close()
                 break
             else:  # "audit" (no results) or "end"
                 break
@@ -1114,9 +1422,11 @@ def cmd_harness(args: argparse.Namespace) -> int:
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
+        from darnit.core.terminal import open_tty_streams
+
         try:
-            _tty_probe = open("/dev/tty", "r+", buffering=1, encoding="utf-8")  # noqa: SIM115
-            _tty_probe.close()
+            with open_tty_streams():
+                pass
         except OSError as exc:
             _emit_exit_summary(
                 "setup_error, interactive channel unavailable "
@@ -1265,6 +1575,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         from darnit.server import create_server
+        from darnit.server.stdin_isolation import isolate_stdin
     except ImportError:
         logger.error("MCP server dependencies not installed. Run: pip install mcp")
         return 1
@@ -1288,6 +1599,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         try:
             server = create_server(config_path, **launch)
             logger.info(f"Starting MCP server from {config_path}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1332,6 +1644,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return 1
             server = create_server(str(framework_path), **launch)
             logger.info(f"Starting MCP server with framework: {framework_name}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1471,30 +1784,6 @@ def cmd_config_migrate(args: argparse.Namespace) -> int:
     )
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
-
-
-# Helpers
-
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            # refs/remotes/origin/main -> main
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
 
 
 # Main Entry Point
@@ -1890,13 +2179,13 @@ def create_parser() -> argparse.ArgumentParser:
     # install command
     install_parser = subparsers.add_parser(
         "install",
-        help="Configure MCP server in Claude Code or Cursor",
+        help="Configure MCP server in Claude Code, Codex, Cursor, or OpenCode",
     )
     install_parser.add_argument(
         "--client",
-        choices=["claude-code", "claude-desktop", "claude", "cursor"],
+        choices=["claude-code", "claude-desktop", "claude", "codex", "cursor", "opencode"],
         default="claude-code",
-        help="Client to configure (default: claude-code). 'claude' is deprecated — use claude-code or claude-desktop." ,
+        help="Client to configure (default: claude-code). 'claude' is deprecated — use claude-code or claude-desktop.",
     )
     install_parser.add_argument(
         "--force",

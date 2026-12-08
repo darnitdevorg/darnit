@@ -601,6 +601,19 @@ def _apply_declarative_remediation(
                 "declarative": True,
             }
 
+        if dry_run and "template_error" in result.details:
+            # Raised while planning: nothing of this remediation would run, so
+            # the preview reports the error instead of listing it (#152).
+            return {
+                "control_id": control_id,
+                "status": "error",
+                "description": description,
+                "controls": [control_id],
+                "message": result.message,
+                "details": result.details,
+                "declarative": True,
+            }
+
         plan_items = [item.model_dump(mode="json") for item in result.plan]
         if enhance_with_llm and (dry_run or result.needs_approval):
             planned_changes = [c for item in result.plan for c in item.file_changes]
@@ -2047,7 +2060,23 @@ def _consultation_lines(results: list[dict[str, Any]]) -> list[str]:
         md += [consultation.get("instructions", ""), ""]
         findings = consultation.get("findings_to_review", [])
         high_medium = [f for f in findings if f.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")]
-        if high_medium:
+        batches = [
+            b
+            for b in consultation.get("review_batches", [])
+            if b.get("severity_band") in ("CRITICAL", "HIGH", "MEDIUM")
+        ]
+        if batches:
+            # One entry per query and file, so a repeated pattern is reviewed once.
+            md += [f"### Findings requiring review ({len(high_medium)} in {len(batches)} groups)", ""]
+            for b in batches:
+                lines = ", ".join(str(n) for n in b["lines"])
+                md.append(
+                    f"- **{b['severity_band']}** | `{b['file']}` lines {lines} | {b['title']} ({b['count']} findings)"
+                )
+                if b.get("review_hint"):
+                    md.append(f"  - *{b['review_hint']}*")
+            md.append("")
+        elif high_medium:
             md += [f"### Findings requiring review ({len(high_medium)})", ""]
             for f in high_medium:
                 md.append(f"- **{f['severity_band']}** | `{f['location']}` | {f['title']}")

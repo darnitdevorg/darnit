@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -562,9 +563,11 @@ def run_fixture(fixture: Fixture, framework: Framework) -> FixtureRun:
         home.mkdir()
         bin_dir = scratch / "bin"
         bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(f"#!{sys.executable}\n{_GH_STUB}", encoding="utf-8")
-        gh.chmod(0o755)
+        stub_path = bin_dir / "gh.py"
+        stub_path.write_text(_GH_STUB, encoding="utf-8")
+        write_stand_in_tool(
+            bin_dir, "gh", script=f'exec {shlex.quote(sys.executable)} -I {shlex.quote(str(stub_path))} "$@"'
+        )
         _write_tools(bin_dir, fixture.tools)
         recordings = fixture.recordings()
         recordings_path = scratch / "platform.json"
