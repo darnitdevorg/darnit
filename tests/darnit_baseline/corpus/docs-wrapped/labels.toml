@@ -1,0 +1,26 @@
+[fixture]
+description = "Line-wrapped RST prose and .github/CONTRIBUTING.md covering all six fail_on_miss documentation controls (#702)"
+
+[labels."OSPS-DO-03.02"]
+expected = "PASS"
+why = "README.rst gives release signature verification instructions wrapped across lines."
+
+[labels."OSPS-DO-04.01"]
+expected = "PASS"
+why = ".github/CONTRIBUTING.md defines support scope and duration wrapped across lines."
+
+[labels."OSPS-DO-05.01"]
+expected = "PASS"
+why = "README.rst states the end-of-support policy wrapped across a newline."
+
+[labels."OSPS-DO-06.01"]
+expected = "PASS"
+why = "README.rst documents dependency pinning and updates wrapped across lines."
+
+[labels."OSPS-QA-06.02"]
+expected = "PASS"
+why = "README.rst documents how and when tests run wrapped across lines."
+
+[labels."OSPS-SA-01.01"]
+expected = "PASS"
+why = ".github/CONTRIBUTING.md describes system components, actors, and data flow wrapped across lines."

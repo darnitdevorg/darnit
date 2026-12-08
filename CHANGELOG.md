@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OpenSSF Baseline `fail_on_miss` documentation patterns (`OSPS-DO-03.02`, `DO-04.01`, `DO-05.01`, `DO-06.01`, `QA-06.02`, and `SA-01.01`) now match line-wrapped prose within a single paragraph without cross-paragraph false matches, prioritize dedicated topic documents under `$RESOLVED_FILES`, and include `CONTRIBUTING.*`/`.github/CONTRIBUTING.*`/`docs/CONTRIBUTING.*` on `OSPS-DO-04.01` and `OSPS-SA-01.01` (refs #702).
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
