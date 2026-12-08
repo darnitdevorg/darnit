@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- At apply time, verify that every previewable item's fresh plan digest was
+  approved, refusing any item whose plan diverged with an `unchanged` outcome and
+  reason `stale_preview`, preventing apply from writing unreviewed content;
+  multi-control preview runs plan against a scratch tree so earlier planned
+  changes are reflected in subsequent controls without touching the repository
+  (fixes #699).
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
