@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   multi-control preview runs plan against a scratch tree so earlier planned
   changes are reflected in subsequent controls without touching the repository
   (fixes #699).
+- `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
+- OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
+- `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
+- The threat model's ranking no longer loops forever when the findings fall into two STRIDE categories in similar numbers: the diversity rebalance promotes a finding only if its category stays at or under the threshold, so `generate_threat_model` and the threat model remediation return (fixes #855).
+- Audits preserve the full default branch name when it contains a slash, such as `release/1.x`.
 - Composite framework overrides on nested `ControlConfig` fields (`passes`, `remediation`, `locator`, `on_pass`) now revalidate from a dumped dictionary instead of `model_copy()`, coercing raw TOML dicts into typed models so `merge_configs()` and `darnit audit` no longer fail with `AttributeError` and invalid override payloads fail validation on load (fixes #868).
 - Update stale `kusari-oss/darnit` references to `darnitdevorg/darnit` across package metadata manifests, container documentation, install guides, and recovery runbooks, setting canonical Homepage, Repository, and Issues URLs for future PyPI releases (fixes #583).
 - In the `llm_eval` handler, support `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints` to select the prompt by scanning each included file's full content (independently of the 10KB model context cap), and configure `OSPS-SA-03.02` with `generated_marker = "<!-- darnit:verification-prompt-block -->"` so human-authored threat models are judged on coverage and specificity while long generated threat models still select the generator prompt (fixes #651).
@@ -48,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and
   single-file Markdown drafts, falling back to git remotes (`origin`, `upstream`)
   and directory basename only when no identity is given (fixes #754).
+- `darnit audit` and `darnit plan` now exit 1 with an error when `--include`, `--exclude` or `--tags` leave no controls, instead of printing zero results and exiting 0. This was already the case when `--profile` was used (fixes #856).
 - Interactive terminal channels (`darnit harness --interactive`, the terminal approver) now open `/dev/tty` as separate read and write streams. The previous read-write open failed on real terminals with "File or stream is not seekable". (Fixes [#825](https://github.com/darnitdevorg/darnit/issues/825).)
 - Expose `extra_excludes` on `generate_threat_model` and configure `extra_excludes = ["docs", "examples"]` on `OSPS-SA-03.02` in `openssf-baseline.toml` (fixes #161).
 - `darnit audit` text output no longer crashes with `UnicodeEncodeError` when
@@ -195,6 +201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shell scripts and otherwise only non-code files; if the scan is cut short
   (entry or depth limit) or meets an unrecognized file, the check runs as
   before (fixes #308).
+- On Windows, `git` no longer hangs when `darnit serve` starts it: child processes get the null device as stdin instead of the MCP input pipe.
 
 ### Added
 

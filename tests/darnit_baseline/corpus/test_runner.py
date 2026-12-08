@@ -10,6 +10,7 @@ only for that fixture.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -201,6 +202,24 @@ def test_platform_recordings_are_served_offline(framework: Framework, corpus: Pa
     assert results[("public", "SYN-04")].concluded_by == "exec"
     assert results[("unrecorded", "SYN-03")].status == "ERROR"
     assert results[("unrecorded", "SYN-04")].status != "PASS"
+
+
+def test_gh_stub_runs_when_the_python_path_has_a_space(
+    framework: Framework, corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A space in the interpreter's path must not stop the gh stub from starting (#892)."""
+    spaced = tmp_path / "with space"
+    spaced.mkdir()
+    python = spaced / "python"
+    python.symlink_to(sys.executable)
+    monkeypatch.setattr(sys, "executable", str(python))
+    recorded = '[fixture.platform."/repos/$OWNER/$REPO"]\nstatus = 200\nbody = { private = false }\n\n'
+    _fixture(corpus, "public", recorded + _label("SYN-04", "PASS"))
+
+    results = {(c.fixture, c.control_id): c for c in run_corpus(framework, corpus).controls}
+
+    assert results[("public", "SYN-04")].status == "PASS"
+    assert results[("public", "SYN-04")].concluded_by == "exec"
 
 
 def test_stand_in_tools_are_first_on_path(framework: Framework, corpus: Path) -> None:

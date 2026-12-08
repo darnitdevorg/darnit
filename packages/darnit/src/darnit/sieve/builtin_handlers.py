@@ -650,6 +650,33 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
+def _evaluate_boolean_cel_expr(
+    expr: str, cel_context: dict[str, Any]
+) -> tuple[bool | None, str | None]:
+    """Evaluate a step's CEL ``expr`` and require a boolean result (feature 044 FR-001).
+
+    Returns ``(verdict, error)``:
+    - On success with a boolean value: ``(bool_value, None)``.
+    - On import failure, compilation/syntax error, runtime evaluation error,
+      or a non-boolean result: ``(None, error_message)``.
+    """
+    try:
+        from .cel_evaluator import evaluate_cel
+    except Exception as err:  # noqa: BLE001 - CEL evaluator import surprise
+        return None, f"CEL evaluator unavailable: {err}"
+
+    try:
+        cel_result = evaluate_cel(expr, cel_context)
+    except Exception as err:  # noqa: BLE001 - syntax/compilation/runtime failures are evaluation errors
+        return None, f"{type(err).__name__}: {err}"
+
+    if not cel_result.success:
+        return None, str(cel_result.error or "evaluation failed")
+    if not isinstance(cel_result.value, bool):
+        return None, f"expr evaluated to {type(cel_result.value).__name__}, not a boolean"
+    return cel_result.value, None
+
+
 def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Call the platform API through ``gh api`` and decide from the HTTP status.
 
@@ -722,12 +749,11 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 confidence=1.0,
                 evidence=evidence,
             )
-        from .cel_evaluator import evaluate_cel
-
         evidence["expr"] = expr
-        cel_result = evaluate_cel(expr, {"response": response})
-        if not cel_result.success:
-            message = f"Could not evaluate expr over the response from {endpoint}: {cel_result.error}"
+        verdict, expr_error = _evaluate_boolean_cel_expr(expr, {"response": response})
+        if expr_error is not None:
+            evidence["expr_error"] = expr_error
+            message = f"Could not evaluate expr over the response from {endpoint}: {expr_error}"
             _log_environmental_failure(context.control_id, "gh_api", "evaluation", message)
             return HandlerResult(
                 status=HandlerResultStatus.ERROR,
@@ -735,7 +761,7 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 evidence=evidence,
                 error_class="evaluation",
             )
-        if cel_result.value:
+        if verdict:
             return HandlerResult(
                 status=HandlerResultStatus.PASS,
                 message=f"Platform API response for {endpoint} satisfies expr",
@@ -1988,12 +2014,17 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     evidence = {"mcp_calls": [invocation_record], "result": raw_response}
 
     if expr:
+        evidence["expr"] = expr
         cel_ok, cel_value, cel_error = _eval_cel_over_result(expr, raw_response)
         if not cel_ok:
+            evidence["expr_error"] = cel_error
+            message = f"MCP expr evaluation failed: {cel_error}"
+            _log_environmental_failure(context.control_id, "mcp", "evaluation", message)
             return HandlerResult(
                 status=HandlerResultStatus.ERROR,
-                message=f"MCP expr evaluation failed: {cel_error}",
+                message=message,
                 evidence=evidence,
+                error_class="evaluation",
             )
         if cel_value:
             return HandlerResult(
@@ -2056,22 +2087,17 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
 
 def _eval_cel_over_result(
     expr: str, raw_response: dict[str, Any]
-) -> tuple[bool, Any, str | None]:
-    """Evaluate ``expr`` against ``{"result": raw_response}``.
+) -> tuple[bool, bool | None, str | None]:
+    """Evaluate ``expr`` against ``{"result": raw_response}``, requiring a boolean result.
 
-    Returns ``(ok, value, error)``. ``ok=False`` means evaluation itself
-    failed (surface as ERROR); ``ok=True`` means it produced a value that
-    the caller interprets as truthy/falsy.
+    Returns ``(ok, value, error)``. ``ok=False`` means compilation or evaluation
+    failed or produced a non-boolean value (surface as ERROR with class
+    ``evaluation``); ``ok=True`` means ``value`` is a ``bool``.
     """
-    try:
-        from .cel_evaluator import evaluate_cel
-    except Exception as err:  # noqa: BLE001 - CEL evaluator import surprise
-        return False, None, f"CEL evaluator unavailable: {err}"
-
-    cel_result = evaluate_cel(expr, {"result": raw_response})
-    if not cel_result.success:
-        return False, None, str(cel_result.error)
-    return True, cel_result.value, None
+    verdict, expr_error = _evaluate_boolean_cel_expr(expr, {"result": raw_response})
+    if expr_error is not None:
+        return False, None, expr_error
+    return True, verdict, None
 
 
 # =============================================================================
