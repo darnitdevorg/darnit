@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from darnit.core.logging import configure_logging, get_logger
+from darnit.core.utils import detect_default_branch as _detect_default_branch
 from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
@@ -325,6 +326,12 @@ def _resolve_profile_ids(profile_name: str, config: Any, controls: list) -> set[
     return profile_ids
 
 
+def _describe_filters(args: argparse.Namespace) -> str:
+    """List the --include, --exclude and --tags values the user passed."""
+    flags = (("--include", args.include), ("--exclude", args.exclude), ("--tags", ",".join(args.tags)))
+    return ", ".join(f"{flag} {value}" for flag, value in flags if value)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -411,8 +418,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     # Apply filters
     controls = filter_controls(controls, filters, include_ids, exclude_ids)
-    if not controls and getattr(args, "profile", None):
-        logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+    if not controls:
+        if getattr(args, "profile", None):
+            logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     logger.info(f"Auditing {repo_path} with {len(controls)} controls")
@@ -587,8 +597,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if total_filtered > 0:
         logger.info(f"({total_filtered} controls filtered out)")
 
-    if total_shown == 0 and profile:
-        logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+    if total_shown == 0 and total_filtered > 0:
+        if profile:
+            logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     return 0
@@ -597,6 +610,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a framework configuration file."""
     from darnit.config import load_framework_config, validate_framework_config
+    from darnit.config.control_loader import load_controls_from_framework
 
     framework_path = Path(args.framework_path)
     if not framework_path.exists():
@@ -610,6 +624,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     errors = validate_framework_config(config)
+
+    # The step rules are only checked when controls load.
+    try:
+        loaded = {control.control_id for control in load_controls_from_framework(config)}
+    except Exception as e:
+        errors.append(str(e))
+    else:
+        errors.extend(
+            f"Control '{cid}' could not be loaded (see the warning above)"
+            for cid in config.controls
+            if cid not in loaded
+        )
 
     if errors:
         logger.error(f"Validation failed with {len(errors)} error(s):")
@@ -1549,6 +1575,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         from darnit.server import create_server
+        from darnit.server.stdin_isolation import isolate_stdin
     except ImportError:
         logger.error("MCP server dependencies not installed. Run: pip install mcp")
         return 1
@@ -1572,6 +1599,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         try:
             server = create_server(config_path, **launch)
             logger.info(f"Starting MCP server from {config_path}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1616,6 +1644,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return 1
             server = create_server(str(framework_path), **launch)
             logger.info(f"Starting MCP server with framework: {framework_name}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1755,30 +1784,6 @@ def cmd_config_migrate(args: argparse.Namespace) -> int:
     )
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
-
-
-# Helpers
-
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            # refs/remotes/origin/main -> main
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
 
 
 # Main Entry Point

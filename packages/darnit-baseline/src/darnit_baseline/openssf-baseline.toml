@@ -522,6 +522,7 @@ collaborator invitations separately.
 # Non-owners cannot read default_repository_permission; auth_fields surfaces
 # this as an auth error instead of failing evaluation.
 [[controls."OSPS-AC-02.01".passes]]
+when = { github_owner_type = "Organization" }
 handler = "gh_api"
 endpoint = "/orgs/$OWNER"
 expr = 'response.body.default_repository_permission in ["none", "read"]'
