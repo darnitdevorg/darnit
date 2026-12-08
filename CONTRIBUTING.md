@@ -231,6 +231,15 @@ See the [Testing Guide](docs/getting-started/testing.md) for details.
 - Document public APIs and interfaces
 - Include examples where helpful
 
+### Changelog
+
+Don't edit `CHANGELOG.md`. Add your entry as its own file,
+`changes/<PR number>.<type>.md`, where `<type>` is `added`, `changed`,
+`deprecated`, `removed`, `fixed` or `security`. The release collects these
+files into `CHANGELOG.md`, so open pull requests never conflict over it. CI
+requires one when a pull request changes `packages/`. See
+[changes/README.md](changes/README.md).
+
 ## Questions?
 
 If you have questions, feel free to:

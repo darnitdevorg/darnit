@@ -1,0 +1,40 @@
+name: Changelog
+
+# Pull requests add changes/<number>.<type>.md instead of editing CHANGELOG.md
+# (changes/README.md). A separate workflow so that adding or removing the
+# skip-changelog label reruns only this check.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  fragments:
+    name: Changelog fragment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The merge commit of the pull request; its first parent is the base.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Check the changelog fragments
+        env:
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          if [ "$SKIP" = "true" ]; then
+            python scripts/changelog.py check --base HEAD^1 --fragment-optional
+          else
+            python scripts/changelog.py check --base HEAD^1
+          fi

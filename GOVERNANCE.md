@@ -76,7 +76,7 @@ The following thresholds apply to routine PR activity. Changes to *governance it
 ## Release Process
 
 1. Update version in `pyproject.toml` files
-2. Update CHANGELOG.md with release notes
+2. Collect the changelog fragments into CHANGELOG.md (`python scripts/changelog.py collect X.Y.Z`; see `changes/README.md`)
 3. Create GitHub Release with tag
 4. Automated PyPI publish via CI (when enabled)
 

@@ -114,14 +114,19 @@ Configure the same Trusted Publisher entries on TestPyPI. Release-candidate tags
    - `packages/darnit-gittuf/pyproject.toml`
    - `packages/darnit-amber/pyproject.toml`
    - `packages/darnit-reproducibility/pyproject.toml` (the transitional package, one release)
-4. **Sync and verify locally:**
+4. **Write the release section of `CHANGELOG.md`** from the fragments in `changes/` (see [`changes/README.md`](../changes/README.md)). Check the result with `--dry-run` first, and read the new section: it becomes what users see for this release.
+   ```bash
+   python scripts/changelog.py collect X.Y.Z --dry-run | less
+   python scripts/changelog.py collect X.Y.Z
+   ```
+5. **Sync and verify locally:**
    ```bash
    uv sync --all-extras
    uv run ruff check .
    uv run pytest tests/ --ignore=tests/integration/ -q
    uv run python scripts/validate_sync.py --verbose
    ```
-5. **Commit and push the version bump:**
+6. **Commit and push the version bump and the changelog:**
    ```bash
    git add -p   # review carefully
    git commit -m "release: vX.Y.Z"
