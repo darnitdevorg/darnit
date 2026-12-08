@@ -1362,7 +1362,12 @@ def format_results_markdown(
                 "bulk_description": str,
                 "branch_name": str,
                 "framework_name": str,
+                "pending_data_tool": str,  # optional
             }
+            It is how the implementation says which tools its server has.
+            Without it the report names no remediation, git workflow, or
+            pending-data tools, because a server built from another
+            framework's TOML may have none of them (#932).
         audit_metadata: Output of :func:`audit_report_metadata`, plus an
             optional ``warnings`` list.
 
@@ -1402,16 +1407,21 @@ def format_results_markdown(
         "> They represent controls that could not be automatically verified and **require manual review**",
         "> to determine compliance. Treat these as potential failures until verified.",
         "",
-        "> **🔧 Remediation:** To fix failures, use the MCP tools provided by this server:",
-        "> - `remediate_audit_findings()` - Auto-fix multiple issues",
-        "> - `enable_branch_protection()` - Configure branch protection",
-        "> - `create_security_policy()` - Generate SECURITY.md",
-        "> ",
-        "> **🔀 Git Workflow:** Use MCP tools for version control:",
-        "> - `create_remediation_branch()` → `commit_remediation_changes()` → `create_remediation_pr()`",
-        "> ",
-        "> **Do NOT run `gh` or `git` commands directly.** Always use the MCP tools for remediation.",
-        "",
+    ]
+    if remediation_map:
+        lines += [
+            "> **🔧 Remediation:** To fix failures, use the MCP tools provided by this server:",
+            "> - `remediate_audit_findings()` - Auto-fix multiple issues",
+            "> - `enable_branch_protection()` - Configure branch protection",
+            "> - `create_security_policy()` - Generate SECURITY.md",
+            "> ",
+            "> **🔀 Git Workflow:** Use MCP tools for version control:",
+            "> - `create_remediation_branch()` → `commit_remediation_changes()` → `create_remediation_pr()`",
+            "> ",
+            "> **Do NOT run `gh` or `git` commands directly.** Always use the MCP tools for remediation.",
+            "",
+        ]
+    lines += [
         "## Level Compliance",
         "",
     ]
@@ -1573,9 +1583,17 @@ def format_results_markdown(
 
             lines.append("")
 
-    # Add remediation section if there are failures
+    # Add remediation section if there are failures. Tools are named only
+    # when the implementation's remediation_map gives them (#932).
     fail_results = [r for r in results if r.get("status") == "FAIL"]
-    if fail_results:
+    if fail_results and not remediation_map:
+        lines.append("---")
+        lines.append("")
+        lines.append("## 🔧 Recommended Remediation")
+        lines.append("")
+        lines.append("Each ❌ item above says what was checked and what is missing.")
+        lines.append("")
+    elif fail_results:
         lines.append("---")
         lines.append("")
         lines.append("## 🔧 Recommended Remediation")
@@ -1675,7 +1693,9 @@ def format_results_markdown(
         lines.append("")
 
     # Add "Next Steps" section with ordered agent directives
-    next_steps_lines = _get_next_steps_section(local_path, summary, target=target, owner=owner, repo=repo)
+    next_steps_lines = _get_next_steps_section(
+        local_path, summary, target=target, owner=owner, repo=repo, remediation_map=remediation_map
+    )
     if next_steps_lines:
         lines.extend(next_steps_lines)
 
@@ -1805,6 +1825,7 @@ def _get_next_steps_section(
     target: str | None = None,
     owner: str | None = None,
     repo: str | None = None,
+    remediation_map: dict[str, Any] | None = None,
 ) -> list[str]:
     """Get the "Next Steps" section with ordered agent directives.
 
@@ -1822,10 +1843,15 @@ def _get_next_steps_section(
             confirmed operator-side for an untrusted repository are not seen
         owner, repo: The audited repository, so detection asks the platform
             about it rather than about whatever the git remote names (#334)
+        remediation_map: The implementation's tool names (see
+            :func:`format_results_markdown`). A step names a tool only when
+            the map gives it (``pending_data_tool``, ``bulk_tool``) (#932).
 
     Returns:
         List of markdown lines, or empty list when no steps apply
     """
+    pending_data_tool = (remediation_map or {}).get("pending_data_tool")
+    bulk_tool = (remediation_map or {}).get("bulk_tool")
     # Determine which steps are needed
     has_failures = summary.get("FAIL", 0) > 0
     has_warnings = summary.get("WARN", 0) > 0
@@ -1857,16 +1883,22 @@ def _get_next_steps_section(
 
     step = 1
 
-    # Step: Collect pending context (show count only, direct to get_pending_data)
+    # Step: Collect pending context (show count only, direct to the
+    # implementation's pending-data tool when it has one)
     if has_pending_context:
         count = len(pending_context)
         lp = local_path or "."
         lines.append(f"**Step {step}: Confirm project context** ({count} items needed)")
         lines.append("")
-        lines.append(
-            f'Call `get_pending_data(local_path="{lp}")` to start. '
-            "It will walk you through each question one at a time."
-        )
+        if pending_data_tool:
+            lines.append(
+                f'Call `{pending_data_tool}(local_path="{lp}")` to start. '
+                "It will walk you through each question one at a time."
+            )
+        else:
+            lines.append(
+                "These project values need a person's confirmation before the controls that use them can be verified."
+            )
         lines.append("")
         step += 1
 
@@ -1874,9 +1906,12 @@ def _get_next_steps_section(
     if has_failures:
         lines.append(f"**Step {step}: Remediate failures** ({summary['FAIL']} controls failed)")
         lines.append("")
-        lines.append("```python")
-        lines.append(f'remediate_audit_findings(local_path="{local_path}", dry_run=True)')
-        lines.append("```")
+        if bulk_tool:
+            lines.append("```python")
+            lines.append(f'{bulk_tool}(local_path="{local_path}", dry_run=True)')
+            lines.append("```")
+        else:
+            lines.append("Fix each ❌ item above.")
         lines.append("")
         step += 1
 

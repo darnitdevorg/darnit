@@ -81,16 +81,16 @@ Use these MCP tools to manage remediation changes through Git:
 **Recommended workflow:**
 ```python
 # 1. Create a branch for remediation work
-create_remediation_branch(branch_name="fix/compliance", local_path="/path/to/repo")
+create_remediation_branch(branch_name="fix/openssf-baseline", local_path="/path/to/repo")
 
 # 2. Apply remediations (files will be created/modified)
 remediate_audit_findings(local_path="/path/to/repo")
 
 # 3. Commit the changes
-commit_remediation_changes(message="Add Compliance compliance files", local_path="/path/to/repo")
+commit_remediation_changes(message="Add OpenSSF Baseline compliance files", local_path="/path/to/repo")
 
 # 4. Open a pull request
-create_remediation_pr(title="Compliance Compliance", local_path="/path/to/repo")
+create_remediation_pr(title="OpenSSF Baseline Compliance", local_path="/path/to/repo")
 ```
 
 Use `get_remediation_status()` at any time to check current git state and next steps.
