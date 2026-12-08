@@ -1265,3 +1265,73 @@ def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, t
 
     assert code == 1
     assert message in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_missing_framework_file_reports_not_found_instead_of_rejected_path(command, tmp_path, caplog):
+    """A missing -f .toml path reports 'Framework file not found' (fixes #945)."""
+    import logging
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    missing = tmp_path / "nope.toml"
+
+    with caplog.at_level(logging.ERROR):
+        extra = ["--no-fail"] if command == "audit" else []
+        code = main([command, str(repo), "-f", str(missing), *extra])
+
+    assert code == 1
+    assert f"Framework file not found: {missing}" in caplog.text
+    assert "not accepted" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_unknown_framework_name_still_reports_not_found(command, tmp_path, caplog):
+    """An unknown framework name still reports the registered-name error (fixes #945)."""
+    import logging
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    with caplog.at_level(logging.ERROR):
+        extra = ["--no-fail"] if command == "audit" else []
+        code = main([command, str(repo), "-f", "no-such-framework", *extra])
+
+    assert code == 1
+    assert "no-such-framework" in caplog.text
+    assert "not found" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_existing_external_framework_file_loads_successfully(command, tmp_path):
+    """An existing -f .toml file outside the repo loads and runs cleanly (fixes #945)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Hello\n", encoding="utf-8")
+
+    framework_file = tmp_path / "custom.toml"
+    framework_file.write_text(
+        """
+[metadata]
+name = "custom-test"
+display_name = "Custom Test"
+version = "0.1.0"
+
+[controls."T-01"]
+name = "ReadmeExists"
+description = "Check README.md exists"
+tags = { level = 1 }
+
+[[controls."T-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+""",
+        encoding="utf-8",
+    )
+
+    extra = ["--no-fail"] if command == "audit" else []
+    code = main([command, str(repo), "-f", str(framework_file), *extra])
+    assert code == 0

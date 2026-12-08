@@ -332,6 +332,41 @@ def _describe_filters(args: argparse.Namespace) -> str:
     return ", ".join(f"{flag} {value}" for flag, value in flags if value)
 
 
+def _load_cli_framework_config(
+    framework: str | None,
+    repo_path: Path,
+    *,
+    operator: Any = None,
+) -> Any | None:
+    """Resolve and load a CLI ``-f`` framework argument (path or registered name)."""
+    from darnit.config import (
+        load_effective_config,
+        load_effective_config_auto,
+        load_effective_config_by_name,
+        refuse_framework_inside_checkout,
+    )
+    from darnit.config.merger import is_framework_path_like
+    from darnit.core.composition import CompositionError
+
+    try:
+        if framework:
+            framework_path = Path(framework)
+            if framework_path.exists():
+                refuse_framework_inside_checkout(framework_path, repo_path)
+                return load_effective_config(framework_path, operator=operator)
+            if is_framework_path_like(framework):
+                logger.error(f"Framework file not found: {framework}")
+                return None
+            return load_effective_config_by_name(framework, operator=operator)
+        return load_effective_config_auto(operator=operator)
+    except (ValueError, CompositionError) as e:
+        logger.error(f"Failed to load framework: {e}")
+        return None
+    except FileNotFoundError as e:
+        logger.error(f"Framework not found: {e}")
+        return None
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -339,14 +374,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     LLM analysis will return WARN/inconclusive. For full capabilities,
     use 'darnit serve' and connect via MCP.
     """
-    from darnit.config import (
-        load_controls_from_effective,
-        load_effective_config,
-        load_effective_config_auto,
-        load_effective_config_by_name,
-        refuse_framework_inside_checkout,
-    )
-    from darnit.core.composition import CompositionError
+    from darnit.config import load_controls_from_effective
     from darnit.filtering import filter_controls, parse_tags_arg
 
     # Warn about limited functionality in terminal mode
@@ -369,22 +397,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Load configuration
-    try:
-        if args.framework:
-            framework_path = Path(args.framework)
-            if framework_path.exists():
-                refuse_framework_inside_checkout(framework_path, repo_path)
-                config = load_effective_config(framework_path, operator=operator)
-            else:
-                # Try as framework name
-                config = load_effective_config_by_name(args.framework, operator=operator)
-        else:
-            config = load_effective_config_auto(operator=operator)
-    except (ValueError, CompositionError) as e:
-        logger.error(f"Failed to load framework: {e}")
-        return 1
-    except FileNotFoundError as e:
-        logger.error(f"Framework not found: {e}")
+    config = _load_cli_framework_config(args.framework, repo_path, operator=operator)
+    if config is None:
         return 1
 
     # Load controls
@@ -495,31 +509,14 @@ def cmd_plan(args: argparse.Namespace) -> int:
     NOTE: This is a debug/development command. For production use,
     run 'darnit serve' and connect via MCP.
     """
-    from darnit.config import (
-        load_controls_from_effective,
-        load_effective_config,
-        load_effective_config_auto,
-        load_effective_config_by_name,
-        refuse_framework_inside_checkout,
-    )
-    from darnit.core.composition import CompositionError
+    from darnit.config import load_controls_from_effective
     from darnit.filtering import matches_filters, parse_tags_arg
 
     repo_path = Path(args.repo_path).resolve()
 
     # Load configuration
-    try:
-        if args.framework:
-            framework_path = Path(args.framework)
-            if framework_path.exists():
-                refuse_framework_inside_checkout(framework_path, repo_path)
-                config = load_effective_config(framework_path)
-            else:
-                config = load_effective_config_by_name(args.framework)
-        else:
-            config = load_effective_config_auto()
-    except (ValueError, FileNotFoundError, CompositionError) as e:
-        logger.error(f"Failed to load framework: {e}")
+    config = _load_cli_framework_config(args.framework, repo_path)
+    if config is None:
         return 1
 
     # Build filters from --tags
