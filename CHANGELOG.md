@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `skip_if_exists` setting to the `file_create` remediation handler to skip creating duplicate files when an alternate repository-contained document already matches, suppress `llm_enhance` propagation when `file_create` does not write a file (`action = "none"`), and configure `skip_if_exists` on OpenSSF Baseline documentation remediations `OSPS-DO-03.01` through `OSPS-SA-01.01` (refs #702).
 - `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
   `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
   local file path in addition to Git checkouts, unpack safely against path
