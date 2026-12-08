@@ -12,10 +12,12 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives import serialization as ser
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from darnit_amber import cli
 from darnit_amber import rerun as amber_rerun
 from darnit_amber import run as amber_run
 from darnit_amber.handlers import repro_run_verified_handler
-from darnit_amber.utils import PAYLOAD_TYPE, key_fingerprint
+from darnit_amber.tools import verify_amber_run
+from darnit_amber.utils import PAYLOAD_TYPE, RunError, key_fingerprint, read_run
 
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
 
@@ -114,7 +116,7 @@ def test_a_rerun_gets_the_same_results(amber):
         source=str(amber["art"]),
         host_environment=True,
     )
-    assert result["changed"] == []
+    assert result["drift"] == []
 
 
 def test_a_keyless_run_verifies_only_for_its_signer(amber, monkeypatch):
@@ -152,3 +154,74 @@ def test_the_audit_passes_only_a_verified_run_by_a_trusted_signer(amber):
 
     _tamper(amber, lambda s: s["predicate"].update(exit_code=7))
     assert repro_run_verified_handler(trusted, ctx).status == HandlerResultStatus.FAIL
+
+
+# Review of 2026-11-27: exit code, subject name, self-verification, a downloaded artifact's git config.
+
+
+def test_a_rerun_that_exits_differently_is_drift(amber):
+    statement = read_run(amber["bundle"], amber["id"])[0]
+    same = {"outputs": dict(statement["predicate"]["outputs"]), "exit_code": 0, "lock": None}
+    assert amber_rerun._compare(amber["id"], statement, None, same, None)["grade"] == "environment_not_compared"
+
+    failing = same | {"exit_code": 1}
+    comparison = amber_rerun._compare(amber["id"], statement, None, failing, None)
+    assert comparison["drift"] == ["exit code: 1 (first run: 0)"]  # the same files, still drift
+    assert comparison["grade"] == "drift"
+
+    missing = same | {"outputs": {}}
+    path = next(iter(statement["predicate"]["outputs"]))
+    assert amber_rerun._compare(amber["id"], statement, None, missing, None)["drift"] == [f"{path}: missing"]
+
+
+def test_a_checkout_without_a_remote_is_named_only_local(amber):
+    statement = read_run(amber["bundle"], amber["id"])[0]
+    assert statement["subject"][0]["name"] == "local"
+    assert amber["art"].name not in json.dumps(statement)
+
+
+def test_verify_and_rerun_need_the_signer_the_verifier_names(amber, capsys):
+    bundle = str(amber["bundle"])
+    assert cli.main(["verify", "--bundle", bundle]) == 1  # not checked against the bundle's own key.pub
+    assert "--pubkey" in capsys.readouterr().err
+    assert cli.main(["verify", "--bundle", bundle, "--pubkey", str(amber["pub"])]) == 0
+
+    with pytest.raises(RunError, match="signer you expect"):
+        amber_rerun.rerun(amber["bundle"], amber["id"], lambda c, r: True, source=str(amber["art"]))
+
+
+def test_a_rerun_asks_before_running_in_an_image_too(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", open(os.devnull))  # not a terminal
+    recipe = "FROM docker.io/library/debian:12\n"
+    assert cli._consent(yes=False)("sh exp.sh", recipe) is False
+    assert cli._consent(yes=False)("sh exp.sh", None) is False
+    assert cli._consent(yes=True)("sh exp.sh", recipe) is True
+
+
+def test_a_rerun_does_not_run_the_artifacts_git_hooks(amber, tmp_path):
+    """A downloaded artifact's .git/config is not trusted: its core.fsmonitor must not run on this machine."""
+    marker, hook = tmp_path / "fsmonitor-ran", tmp_path / "hook.sh"
+    hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    hook.chmod(0o755)
+    subprocess.run(["git", "-C", str(amber["art"]), "config", "core.fsmonitor", str(hook)], check=True)
+
+    commit = read_run(amber["bundle"], amber["id"])[0]["subject"][0]["digest"]["gitCommit"]
+    amber_run._clone(str(amber["art"]), commit, tmp_path / "clone")
+    assert (tmp_path / "clone/exp.sh").is_file()
+    assert not marker.exists()
+
+    subprocess.run(["git", "-C", str(amber["art"]), "status"], capture_output=True)  # the hook is live
+    if not marker.exists():
+        pytest.skip("this git does not run core.fsmonitor on status")
+
+
+def test_verify_is_an_mcp_tool_that_needs_the_signer(amber):
+    art, bundle = str(amber["art"]), ".amber"
+    refused = json.loads(verify_amber_run(art, bundle=bundle))
+    assert refused["verified"] is False and "pubkey" in refused["error"]
+
+    report = json.loads(verify_amber_run(art, bundle=bundle, pubkey=str(amber["pub"])))
+    assert report["verified"] is True, report["failed"]
+
+    outside = json.loads(verify_amber_run(art, bundle="../elsewhere", pubkey=str(amber["pub"])))
+    assert outside["verified"] is False and "not inside" in outside["error"]

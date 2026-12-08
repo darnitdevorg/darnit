@@ -62,6 +62,20 @@ class TestAmberImplementation:
         for name in expected:
             assert registry.get(name) is not None, f"{name} not registered"
 
+    def test_verify_is_registered_as_an_mcp_tool(self) -> None:
+        import tomllib
+
+        from darnit_amber.tools import verify_amber_run
+
+        from darnit.core.handlers import get_handler_registry
+
+        self.impl.register_handlers()
+        self.impl.register_handlers()  # safe to call again
+        assert get_handler_registry().get_handler("verify_amber_run") is verify_amber_run
+
+        config = tomllib.loads(self.impl.get_framework_config_path().read_text())
+        assert config["mcp"]["tools"]["verify_amber_run"]["handler"] == "verify_amber_run"
+
     def test_all_check_handlers_are_callable(self) -> None:
         from darnit.sieve.handler_registry import (
             get_sieve_handler_registry,

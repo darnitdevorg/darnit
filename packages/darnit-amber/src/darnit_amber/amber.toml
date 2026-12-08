@@ -14,6 +14,15 @@ description = "Run scientific reproducibility checks on a repository"
 builtin = "audit"
 description = "Run reproducibility checks"
 
+# `darnit-amber verify` as a tool, so an agent can check a recorded run without a shell. Read-only: it
+# runs nothing from the run. The signer is required and must come from the person, never from the bundle.
+[mcp.tools.verify_amber_run]
+handler = "verify_amber_run"
+description = """Verify a run recorded by `darnit-amber run` (signatures, timestamps, results, environment lock).
+Read-only. Requires the signer the person expects: pubkey (path to the researcher's public key) for a run
+signed with a key, or identity and issuer for a keyless run. Never pass the bundle's own key.pub or the
+signer the run names: that shows only that the run was not changed, not who made it. Ask the person."""
+
 # Every repro_* step type registers the ceiling {fail} (feature 044, FR-010):
 # it decides from text and file-presence signals, so its FAIL concludes the
 # control but its PASS is evidence passed to the later steps. A control here

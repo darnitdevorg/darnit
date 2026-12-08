@@ -11,8 +11,8 @@ Requirements: git, [Witness](https://github.com/in-toto/witness) on `PATH`, and 
 
 ```
 darnit-amber run --results results/ -- python train.py     # in the experiment's clean git checkout
-darnit-amber verify                                        # check the newest run
-darnit-amber rerun                                         # verify it, run it again, compare
+darnit-amber verify --pubkey researcher.pub               # check the newest run (or --identity/--issuer)
+darnit-amber rerun --pubkey researcher.pub                # verify it, run it again, compare
 ```
 
 **`run`** _(Linux support only for now)_
@@ -39,35 +39,41 @@ It prints each check and exits 0 only when all pass.
 
 **`rerun`**
 
-1. Verifies the run (it never runs anything from a run that does not verify).
-2. With `--host-environment` (the command runs on this machine, as you), asks first. `--yes` skips the question.
-3. Rebuilds the run's environment as a Docker image from the lock and runs the same command at the same commit inside it. `--host-environment` runs it on this machine instead.
-4. Compares the results.
+1. Verifies the run against the signer you name (it never runs anything from a run that does not verify).
+2. Shows the command and asks before running it. `--yes` skips the question, and is needed when stdin is not a terminal. It asks in an image too: there the command still runs with the checkout mounted and with network access, and building the image runs its install steps.
+3. Rebuilds the run's environment as a Docker image from the lock and runs the same command at the same commit inside it. `--host-environment` runs it on this machine instead, as you.
+4. Compares the results and the exit code.
 5. Opens a shell where it ran (`--no-shell` to skip). `--sign` also records the rerun as a signed run of its own.
 
 | grade                      | meaning                                                  |
 | -------------------------- | -------------------------------------------------------- |
-| `drift`                    | a result changed                                         |
+| `drift`                    | a result changed, or the command exited differently      |
 | `same_environment`         | results identical, same packages and files               |
 | `different_environment`    | results identical, environment differs (see result.json) |
 | `environment_not_compared` | results identical, no lock to compare                    |
+
+"Results identical" includes the exit code: a rerun that writes the same files but exits 1 where the run exited 0 is drift. `result.json` lists why under `drift`, one line per difference (`results/out.txt: changed`, `results/out.txt: missing`, `exit code: 1 (first run: 0)`); an empty list means it reproduced.
+
+A Dockerfile is built only from a lock whose values are plain: the distribution, version, architecture, package names and versions, paths and variable names are each checked against a strict pattern, and a lock with any other value is refused.
 
 It exits 2 on drift.
 
 ## Signing
 
-By default a run is signed **keyless** with [Sigstore](https://www.sigstore.dev/). After the experiment finishes you sign in (a browser link, or automatically in CI), and the run is signed as that identity and logged in Rekor. There is no key to keep.
+By default a run is signed **keyless** with [Sigstore](https://www.sigstore.dev/). After the experiment finishes you sign in (a browser link, or automatically in CI), and the run is signed as that identity. There is no key to keep.
 
-`--key key.pem` signs with your own key instead. The bundle then carries `key.pub`, and every signature gets an RFC 3161 timestamp (`--no-timestamp` turns that off, and verify then fails).
+**Keyless signing publishes who you are.** The signing certificate names the identity you signed in with (your email address, for a personal login), and the signature and certificate are recorded in [Rekor](https://docs.sigstore.dev/logging/overview/), a public transparency log. Entries in it cannot be edited or removed. If you do not want your email address in a public log, sign with a key.
 
-A run names its signer, and by default `verify` and `rerun` check it against that name. This shows the run was not changed, not who made it, so pass the signer you expect:
+`--key key.pem` signs with your own key instead, and publishes nothing but a hash to the timestamp authority. It is also the only way to sign on a machine without a browser (outside CI). The bundle then carries `key.pub`, and every signature gets an RFC 3161 timestamp (`--no-timestamp` turns that off, and verify then fails).
+
+`verify` and `rerun` require the signer you expect, as the researcher gave it to you:
 
 ```
 darnit-amber verify --identity researcher@uni.edu --issuer https://github.com/login/oauth
 darnit-amber verify --pubkey researcher.pub
 ```
 
-This is an optional step, without either `--identity --issuer` or `--pubkey`, the claimed identity is printed to the terminal.
+A run names its own signer, and a bundle carries its own `key.pub`, but anyone can make a bundle that names their own key. Checking a run against that shows only that it was not changed, not who made it, so neither is ever used as the expectation.
 
 ## The bundle
 

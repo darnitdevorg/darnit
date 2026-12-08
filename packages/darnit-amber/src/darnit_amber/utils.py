@@ -273,7 +273,13 @@ def identity_token() -> Any:
     ambient = detect_credential()
     if ambient:
         return IdentityToken(ambient)
-    print("amber: signing the run with Sigstore: sign in below (or pass --key to sign with a key)", file=sys.stderr)
+    print(
+        "amber: signing the run keyless with Sigstore. The certificate names the identity you sign in with"
+        " (your email address), and it is recorded in Rekor, a public log whose entries cannot be edited or"
+        " removed. To avoid that, or on a machine without a browser, stop here (Ctrl-C) and run again with"
+        " --key <key.pem>. Sign in below to continue.",
+        file=sys.stderr,
+    )
     return Issuer(ClientTrustConfig.production().signing_config.get_oidc_url()).identity_token()
 
 

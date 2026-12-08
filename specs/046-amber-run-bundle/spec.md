@@ -43,6 +43,18 @@ This session revises the design; "Requirements" below is the current design. Sti
 - Q: Does a rerun ask before running? -> A: Only with `--host-environment`, where it runs on this machine as the user.
 - Q: Can a model fill in files no package accounts for? -> A: Planned, not built (`resolve.py` is a stub).
 
+### Session 2026-12-06
+
+Review of 2026-11-27 (rerun of a downloaded artifact, self-verification, exit code). These supersede the answers above where they differ.
+
+- Q: Does a rerun ask before running in an image? -> A: Yes, like `--host-environment`. In an image the command still runs with the checkout mounted and with network access, and building the image runs the lock's install steps; the run may be signed by anyone. `--yes` is needed when stdin is not a terminal (FR-003). Supersedes "Only with `--host-environment`".
+- Q: Whom do `verify` and `rerun` check a run against when no signer is given? -> A: No one: they refuse. A bundle names its own signer and carries its own `key.pub`, and anyone can make one that names their own key, so checking a run against itself proves nothing about who made it. `--pubkey`, or `--identity` and `--issuer`, are required (FR-002).
+- Q: Is the exit code part of the result? -> A: Yes. A rerun that writes the same outputs but exits differently is `drift` (FR-005).
+- Q: What is a local checkout without a remote named? -> A: `local`. The subject's digest is the commit; the directory's name said where the researcher keeps it. Supersedes `local/<directory name>` (FR-010). Older runs named `local/<dir>` are still read as local.
+- Q: Does a rerun run git commands in the source it was given? -> A: Only clone and checkout. A downloaded artifact (a tarball, a Zenodo upload) carries its own `.git/config`, and `git status` runs its `core.fsmonitor` command on the host. With a commit to check out, the clean-checkout check, which needs `git status`, is not needed and is not run (FR-006).
+- Q: Can statement values reach the Dockerfile as they are? -> A: No. Each value the Dockerfile takes from a lock (distribution, version, architecture, package names and versions, paths, variable names) must match a strict pattern, or the lock is refused (FR-007).
+- Q: Does keyless stay the default? -> A: Yes; it is the right default for a researcher publishing a result. The README and the login prompt say that the certificate names the signer's email address and is recorded in Rekor, a public log whose entries cannot be edited, and that `--key` avoids this and is the only way on a machine without a browser.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Record and verify a run (Priority: P1)
@@ -53,9 +65,9 @@ A researcher runs `darnit-amber run --results results/ -- python train.py` and s
 
 ### User Story 2 - Rerun a run (Priority: P2)
 
-The reviewer runs `darnit-amber rerun`.
+The reviewer runs `darnit-amber rerun --pubkey <researcher's key>` (or `--identity` and `--issuer`).
 
-**Acceptance**: the rerun runs only after the run verifies and the reviewer agrees, and reports whether the results changed and whether the environment differed.
+**Acceptance**: the rerun runs only after the run verifies for the signer the reviewer names and the reviewer agrees, in an image or on this machine, and reports whether the results or the exit code changed and whether the environment differed.
 
 ### User Story 3 - Audit a commit (Priority: P3)
 
@@ -74,9 +86,13 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 ### Functional Requirements
 
 - **FR-001**: `run` MUST record the repository and commit, the command, its exit code, the digests and copies of the `--results` files, and the environment lock, and MUST NOT record credentials in URLs.
-- **FR-002**: `verify` MUST pass only when the record agrees with Witness's attestation, the stored copies match their digests, and the signature verifies for the signer the verifier names (without one, the signer the run names, with a warning).
-- **FR-003**: `rerun` MUST NOT run anything from a run that does not verify, nor run on this machine without consent.
+- **FR-002**: `verify` MUST pass only when the record agrees with Witness's attestation, the stored copies match their digests, and the signature verifies for the signer the verifier names. `verify` and `rerun` MUST refuse when the verifier names no signer; they MUST NOT fall back to the signer the run names or the bundle's `key.pub`.
+- **FR-003**: `rerun` MUST NOT run anything from a run that does not verify, nor run or build anything, in an image or on this machine, without consent.
 - **FR-004**: RE-02.03 MUST fail if a run of the audited commit does not verify, MUST pass only for a verified run that exited 0 by a trusted key or identity, and is inconclusive otherwise.
+- **FR-005**: A rerun MUST grade `drift` when an output changed or the command's exit code differs from the run's.
+- **FR-006**: A rerun MUST NOT run `git status` (or any command that runs repository-configured hooks such as `core.fsmonitor`) in the source it is given.
+- **FR-007**: `dockerfile` MUST refuse a lock with a value outside its strict pattern, rather than escape it.
+- **FR-010**: A run of a checkout without a remote MUST be named `local`, with no part of its path.
 
 ### Key Entities
 
@@ -89,9 +105,11 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 
 - **SC-001**: A changed record never verifies (`tests/darnit_amber/test_amber_runs.py`).
 - **SC-002**: A rerun of an unchanged experiment reports identical results (`test_amber_runs.py`).
-- **SC-003**: A lock renders to a Dockerfile that installs the locked versions (`test_envlock.py`).
+- **SC-003**: A lock renders to a Dockerfile that installs the locked versions, and a lock whose values would add instructions is refused (`test_envlock.py`).
+- **SC-004**: A rerun that exits differently with identical outputs is drift; `verify` without a named signer refuses; a rerun of a local source with a planted `core.fsmonitor` does not run it (`test_amber_runs.py`).
 
 ## Assumptions
 
 - Witness is on `PATH`; tracing works only on Linux; rerunning in an image needs Docker or Podman.
-- Out of scope: paper claims; filling in unresolved files with a model; other package managers; publishing runs to a store; MCP tools.
+- Out of scope: paper claims; filling in unresolved files with a model; other package managers; publishing runs to a store (darnit's `AttestationStore` is write-only, #823); one signer for both plugins (#631); an operator-wide list of trusted signers (#822); a framework approval gate for running project code (#824).
+- In scope from darnit: `verify` is also an MCP tool (`verify_amber_run` in `amber.toml`, registered by `register_handlers()`), read-only, with the same required signer.

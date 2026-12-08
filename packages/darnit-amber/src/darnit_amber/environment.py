@@ -225,6 +225,36 @@ def diff_locks(first: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
 
 # The image.
 
+# What each value the Dockerfile takes from a lock may look like. The lock comes from a statement, and the
+# statement from whoever signed it: a newline in any of these would add a Dockerfile instruction, so a value
+# that does not match is refused before anything is written, not escaped. Env values may hold anything: they
+# are written with json.dumps, which keeps them on their line.
+_PATH = r"/[A-Za-z0-9._+@/-]{0,1023}"
+_PATTERNS = {
+    "os_release": {"id": r"[a-z0-9][a-z0-9._-]{0,63}", "version_id": r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"},
+    "platform": {"arch": r"[a-z0-9_]{1,16}"},
+    "dpkg": {"name": r"[a-z0-9][a-z0-9+.-]{0,127}", "version": r"[A-Za-z0-9.+~:-]{1,128}"},
+    "python": {"version": r"[0-9]+(\.[0-9]+){0,2}", "venv": _PATH},
+    "pypi": {"name": r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", "version": r"[A-Za-z0-9.+!_-]{1,64}", "site": _PATH},
+    "env": {"name": r"[A-Za-z_][A-Za-z0-9_]{0,127}", "value": r"(?s).*"},
+}
+
+
+def _check_lock(lock: dict[str, Any]) -> None:
+    """Refuse a lock with a value the Dockerfile would take that does not match its pattern (None: not used)."""
+    # (where, its fields): the release, the platform, each source by its resolver, each variable.
+    sections = [("os_release", lock.get("os_release") or {}), ("platform", lock.get("platform") or {})]
+    sections += [(s.get("resolver"), s) for s in lock.get("sources") or []]
+    sections += [("env", {"name": name, "value": value}) for name, value in (lock.get("env") or {}).items()]
+
+    for where, fields in sections:
+        for field, pattern in _PATTERNS.get(where, {}).items():
+            value = fields.get(field)
+            if value is not None and not (isinstance(value, str) and re.fullmatch(pattern, value)):
+                raise RunError(
+                    f"the lock's {where} {field} {json.dumps(value)[:80]} is not one the image can be built from"
+                )
+
 
 def dockerfile(lock: dict[str, Any]) -> str:
     """The lock as a Dockerfile: its distribution's base image for its platform, its packages, its variables."""
@@ -233,6 +263,7 @@ def dockerfile(lock: dict[str, Any]) -> str:
         raise RunError("only a Linux run outside a container unpacks into an image")
     if not release.get("id") or not release.get("version_id"):
         raise RunError("the lock does not record the run's distribution (/etc/os-release)")
+    _check_lock(lock)
 
     by_resolver = {r: [s for s in lock["sources"] if s["resolver"] == r] for r in ("dpkg", "python", "pypi")}
     # The platform is not in FROM: build_image passes it to `docker build --platform`, which BuildKit prefers.

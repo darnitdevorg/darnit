@@ -19,15 +19,21 @@ from .utils import DEFAULT_BUNDLE, PUBLIC_KEY_FILE, TSA_URL, RunError, newest_ru
 
 
 def _consent(yes: bool) -> Callable[[str, str | None], bool]:
+    """
+    Ask before a rerun executes the experiment or builds the docker container for it. On stdin being a terminal,
+    it prompts a question, which can be overridden using --yes.
+    """
+
     def ask(command: str, recipe: str | None) -> bool:
-        # In an image: say which one (its Dockerfile is saved with the rerun) and go.
         if recipe:
             base = next((line.split()[-1] for line in recipe.splitlines() if line.startswith("FROM ")), "")
-            print(f"amber: rerunning in an image of the run's environment ({base.split('/')[-1]})", file=sys.stderr)
-            return True
-
-        # On this machine: the command runs as you, outside any container, so ask first.
-        print(f"amber: `{command}` will run on this machine outside any container", file=sys.stderr)
+            print(
+                f"amber: `{command}` will run in an image of the run's environment ({base.split('/')[-1]}),"
+                " with the checkout mounted and network access; building the image runs its install steps",
+                file=sys.stderr,
+            )
+        else:
+            print(f"amber: `{command}` will run on this machine outside any container", file=sys.stderr)
         if yes:
             return True
         if not sys.stdin.isatty():
@@ -41,26 +47,24 @@ def _consent(yes: bool) -> Callable[[str, str | None], bool]:
 
 def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
     """
-    Who must have signed the run, for verify: what the verifier passed, else (with a warning) whom the run
-    names. A run checked against its own claim shows it was not changed, not who made it.
+    Defines who must sign the run, either --pubkey or (--identity & --issuer).
     """
     signing = read_run(a.bundle, run_id)[0]["predicate"]["signing"]
 
     if signing.get("method") == "sigstore":
         if not a.identity or not a.issuer:
-            print(
-                f"amber: checking the signature against the signer the run names, {signing.get('identity')}"
-                " (pass --identity <the researcher's email> to be sure)",
-                file=sys.stderr,
+            raise RunError(
+                f"the run is signed keyless and names {signing.get('identity')} ({signing.get('issuer')});"
+                " pass --identity and --issuer for the signer you expect, as the researcher told you"
             )
-        return {"identity": a.identity or signing.get("identity"), "issuer": a.issuer or signing.get("issuer")}
+        return {"identity": a.identity, "issuer": a.issuer}
 
     if a.pubkey is None:
-        print(
-            "amber: checking signatures against the bundle's own key.pub (pass --pubkey <researcher's key> to be sure)",
-            file=sys.stderr,
+        raise RunError(
+            f"the run is signed with a key ({signing.get('key_fingerprint')}); pass --pubkey with the"
+            f" researcher's public key, obtained from them (the bundle's own {PUBLIC_KEY_FILE} proves nothing)"
         )
-    return {"pubkey": a.pubkey or a.bundle / PUBLIC_KEY_FILE}
+    return {"pubkey": a.pubkey}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -92,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     rerun_args = sub.add_parser(
         "rerun", help="verify a recorded run, run it again in its rebuilt environment, open a shell there"
     )
-    rerun_args.add_argument("--yes", action="store_true", help="with --host-environment: run without asking")
+    rerun_args.add_argument("--yes", action="store_true", help="run the command without asking")
     rerun_args.add_argument(
         "--sign", action="store_true", help="record the rerun as a signed run (keyless, or with --key)"
     )
@@ -103,11 +107,11 @@ def main(argv: list[str] | None = None) -> int:
     for q in (verify_args, rerun_args):
         q.add_argument("run_id", nargs="?", help="the run (default: the bundle's newest)")
         q.add_argument("--bundle", type=Path, default=Path(DEFAULT_BUNDLE), help="the bundle (default: ./.amber)")
+        q.add_argument("--identity", help="keyless runs (required): who must have signed it, e.g. an email")
         q.add_argument(
-            "--identity", help="keyless runs: who must have signed it, e.g. an email (default: who it names)"
+            "--issuer", help="keyless runs (required): the login's issuer, e.g. https://github.com/login/oauth"
         )
-        q.add_argument("--issuer", help="keyless runs: the login's issuer, e.g. https://github.com/login/oauth")
-        q.add_argument("--pubkey", type=Path, help="runs signed with a key: its public key (default: the bundle's)")
+        q.add_argument("--pubkey", type=Path, help="runs signed with a key (required): the researcher's public key")
 
     for q in (run_args, rerun_args):
         q.add_argument(
@@ -149,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
-        # verify and rerun: the newest run by default, checked against the signer it names unless told otherwise.
+        # verify and rerun: the newest run by default, checked against the signer the verifier names.
         run_id = a.run_id or newest_run(a.bundle)
         signer = _expected_signer(a, run_id)
 
@@ -190,8 +194,8 @@ def main(argv: list[str] | None = None) -> int:
         "different_environment": f", in an environment that differs by {' and '.join(filter(None, differences))}"
         " (see result.json)",
     }.get(result["grade"], "")
-    if result["changed"]:
-        outcome = f"results changed: {', '.join(result['changed'])}"
+    if result["drift"]:
+        outcome = "the following drifts were observed:\n\t" + "\n\t".join(result["drift"])
     else:
         outcome = "results identical to the first run" + environment
     signed = f"signed as run {result['id'][:12]}" if result["id"] else "not signed: --sign records it as a run"
@@ -213,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             subprocess.run([os.environ.get("SHELL", "sh")], cwd=checkout, env={**os.environ, "PS1": prompt})
 
-    return 2 if result["changed"] else 0
+    return 2 if result["drift"] else 0
 
 
 if __name__ == "__main__":

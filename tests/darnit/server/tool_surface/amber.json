@@ -401,5 +401,86 @@
       "title": "submit_judgmentDictOutput",
       "type": "object"
     }
+  },
+  {
+    "description": "Verify a run recorded by `darnit-amber run` (signatures, timestamps, results, environment lock).\nRead-only. Requires the signer the person expects: pubkey (path to the researcher's public key) for a run\nsigned with a key, or identity and issuer for a keyless run. Never pass the bundle's own key.pub or the\nsigner the run names: that shows only that the run was not changed, not who made it. Ask the person.",
+    "inputSchema": {
+      "properties": {
+        "bundle": {
+          "default": ".amber",
+          "title": "Bundle",
+          "type": "string"
+        },
+        "identity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Identity"
+        },
+        "issuer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Issuer"
+        },
+        "local_path": {
+          "default": ".",
+          "title": "Local Path",
+          "type": "string"
+        },
+        "pubkey": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pubkey"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        }
+      },
+      "title": "verify_amber_runArguments",
+      "type": "object"
+    },
+    "name": "verify_amber_run",
+    "outputSchema": {
+      "properties": {
+        "result": {
+          "title": "Result",
+          "type": "string"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "verify_amber_runOutput",
+      "type": "object"
+    }
   }
 ]

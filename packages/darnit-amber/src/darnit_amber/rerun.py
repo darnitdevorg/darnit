@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from .environment import build_image, diff_locks, dockerfile, lock_matches_trace
-from .run import observe, record
+from .run import is_local_subject, observe, record
 from .utils import (
     PAYLOAD_TYPE,
     PUBLIC_KEY_FILE,
@@ -206,7 +206,9 @@ def rerun(
     key:                       the rerunner's signing key for that record (None: keyless)
     pubkey, identity, issuer:  who must have signed the run (see verify)
     """
-    # 1. Only a run that verifies is repeated.
+    # 1. Only a run that verifies, against a signer the rerunner names, is repeated.
+    if pubkey is None and not (identity and issuer):
+        raise RunError("rerun needs the signer you expect: pubkey, or identity and issuer; nothing from it runs")
     report = verify(bundle, run_id, pubkey=pubkey, identity=identity, issuer=issuer)
     if not report["verified"]:
         raise RunError(f"run {run_id} does not verify ({', '.join(failed(report))}); nothing from it runs")
@@ -217,8 +219,8 @@ def rerun(
     statement, _, _ = read_run(bundle, run_id)
     subject, first = statement["subject"][0], statement["predicate"]
     lock = first["environment"]
-    if source is None and subject["name"].startswith("local/"):
-        raise RunError(f"the run names {subject['name']}, which records no path; pass --source")
+    if source is None and is_local_subject(subject["name"]):
+        raise RunError("the run was of a checkout with no remote, so it names no source; pass --source")
     if lock is None and not host_environment:
         raise RunError("the run has no environment lock to rebuild (it was not traced); pass --host-environment")
 
@@ -230,7 +232,8 @@ def rerun(
     # 4. Run it again in its own directory, built image first.
     here = (bundle / "reruns" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{run_id[:12]}").resolve()
     here.mkdir(parents=True)
-    checkout = here / (Path(subject["name"].rstrip("/")).name.removesuffix(".git") or "checkout")
+    name = "checkout" if is_local_subject(subject["name"]) else Path(subject["name"].rstrip("/")).name
+    checkout = here / (name.removesuffix(".git") or "checkout")
     log = here / "commands.log"
     if recipe:
         (here / "Dockerfile").write_text(recipe)
@@ -269,15 +272,27 @@ def _compare(
     observed: dict[str, Any],
     image: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The rerun against the run it repeats: which outputs changed, how the environments differ, and a grade.
+    """The rerun against the run it repeats: why it differs, if it does, and how the environments differ.
 
-    drift                     an output changed
-    environment_not_compared  outputs identical; no second environment to compare with
-    same_environment          outputs identical, in an environment with the same packages and files
-    different_environment     outputs identical, in an environment that differs (``diff`` says how)
+    drift: one line per difference that means the run did not reproduce (empty: none), e.g.
+      "results/out.txt: changed", "results/out.txt: missing", "exit code: 1 (first run: 0)"
+
+    grade:
+      drift                     ``drift`` is not empty
+      environment_not_compared  no drift; no second environment to compare with
+      same_environment          no drift, in an environment with the same packages and files
+      different_environment     no drift, in an environment that differs (``diff`` says how)
+
+    The exit code is part of the result: a command that now fails, with the same files, did not reproduce.
     """
     first, now = statement["predicate"]["outputs"], observed["outputs"]
-    changed = [path for path, digest in first.items() if now.get(path) != digest]
+    drift = [
+        f"{path}: {'missing' if now.get(path) is None else 'changed'}"
+        for path, digest in first.items()
+        if now.get(path) != digest
+    ]
+    if observed["exit_code"] != statement["predicate"]["exit_code"]:
+        drift.append(f"exit code: {observed['exit_code']} (first run: {statement['predicate']['exit_code']})")
 
     if image:
         diff = image["diff"]  # build_image compared the image with the lock
@@ -286,7 +301,7 @@ def _compare(
     else:
         diff = None
 
-    if changed:
+    if drift:
         grade = "drift"
     elif diff is None:
         grade = "environment_not_compared"
@@ -294,4 +309,10 @@ def _compare(
         grade = "same_environment" if diff["identical"] else "different_environment"
 
     image_info = {k: image[k] for k in ("runtime", "image", "platform", "dockerfile")} if image else None
-    return {"of": run_id, "changed": changed, "grade": grade, "image": image_info, "diff": diff}
+    return {
+        "of": run_id,
+        "drift": drift,
+        "grade": grade,
+        "image": image_info,
+        "diff": diff,
+    }

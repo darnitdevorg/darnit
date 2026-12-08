@@ -61,6 +61,10 @@ from .utils import (
 # The default bundle lives inside the source, so the clean-checkout check ignores it (it is never committed).
 EXCLUDE_BUNDLE = f":(exclude){DEFAULT_BUNDLE}"
 
+# The subject name of a run of a checkout with no remote. The subject's digest (the commit) identifies it;
+# the directory's name would only say where the researcher keeps it.
+LOCAL_SUBJECT = "local"
+
 
 def run(
     source: str,
@@ -309,24 +313,42 @@ def _show_output(argv: list[str], cwd: Path) -> tuple[int, str]:
     return process.returncode, "".join(stdout)
 
 
+def is_local_subject(name: str) -> bool:
+    """A run of a checkout with no remote: its subject names no place to clone from (older runs: `local/<dir>`)."""
+    return name == LOCAL_SUBJECT or name.startswith(LOCAL_SUBJECT + "/")
+
+
 def _clone(source: str, commit: str | None, dest: Path) -> str:
     """
     Clone `source` (a local checkout or a git URL) into `dest` at `commit`; return its name for the record.
 
-    A local checkout must be clean, and is named by its origin remote (`local/<dir>` without one).
-    Credentials in a URL are dropped from the name.
+
+    Name: a URL is used as give, without any credentials. A local checkout is named after the `origin` remote,
+    lacking which it's the LOCAL_SUBJECT. THe record never includes the checkout's directory name to avoid
+    leaking host paths.
+
+    Run (no `commit` passed): the checkout is the researcher's, it should have no uncommitted changes.
+
+    Rerun (`commit` passed): the source may be a downloaded artifact, and might contain monitoring hooks like
+    `core.fsmonitor` when using git status. Skip checking the status, and clone the repository directly through
+    a commit.
     """
     if source.startswith(("https://", "http://", "ssh://", "git@")):
         name = source
     else:
         local = Path(source).resolve()
-        status = call(
-            ["git", "-C", str(local), "status", "--porcelain", "--untracked-files=all", "--", ".", EXCLUDE_BUNDLE]
-        ).stdout
-        if commit is None and status:
-            raise RunError(f"the checkout has uncommitted changes or untracked files; commit or remove them:\n{status}")
+        if commit is None:
+            # The researcher's own checkout; fsmonitor is still turned off, as status needs nothing from it.
+            status = call(
+                ["git", "-c", "core.fsmonitor=false", "-C", str(local), "status", "--porcelain"]
+                + ["--untracked-files=all", "--", ".", EXCLUDE_BUNDLE]
+            ).stdout
+            if status:
+                raise RunError(
+                    f"the checkout has uncommitted changes or untracked files; commit or remove them:\n{status}"
+                )
         remote = call(["git", "-C", str(local), "remote", "get-url", "origin"], check=False).stdout.strip()
-        name, source = remote or f"local/{local.name}", str(local)
+        name, source = remote or LOCAL_SUBJECT, str(local)
 
     if name.startswith(("https://", "http://", "ssh://")):
         url = urlsplit(name)

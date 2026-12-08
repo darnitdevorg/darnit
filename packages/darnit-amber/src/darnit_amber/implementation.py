@@ -47,8 +47,16 @@ class AmberImplementation:
         return path
 
     def register_handlers(self) -> None:
-        """Register the reproducibility-specific check handlers."""
+        """Register the reproducibility-specific check handlers, and the MCP tool handlers amber.toml names."""
+        from darnit.core.handlers import get_handler_registry
         from darnit.sieve.handler_registry import get_sieve_handler_registry
+        from darnit_amber import tools
+
+        # MCP tools ([mcp.tools] in amber.toml). Registering again replaces the same function: safe to repeat.
+        tool_registry = get_handler_registry()
+        tool_registry.set_plugin_context(self.name)
+        tool_registry.register_handler("verify_amber_run", tools.verify_amber_run)
+        tool_registry.set_plugin_context(None)
 
         registry = get_sieve_handler_registry()
         registry.set_plugin_context(self.name)
