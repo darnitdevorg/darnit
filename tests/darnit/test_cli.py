@@ -1434,3 +1434,65 @@ def test_unknown_framework_name_is_still_reported_by_name(command, tmp_path, cap
     assert code == 1
     assert "Framework 'no-such-framework' not found" in caplog.text
     assert "Framework file not found" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value",
+    ["OSPS-AC-01.01,OSPS-AC-02.01", "OSPS-AC-01.01, OSPS-AC-02.01", " OSPS-AC-01.01 ,  OSPS-AC-02.01 "],
+)
+def test_plan_include_ignores_whitespace_around_control_ids(value, tmp_path, caplog):
+    """--include selects every listed control, with or without spaces after the commas."""
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", "--include", value, str(tmp_path)], caplog)
+
+    assert code == 0
+    assert shown == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+
+
+@pytest.mark.unit
+def test_plan_exclude_ignores_whitespace_around_control_ids(tmp_path, caplog):
+    """--exclude removes every listed control, with or without spaces after the commas."""
+    _, baseline = _run_plan(["plan", "-f", "openssf-baseline", str(tmp_path)], caplog)
+    caplog.clear()
+    code, shown = _run_plan(
+        ["plan", "-f", "openssf-baseline", "--exclude", "OSPS-AC-01.01, OSPS-AC-02.01", str(tmp_path)],
+        caplog,
+    )
+
+    assert code == 0
+    assert {"OSPS-AC-01.01", "OSPS-AC-02.01"} <= baseline
+    assert shown == baseline - {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+
+
+@pytest.mark.unit
+def test_audit_include_and_exclude_ignore_whitespace_around_control_ids(tmp_path, monkeypatch):
+    """audit passes trimmed control IDs to the control filter, so "A, B" selects both."""
+    from darnit import filtering
+
+    seen = {}
+    real_filter = filtering.filter_controls
+
+    def spy(controls, filters, include_ids, exclude_ids):
+        seen["include_ids"] = include_ids
+        seen["exclude_ids"] = exclude_ids
+        return real_filter(controls, filters, include_ids, exclude_ids)
+
+    monkeypatch.setattr("darnit.filtering.filter_controls", spy)
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", lambda **kwargs: ([], {}))
+    code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "--include",
+            "OSPS-AC-01.01, OSPS-AC-02.01",
+            "--exclude",
+            "OSPS-AC-02.01, OSPS-BR-02.01",
+            "--no-fail",
+            str(tmp_path),
+        ]
+    )
+
+    assert code == 0
+    assert seen["include_ids"] == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+    assert seen["exclude_ids"] == {"OSPS-AC-02.01", "OSPS-BR-02.01"}

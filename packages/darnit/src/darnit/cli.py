@@ -40,6 +40,14 @@ from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
 
+def _split_control_ids(value: str) -> set[str]:
+    """Split a comma-separated ``--include``/``--exclude`` value into control IDs.
+
+    Whitespace around each ID is removed, so ``"A, B"`` selects ``A`` and ``B``
+    the same way ``"A,B"`` does (``--tags`` already behaves like this).
+    """
+    return {part.strip() for part in value.split(",")}
+
 
 def _resolve_version() -> str:
     """Return the installed `darnit-core` version, or `"dev"` if unresolved.
@@ -416,8 +424,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     loaded_count = len(controls)
 
@@ -551,8 +559,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)
@@ -575,7 +583,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if filters:
         logger.info(f"Filters: {', '.join(f'{f.field}{f.operator}{f.value}' for f in filters)}")
     if args.include:
-        logger.info(f"Include: {', '.join(sorted(set(args.include.split(','))))}")
+        logger.info(f"Include: {', '.join(sorted(_split_control_ids(args.include)))}")
     if exclude_ids:
         logger.info(f"Exclude: {', '.join(sorted(exclude_ids))}")
 
