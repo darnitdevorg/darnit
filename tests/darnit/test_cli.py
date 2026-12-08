@@ -1265,3 +1265,33 @@ def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, t
 
     assert code == 1
     assert message in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "stdout, returncode, expected",
+    [
+        ("refs/remotes/origin/main\n", 0, "main"),
+        ("refs/remotes/origin/release/1.x\n", 0, "release/1.x"),
+        ("refs/remotes/origin/team/v2/prod\n", 0, "team/v2/prod"),
+        ("", 0, "main"),
+        ("", 1, "main"),
+    ],
+)
+def test_detect_default_branch_preserves_slashes(stdout, returncode, expected, tmp_path, monkeypatch):
+    """Default branch detection preserves branch names containing slashes (fixes #897)."""
+    import subprocess
+    from unittest.mock import MagicMock
+
+    from darnit.cli import _detect_default_branch as cli_detect
+    from darnit.core.utils import detect_default_branch
+    from darnit.tools.audit_org import _detect_default_branch as org_detect
+    from darnit_baseline.tools import _detect_default_branch as baseline_detect
+
+    mock_result = MagicMock(returncode=returncode, stdout=stdout)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: mock_result)
+
+    assert detect_default_branch(tmp_path) == expected
+    assert cli_detect(tmp_path) == expected
+    assert org_detect(str(tmp_path)) == expected
+    assert baseline_detect(tmp_path) == expected

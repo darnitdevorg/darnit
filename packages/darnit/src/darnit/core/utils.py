@@ -789,3 +789,26 @@ def get_file_identity(full_path: str) -> tuple[int, int] | str:
     except OSError:
         return os.path.realpath(full_path)
 
+
+def detect_default_branch(repo_path: os.PathLike[str] | str) -> str:
+    """Detect the default branch name for a Git repository."""
+    try:
+        result = subprocess.run(
+            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=repo_path,
+            timeout=5,
+        )
+        if result.returncode == 0:
+            ref = result.stdout.strip()
+            prefix = "refs/remotes/origin/"
+            branch = ref.removeprefix(prefix) if ref.startswith(prefix) else ref.split("/")[-1]
+            if branch:
+                return branch
+    except (subprocess.SubprocessError, FileNotFoundError):
+        pass
+
+    return "main"
+
