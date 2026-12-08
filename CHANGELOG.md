@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DotProjectReader` no longer crashes with `AttributeError` or `TypeError` when `.project/project.yaml` or `.project/maintainers.yaml` contains empty (`null`) sections or list fields (`security:`, `governance:`, `legal:`, `documentation:`, `landscape:`, `extensions:`, `maturity_log:`, `audits:`, `mailing_lists:`, `social:`, `package_managers:`, `teams:`, `members:`).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
