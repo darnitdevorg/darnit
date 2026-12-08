@@ -49,19 +49,19 @@ def fragment_problems(root: Path) -> list[str]:
 
 
 def changed_paths(root: Path, base: str) -> dict[str, str]:
-    """Path -> git status letter (A, M, D, ...) for the changes between base and HEAD."""
+    """Path -> git status letter (A, M, D, ...) for what HEAD changed since it left base.
+
+    base...HEAD compares with the merge base, so changes made on base since are not counted.
+    """
     out = subprocess.run(
-        ["git", "diff", "--name-status", "--no-renames", base, "HEAD"],
+        ["git", "diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD"],
         cwd=root,
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    changed = {}
-    for line in out.splitlines():
-        status, _, path = line.partition("\t")
-        changed[path] = status[:1]
-    return changed
+    fields = out.split("\0")
+    return {fields[i + 1]: fields[i][:1] for i in range(0, len(fields) - 1, 2)}
 
 
 def check(root: Path, base: str | None, fragment_optional: bool) -> list[str]:
@@ -91,8 +91,9 @@ def check(root: Path, base: str | None, fragment_optional: bool) -> list[str]:
 
 def _sort_key(path: Path) -> tuple[int, int, str]:
     name = path.name.split(".", 1)[0]
-    # Newest first, as entries were added at the top of their section.
-    return (0, -int(name), "") if name.isdigit() else (1, 0, name)
+    number = re.match(r"\d+", name)
+    # Newest first, as entries were added at the top of their section; 123-2 follows 123.
+    return (0, -int(number.group()), name) if number else (1, 0, name)
 
 
 def entry(text: str) -> list[str]:
