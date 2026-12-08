@@ -1,7 +1,7 @@
 """SC-008 corpus definition and capture (feature 037).
 
 No per-framework control corpus existed before this feature.
-`tests/darnit/parity/fixtures/` holds repo directories, but each `parity.toml`
+`tests/darnit/conformance/fixtures/` holds repo directories, but each `parity.toml`
 scopes the comparison to three OSPS controls plus one STAGE1 control; and
 `tests/darnit/sieve/fixtures/` holds only a mock MCP server. So the corpus is
 defined here explicitly rather than borrowed.
@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PARITY_FIXTURES = REPO_ROOT / "tests" / "darnit" / "parity" / "fixtures"
+PARITY_FIXTURES = REPO_ROOT / "tests" / "darnit" / "conformance" / "fixtures"
 # Deliberately narrower than "every framework x every fixture". The full cross
 # product was tried first and abandoned: 5 frameworks x 5 repos x 2 runs of a
 # level-3 audit did not finish in 12 minutes, because every exec handler that
@@ -63,7 +63,7 @@ def repo_inputs(scratch: Path) -> dict[str, Path]:
 
     Auditing a fixture in place is not read-only: `run_checks` writes a
     `.project/` directory (project.yaml, darnit.yaml) into the repository it
-    audits. Pointing the capture at `tests/darnit/parity/fixtures/` directly
+    audits. Pointing the capture at `tests/darnit/conformance/fixtures/` directly
     therefore leaves untracked files in the source tree -- the same pollution
     that broke CI on PR #435, where feature 028's product-source guard tripped
     on a stray `.project/` under a parity fixture.

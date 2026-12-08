@@ -527,6 +527,11 @@ To report security vulnerabilities, see [SECURITY.md](SECURITY.md).
 See the [audit cache guide](docs/audit-cache.md) for cache locations, expiry,
 invalidation, configuration, and concurrency limits.
 
+## Conformance suite
+
+See the [conformance guide](docs/conformance.md) for the per-control result
+contract and how to run the suite for a new client.
+
 ## Development
 
 For contributor setup and development workflow, see the [Getting Started Guide](GETTING_STARTED.md).

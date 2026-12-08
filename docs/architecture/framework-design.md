@@ -2158,6 +2158,35 @@ The darnit framework package SHALL NOT contain code, modules, or string literals
 - **AND** nothing in the audited repository selects the framework (Section 14.4)
 - **AND** a framework named by an MCP client, agent or harness state, or tool argument SHALL be a registered name, never a path (Section 14.5)
 
+### 10.6 Conformance Contract
+
+Every consumer of darnit audit results (the MCP audit tool, the harness, and a coding agent running a darnit skill) SHALL report each control in the shape defined by `darnit.conformance.ControlResult`. The conformance suite in `tests/darnit/conformance/` checks a consumer against that shape and against a reference path, and records the run as a `darnit.conformance.ConformanceReport`.
+
+#### Requirement: Per-control results follow the contract
+- **WHEN** a consumer reports an audit
+- **THEN** each control SHALL carry `id`, `status` (one of `PASS`, `FAIL`, `WARN`, `N/A`, `ERROR`, `PENDING`), `details` and an integer `level`, and SHALL appear once
+- **AND** an `ERROR` result SHALL carry `error.class` and `error.cause`, and a `PENDING` result SHALL carry a `pending.kind` of `llm_judgment` or `confirmation`, with a `candidate` block when the kind is `confirmation` (Section 3.0.2)
+- **AND** an `authority`, when present, SHALL be `dispositive`, `suggestive`, or `asserted`
+- **AND** keys outside the contract SHALL be allowed, so adding a result field is not a contract break
+
+#### Requirement: A conformance run produces a typed report
+- **WHEN** the conformance suite compares a candidate consumer with the reference path on its fixture repositories
+- **THEN** it SHALL produce a `ConformanceReport` naming the tier, both clients, the darnit version, and per-fixture drift and contract errors
+- **AND** a fixture SHALL pass only when at least one control was compared, its agreement and drift counts account for those controls, and it has no contract errors
+- **AND** only Tier 1 MAY allow drift when the reference leaves a control pending and the candidate resolves it to a known non-pending status; an input `allowed` flag SHALL NOT authorize any other status pair, and Tier 2 SHALL require matching statuses
+- **AND** a control missing on either side SHALL be disallowed drift
+- **AND** a fixture-declared control missing from both paths SHALL be a contract error
+- **AND** the report SHALL pass only when it has at least one fixture, fixture names and drift control IDs are unique, every fixture passes, and no suite errors were recorded
+- **AND** a failed pytest session SHALL be recorded in `suite_errors`, even when every recorded fixture comparison passed; a Tier 2 contract failure SHALL produce a nonzero runner exit code
+
+The existing Tier 2 interface is an agent's Markdown summary. It compares the summary's control IDs, statuses and counts against the MCP result, and validates the reference MCP result against `ControlResult`. It does not validate a full structured result from the agent; requiring that result is a separate protocol decision.
+
+#### Requirement: The suite has one documented invocation
+- **WHEN** a contributor runs `uv run pytest -m conformance`
+- **THEN** the offline (Tier 1) suite SHALL run without network access or API keys
+- **AND** it SHALL write `parity-artifacts/conformance-report.json`, unless `DARNIT_CONFORMANCE_REPORT` selects another path
+- **AND** the provider-backed (Tier 2) run SHALL stay behind its environment-gated workflows
+
 ---
 
 ## 11. Locator and Context Integration
