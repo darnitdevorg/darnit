@@ -1324,6 +1324,7 @@ class RemediationExecutor:
                 )
                 file_changes.extend(changes)
             elif handler_result.status == HandlerResultStatus.PASS and result_entry["status"] != "error":
+                step_wrote = False
                 for change in changes:
                     try:
                         applied = self._write(change)
@@ -1333,13 +1334,15 @@ class RemediationExecutor:
                         all_success = False
                         break
                     file_changes.append(applied)
+                    step_wrote = step_wrote or applied.changes
                     wrote = wrote or applied.changes
                     if applied.action == "create" and applied.project_reference:
                         recorded = self._record_reference(applied, result_entry)
                         file_changes.extend(recorded)
                         wrote = wrote or any(c.changes for c in recorded)
-                # Propagate llm_enhance metadata for AI-assisted file customization
-                if result_entry["status"] != "error" and "llm_enhance" in handler_config:
+                # Propagate llm_enhance metadata for AI-assisted customization only when
+                # this step actually wrote a file (skip when already_exists / skip_if_exists).
+                if result_entry["status"] != "error" and step_wrote and "llm_enhance" in handler_config:
                     results[-1]["llm_enhance"] = {
                         "prompt": handler_config["llm_enhance"],
                         "file_path": handler_config.get("path", ""),

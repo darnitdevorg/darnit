@@ -1,6 +1,7 @@
 """Tests for the declarative remediation executor."""
 
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -732,6 +733,62 @@ class TestLlmEnhancePropagation:
             assert result.success
             handlers = result.details["handlers"]
             assert "llm_enhance" not in handlers[0]
+
+    def test_llm_enhance_not_propagated_when_skipped_by_skip_if_exists(self):
+        """llm_enhance must not attach for an uncreated path when skip_if_exists triggers."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "ARCHITECTURE.rst").write_text("Existing RST architecture\n", encoding="utf-8")
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            config = RemediationConfig(
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="ARCHITECTURE.md",
+                        content="# Generated",
+                        skip_if_exists=["ARCHITECTURE.*"],
+                        llm_enhance="Customize this architecture document.",
+                    ),
+                ],
+            )
+
+            result = executor.execute("OSPS-SA-01.01", config, dry_run=False)
+
+            assert result.success
+            handlers = result.details["handlers"]
+            assert "llm_enhance" not in handlers[0]
+            assert not (root / "ARCHITECTURE.md").exists()
+
+    def test_first_match_stops_when_skip_if_exists_matches(self):
+        """Under strategy=first_match, skip_if_exists counts as a handled match."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "docs").mkdir()
+            (root / "docs" / "testing.rst").write_text("Testing\n", encoding="utf-8")
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            config = RemediationConfig(
+                strategy="first_match",
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="docs/TESTING.md",
+                        content="# Python testing",
+                        skip_if_exists=["docs/testing.*", "docs/TESTING.*"],
+                    ),
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="docs/FALLBACK.md",
+                        content="# Fallback",
+                    ),
+                ],
+            )
+
+            result = executor.execute("OSPS-QA-06.02", config, dry_run=False)
+
+            assert result.success
+            assert len(result.details["handlers"]) == 1
+            assert not (root / "docs" / "TESTING.md").exists()
+            assert not (root / "docs" / "FALLBACK.md").exists()
 
 
 if __name__ == "__main__":

@@ -1478,6 +1478,47 @@ class TestFileCreateHandler:
         result = file_create_handler({"path": "../outside.md", "content": "x"}, ctx)
         assert result.status == HandlerResultStatus.ERROR
 
+    def test_skip_if_exists_skips_when_alternate_file_exists(self, tmp_path, ctx):
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "docs" / "dependency-policy.md").write_text("# Policy\n")
+        result = file_create_handler(
+            {
+                "path": "docs/DEPENDENCIES.md",
+                "content": "# Template",
+                "skip_if_exists": ["DEPENDENCIES.*", "docs/dependency-policy.*"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        [change] = result.evidence["file_changes"]
+        assert (change["path"], change["action"], change["reason"]) == (
+            "docs/DEPENDENCIES.md",
+            "none",
+            "already_exists",
+        )
+        assert "docs/dependency-policy.md" in result.message
+
+    def test_skip_if_exists_ignores_directories_and_outside_symlinks(self, tmp_path, ctx):
+        (tmp_path / "SUPPORT.d").mkdir()
+        outside = tmp_path.parent / "outside_support.md"
+        outside.write_text("# Outside\n")
+        try:
+            os.symlink(outside, tmp_path / "SUPPORT.md.link")
+        except OSError:
+            pass  # symlinks may require elevated privileges on Windows
+
+        result = file_create_handler(
+            {
+                "path": "SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["SUPPORT.*"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        [change] = result.evidence["file_changes"]
+        assert change["action"] == "create"
+
 
 # =============================================================================
 # api_call removed (feature 043)

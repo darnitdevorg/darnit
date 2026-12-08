@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OpenSSF Baseline `fail_on_miss` documentation patterns (`OSPS-DO-03.02`, `DO-04.01`, `DO-05.01`, `DO-06.01`, `QA-06.02`, and `SA-01.01`) now match line-wrapped prose within a single paragraph without cross-paragraph false matches, prioritize dedicated topic documents under `$RESOLVED_FILES`, include `CONTRIBUTING.*`/`.github/CONTRIBUTING.*` on `OSPS-DO-04.01` and `OSPS-SA-01.01`, and use `file_create` `skip_if_exists` (with `llm_enhance` suppressed on skipped files) so remediation does not create duplicate files beside existing dedicated documents (refs #702).
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
