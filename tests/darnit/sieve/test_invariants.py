@@ -156,14 +156,14 @@ class TestGhCliGracefulDegradation:
     """FR-009: Controls that depend on `gh` CLI must degrade gracefully."""
 
     @patch("subprocess.run")
-    def test_exec_handler_returns_error_when_command_not_found(self, mock_run):
+    def test_exec_handler_returns_error_when_command_not_found(self, mock_run, tmp_path):
         """When `gh` is not installed, exec handler returns ERROR, not crashes."""
         from darnit.sieve.builtin_handlers import exec_handler
 
         mock_run.side_effect = FileNotFoundError("gh: command not found")
 
         ctx = HandlerContext(
-            local_path="/tmp/test",
+            local_path=str(tmp_path),
             owner="testorg",
             repo="testrepo",
             default_branch="main",
@@ -180,6 +180,58 @@ class TestGhCliGracefulDegradation:
             HandlerResultStatus.ERROR,
             HandlerResultStatus.INCONCLUSIVE,
         ), f"Expected ERROR or INCONCLUSIVE when gh unavailable, got {result.status}"
+        assert result.error_class == "missing_tool"
+
+    @patch("subprocess.run")
+    def test_exec_handler_does_not_treat_missing_working_directory_as_missing_tool(self, mock_run, tmp_path):
+        """A missing working directory is an environment failure, not a missing command."""
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        mock_run.side_effect = FileNotFoundError(2, "No such file or directory")
+        missing = tmp_path / "missing"
+        ctx = HandlerContext(
+            local_path=str(missing),
+            owner="testorg",
+            repo="testrepo",
+            default_branch="main",
+            control_id="TEST-GH-04",
+        )
+        config = {
+            "handler": "exec",
+            "command": ["gh", "api", "/repos/{owner}/{repo}"],
+        }
+
+        result = exec_handler(config, ctx)
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert result.evidence["cwd"] == str(missing)
+
+    @patch("subprocess.run")
+    def test_exec_handler_returns_error_when_working_directory_is_invalid(self, mock_run):
+        """An invalid working directory is an ERROR, not an uncaught OSError."""
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        mock_run.side_effect = NotADirectoryError(267, "The directory name is invalid")
+
+        ctx = HandlerContext(
+            local_path="/tmp/test",
+            owner="testorg",
+            repo="testrepo",
+            default_branch="main",
+            control_id="TEST-GH-03",
+        )
+        config = {
+            "handler": "exec",
+            "command": ["gh", "api", "/repos/{owner}/{repo}"],
+        }
+
+        result = exec_handler(config, ctx)
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert result.evidence["cwd"] == "/tmp/test"
+        assert "working directory" in result.message.lower()
 
     @patch("subprocess.run")
     def test_exec_handler_returns_error_on_nonzero_exit(self, mock_run):
