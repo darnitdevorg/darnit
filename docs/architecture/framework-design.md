@@ -1,6 +1,6 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.35
+> **Version**: 1.0.0-alpha.39
 > **Status**: Authoritative
 > **Last Updated**: 2026-12-06
 
@@ -486,6 +486,8 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
 **Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL.
+
+**No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
 
 **Undeclared exit codes**: an exit code in neither `pass_exit_codes` nor `fail_exit_codes` is not PASS or FAIL. Its class comes from the command's exit code and stderr, first match wins (#562, #752):
 
@@ -1296,6 +1298,8 @@ identity detector. This function prefers the `upstream` git remote over
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
+**Rendering** (#152): templates render with Jinja, `<< >>` for variables and `<% %>` for blocks. A name the template uses that does not exist fails the render: a misspelled top-level variable or namespace. A key of the `scan`, `project`, or `context` namespace that has no value is not an error: it means "not detected" or "not set" and renders as an empty, false value, so `<% if scan.x %>` and `| default(...)` work. A `context` key that needs confirmation still stops the remediation (section 7.11). A rendered file whose path ends in `.yml`, `.yaml`, or `.json` MUST parse as that format. A render that fails either way, or a template syntax error, stops the remediation while planning: the preview reports the template and the reason as an error, never as a remediation that would apply, and an apply writes nothing.
+
 #### Scenario: Template with inline content
 - **WHEN** a `[templates.foo]` entry has `content = "# Header\n..."`
 - **THEN** the executor SHALL use the inline string as the template body
@@ -1307,6 +1311,18 @@ calling `gh repo view`, etc.).
 #### Scenario: Variable substitution on file-sourced template
 - **WHEN** a template loaded from file contains `$OWNER` and `${context.maintainers}`
 - **THEN** the executor SHALL substitute variables identically to inline templates
+
+#### Scenario: Misspelled template variable
+- **WHEN** a template contains `<< REOP >>`
+- **THEN** the remediation SHALL fail naming the template and the undefined name, in the preview and in an apply, and SHALL write nothing
+
+#### Scenario: Nothing detected
+- **WHEN** a template contains `<% if scan.test_command %>` and the scanner detected no test command
+- **THEN** the condition SHALL be false and the template SHALL render
+
+#### Scenario: Rendered workflow that does not parse
+- **WHEN** a `file_create` step's `path` ends in `.yml` and the rendered content is not valid YAML
+- **THEN** the remediation SHALL fail and SHALL write nothing
 
 ---
 
@@ -1835,6 +1851,24 @@ Each context key has one canonical name and one vocabulary, taken from the frame
 
 The observable payloads of `get_pending_data` and `confirm_project_data` are defined in `specs/042-candidate-integrity/contracts/context-confirmation-tools.md`:
 
+- Baseline pending-data collection may omit a question when every control in its
+  selected `affects` mapping is PASS or N/A in a fresh full level-3 audit of
+  the same framework and repository trust target. Without such an audit,
+  questions remain available. FAIL, WARN, ERROR and pending results keep
+  the question available for verification or remediation. Stored unconfirmed
+  values remain available for review. Both pending and complete responses
+  include `skipped_questions`, with each omitted key, its `affects_controls`
+  list, and the reason. An empty list means no questions were omitted.
+  Context confirmations may retain unaffected audit results in a separate
+  question-collection snapshot with the original audit expiry. Results for
+  controls affected by the answered keys are removed. The snapshot is bound
+  to the commit, checkout contents, confirmed values and project claims, so
+  unrelated edits invalidate it. It is never used as a full audit or as
+  evidence for remediation. When a confirmation retains this snapshot, it
+  invalidates the full audit cache because the answers can change results.
+  The next audit or remediation therefore runs a fresh audit.
+  Ready remediations follow the preflight rules
+  in section 15.4, even when other context remains unconfirmed.
 - `get_pending_data` is read-only. Each question carries its candidate as data (`candidate: {value, origin, digest, label}`, where `digest` is the value digest (7.5) and `label` marks it unconfirmed); the candidate's value appears nowhere else in the response. `command_template` holds placeholders only (`<the person's answer>`, `<candidate digest if the person accepts it>`, `owner=..., repo=...`), never a candidate value or a configuration example. `answer_mapping.value_map["Yes"]` for a candidate is `{"accept_candidates": {"<key>": "<candidate.digest>"}}`, a placeholder the agent fills from the question's `candidate.digest` only after the person answered yes. Every question carries a selector (`ask_user`), so one batch is asked in one round of the client's question tool, which offers at most 4 options and adds a free-text "Other". Enum questions list every allowed value in `allowed_values`; when there are more than 4, the selector offers the first 4 and its question names them all, and any of them can be typed under Other (every allowed value stays reachable). A free-text question's selector offers "Skip for now" and "Answer in chat" and never a value; the answer is typed under Other. A yes/no question's options carry neutral descriptions, and its hint is part of the question. A selector header is at most 12 characters, cut at a word boundary. `examples` appear only as `format_hint`, never as an option. Every question in the batch is returned under `questions`. The response lists `stored_unconfirmed` values with their locations. It leaves out a question when every control it affects is excluded by its `when` clause under the usable values (for example `required_status_checks` once `ci_provider = "none"` is confirmed). The response also carries `procedure`: the ordered steps for collecting the data (show each candidate with its origin, labelled unconfirmed; ask every question, passing `ask_user_batch` verbatim in one round; per-question skip; one `confirm_project_data` call per batch, mapping each answer by `answer_mapping` (Yes/No on a yes/no question is a boolean; No on a candidate, or Other, is the value the person typed), with `accept_candidates` filled only after a yes; call `get_pending_data` again, with the caller's `control_ids`, until `complete`; review `stored_unconfirmed`; summarize). Its calls name only the `owner` and `repo` the caller passed, never ones detected from the checkout's remote (placeholders otherwise), and hold no candidate or detected value. `get_pending_data` takes no `host`, so its `confirm_project_data` call names `host` as a placeholder to fill when the repository is not on github.com (7.10). A `confirm_project_data` result that handled context values on a server with `get_pending_data` ends with the next `get_pending_data` call, named the same way.
 - `confirm_project_data` takes a parameter for every context key that the server's bound framework defines, and no other framework's keys (generated from the definitions; an enum parameter accepts only its `values`), plus `accept_candidates` (`{key: candidate digest}`: detection runs again and the current candidate, or a value concluded in this run, is confirmed only if its digest still matches, recording its value and origin as the basis; a mismatch, a key with no candidate, or a key given both an answer and a digest is refused and nothing is written for it), `confirm_stored` and `reject_stored` (review of stored values: a rejected `.project/darnit.yaml` value is deleted; a rejected `.project/project.yaml` value is reported with its file and field and the file is left unchanged), `expires_at` (`{key: date}`), and `owner`, `repo`, `host`, which are required and decide the record location (7.5). `confirm_stored` records a confirmation of the value currently stored for each key (basis: that value, origin `stored_unconfirmed` or `expired_confirmation`). Like a confirmation, a rejection writes to `.project/darnit.yaml` only when the operator trusts the named repository; otherwise it is refused and names the file and field for the person to edit. A value that is one of the free-text selector's labels ("Skip for now", "Answer in chat") or an `answer_mapping` marker (`"SKIP"`, `"ASK_USER_FOR_VALUE"`), alone or inside a list, is not an answer and is refused, since an agent may forward the label its question tool returned. The result names, per key, `confirmed (in-repository)` with the file written or `confirmed (operator-side)`, `rejected`, `edit required: <file>:<field>`, or `refused: <reason>`.
 - **Which server exposes it**: each server's `confirm_project_data` covers only the keys of the framework the server is bound to. The OpenSSF Baseline server defines its own (which also carries `confirm_not_applicable` and `confirm_pass_candidate`). Every other framework server that defines context keys and whose TOML does not define a tool named `confirm_project_data` gets a framework-neutral builtin `confirm_project_data` (a framework with no context keys gets none), registered by the factory the same way as `submit_judgment` and `confirm_pass_candidate` (5.4) and bound to that framework's context definitions. It records context values only: the per-key parameters, `accept_candidates`, `confirm_stored`, `reject_stored`, `expires_at`, `owner`, `repo`, `host`, and `local_path`. Claim confirmations and PASS candidates stay on their existing tools.
@@ -1997,6 +2031,8 @@ TOML, and the SARIF formatter reads it from there (Section 8.1).
 ### 10.1 Canonical Audit Function
 
 All code that runs sieve-based compliance audits MUST delegate to the canonical `run_sieve_audit()` function in `darnit.tools.audit`. No other module SHALL reimplement the sieve verification loop (iterating controls, constructing `CheckContext`, calling `SieveOrchestrator.verify()`).
+
+Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. They use `main` if Git cannot resolve the remote default branch.
 
 #### Requirement: Single audit pipeline
 - **WHEN** a developer (human or LLM) adds a new MCP tool or CLI command that runs compliance audits
@@ -2359,6 +2395,12 @@ An item that can change nothing (it is previewable and has no file change, no pl
 
 An item that needs individual approval and has none has outcome `needs_approval`, and nothing is written for it. Approval is per control: while any item of a control's remediation needs approval and lacks it, no step of that remediation runs. An item that needs approval only because of rule 3 is also approved by the digests of its change sets, or by a person at the terminal (15.2).
 
+An approval of an item's own digest (listed, or a person's yes at the terminal) also approves its change sets when the item's only actions are those change sets: it is previewable, writes no file, and runs no command (#547). The person saw exactly those change sets, and `PlanItem.digest` covers them, so they are not asked for again under `prompt`. A high-impact change set still needs its own digest. At apply each change set still writes only when its re-planned digest matches.
+
+#### Scenario: One approval for a platform-only step
+- **WHEN** a remediation with `safe = false` has one `platform_setting` step that is not high-impact, the policy is `prompt`, and a person approves the step at the terminal
+- **THEN** its change set MUST be applied without asking again
+
 #### Scenario: Unsafe remediation in a batch
 - **WHEN** a batch apply includes a remediation with `safe = false` and its `PlanItem.digest` was not approved
 - **THEN** it MUST NOT be applied, under every policy including `auto`
@@ -2710,6 +2752,10 @@ The following requirements have been superseded: by the handler dispatch archite
 | Version | Date | Changes |
 |---------|------|---------|
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
+| 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
+| 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
+| 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
+| 1.0.0-alpha.36 | 2026-12-06 | Baseline pending-data questions use a fresh matching full audit to omit questions whose affected controls all PASS or are N/A (Section 7.10; #649) |
 | 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
 | 1.0.0-alpha.34 | 2026-12-04 | Branch protection remediation: review requirements use `PATCH .../required_pull_request_reviews` directly on protected branches even when reviews were not previously configured, folding into a full `PUT` only when another requirement already needs one (Section 4.5; #546) |
 | 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |

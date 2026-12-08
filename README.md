@@ -488,6 +488,8 @@ apply. This setting applies across frameworks and is separate from
 configuration and environment variables cannot override the lifetime; per-control
 overrides and disabling expiry are not supported.
 
+See [Audit cache](docs/audit-cache.md) for storage, invalidation and concurrency details.
+
 ## Security
 
 Darnit is designed with security in mind. Key security features include:
@@ -519,6 +521,11 @@ A plugin left out of `allowed` is not loaded by `darnit audit`, `run`, `harness`
 For comprehensive security guidance, see [docs/SECURITY_GUIDE.md](docs/SECURITY_GUIDE.md).
 
 To report security vulnerabilities, see [SECURITY.md](SECURITY.md).
+
+## Audit cache
+
+See the [audit cache guide](docs/audit-cache.md) for cache locations, expiry,
+invalidation, configuration, and concurrency limits.
 
 ## Development
 

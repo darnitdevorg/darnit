@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -120,6 +121,8 @@ def _commit_with_signature(repo: Path, signature: str) -> str:
 
 def _ssh_signed_commit(repo: Path, tmp_path: Path) -> Path:
     """Sign a commit with a fresh SSH key; return the public key path."""
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("ssh-keygen is required")
     key = tmp_path / "id_ed25519"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
     _git(

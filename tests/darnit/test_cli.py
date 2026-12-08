@@ -496,6 +496,22 @@ def test_audit_profile_with_a_tag_that_leaves_nothing_fails(tmp_path, caplog):
     assert any("leave no controls" in record.message for record in caplog.records)
 
 
+def test_audit_include_with_no_matching_control_fails(tmp_path, caplog):
+    code = main(["audit", "-f", "openssf-baseline", "--include", "NOT-A-REAL-CONTROL", "--no-fail", str(tmp_path)])
+
+    assert code == 1
+    assert any(
+        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+    )
+
+
+def test_audit_tags_with_no_matching_control_fails(tmp_path, caplog):
+    code = main(["audit", "-f", "openssf-baseline", "--tags", "===broken===", "--no-fail", str(tmp_path)])
+
+    assert code == 1
+    assert any("No controls match the filters (--tags ===broken===)" in record.message for record in caplog.records)
+
+
 def test_plan_profile_shows_exactly_level1_quick_controls(tmp_path, caplog):
     """openssf-baseline --profile level1_quick lists that profile and nothing else."""
     from darnit.cli import _resolve_profile_ids
@@ -701,6 +717,19 @@ def test_plan_profile_and_tag_that_leaves_nothing_fails(tmp_path, caplog):
     assert code == 1
     assert shown == set()
     assert any("leave no controls" in record.message for record in caplog.records)
+
+
+def test_plan_include_with_no_matching_control_fails(tmp_path, caplog):
+    code, shown = _run_plan(
+        ["plan", "-f", "openssf-baseline", "--include", "NOT-A-REAL-CONTROL", str(tmp_path)],
+        caplog,
+    )
+
+    assert code == 1
+    assert shown == set()
+    assert any(
+        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+    )
 
 
 def test_plan_profile_include_excluded_entirely_fails(tmp_path, caplog):
@@ -1054,6 +1083,30 @@ def test_format_results_text_show_all_does_not_duplicate_sections():
 
 
 @pytest.mark.unit
+def test_audit_text_output_survives_a_stdout_that_cannot_encode_the_icons(tmp_path, monkeypatch):
+    """A piped or redirected stdout on Windows can fall back to cp1252, which
+    can't encode the status icons format_result_text uses. cmd_audit must
+    replace what the stream can't encode instead of crashing."""
+    import io
+
+    def fake_audit(**kwargs):
+        return _mixed_results(), {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+
+    cp1252_stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", cp1252_stdout)
+
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(tmp_path)])
+
+    assert code == 0
+    cp1252_stdout.flush()
+    rendered = cp1252_stdout.buffer.getvalue().decode("cp1252")
+    assert "OSPS-FAIL-01.01" in rendered
+    assert "?" in rendered  # unencodable icons replaced, not raised
+
+
+@pytest.mark.unit
 def test_validate_command_executes_on_all_shipped_frameworks():
     """`darnit validate` succeeds on every shipped framework TOML."""
     from pathlib import Path
@@ -1131,6 +1184,38 @@ description = "Control without a level"
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [
+        ('handler = "file_exist"\nfiles = ["README.md"]', "step type 'file_exist' is not registered"),
+        ('handler = "file_exists"\nfils = ["README.md"]', "unknown step key 'fils'"),
+        # The loader only warns here and drops the control.
+        ('handler = "exec"\ncommand = "echo \\"abc"', "Control 'TY-01' could not be loaded"),
+    ],
+)
+def test_validate_rejects_steps_that_audit_would_reject(tmp_path, caplog, step, expected):
+    """`darnit validate` runs the same step checks as audit instead of calling the file valid."""
+    framework_file = tmp_path / "typo.toml"
+    framework_file.write_text(
+        f"""[metadata]
+name = "typo"
+display_name = "Typo"
+version = "0.1.0"
+
+[controls."TY-01"]
+name = "ReadmeExists"
+description = "Repository has a README"
+
+[[controls."TY-01".passes]]
+{step}
+"""
+    )
+
+    assert main(["validate", str(framework_file)]) == 1
+    assert expected in caplog.text
+
+
+@pytest.mark.unit
 def test_audit_fails_closed_on_invalid_control_level(tmp_path, caplog):
     """Audit rejects frameworks with control levels outside 1-3 instead of dropping them (fixes #701)."""
     import logging
@@ -1160,3 +1245,23 @@ files = ["nonexistent.txt"]
         exit_code = main(["audit", "-f", str(framework_file), "-o", "json", "--no-fail", str(repo)])
     assert exit_code == 1
     assert "Invalid control level 4" in caplog.text
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+@pytest.mark.parametrize(
+    "tag, message",
+    [
+        ("level=abc", "level must be an integer, got 'abc'"),
+        ("level=1.5", "level must be an integer, got '1.5'"),
+        ("severity=high", "severity must be a number, got 'high'"),
+    ],
+)
+def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, tag, message, tmp_path, caplog):
+    """An invalid level or severity in --tags exits 1 with a clear error (fixes #860)."""
+    import logging
+
+    with caplog.at_level(logging.ERROR):
+        code = main([command, "-f", "openssf-baseline", "-t", tag, str(tmp_path)])
+
+    assert code == 1
+    assert message in caplog.text

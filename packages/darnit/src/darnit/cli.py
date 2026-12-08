@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from darnit.core.logging import configure_logging, get_logger
+from darnit.core.utils import detect_default_branch as _detect_default_branch
 from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
@@ -94,9 +95,48 @@ def format_result_text(result: dict) -> str:
     return f"  {icon} {control_id}: {status}{pending_tag}{ec_tag} - {details}"
 
 
-def format_results_text(results: list[CheckResult], framework_name: str, show_all: bool = False) -> str:
+def audited_repository(repo_path: Path, target: str | None) -> dict[str, str]:
+    """Which repository an audit's platform checks ask about, and where that came from (#344).
+
+    ``source`` is ``"--repo"`` for the identity the operator named, the git
+    remote's name (``"origin"`` or ``"upstream"``) when it came from the
+    checkout, or ``"none"`` when no owner is known: the name is then the
+    directory's, and steps that need ``$OWNER`` report ERROR ``unavailable``.
+    """
+    from darnit.core.utils import detect_repo_from_git
+    from darnit.trust.decision import owner_repo_from_identity
+
+    if target:
+        owner, repo = owner_repo_from_identity(target)
+        return {"owner": owner, "repo": repo, "source": "--repo", "path": str(repo_path)}
+    info = detect_repo_from_git(str(repo_path))
+    if info:
+        return {"owner": info["owner"], "repo": info["repo"], "source": info["source"], "path": str(repo_path)}
+    return {"owner": "", "repo": repo_path.name, "source": "none", "path": str(repo_path)}
+
+
+def format_audited_repository(repository: dict[str, str]) -> str:
+    """One line naming the audited repository and where its identity came from."""
+    source = repository["source"]
+    if source == "none":
+        return (
+            f"Repository: {repository['path']} (no owner known: no git remote names one and --repo "
+            "was not given; platform checks that need it cannot run)"
+        )
+    origin = "--repo" if source == "--repo" else f"git remote '{source}'"
+    return f"Repository: {repository['owner']}/{repository['repo']} (from {origin}), checkout {repository['path']}"
+
+
+def format_results_text(
+    results: list[CheckResult],
+    framework_name: str,
+    show_all: bool = False,
+    repository: dict[str, str] | None = None,
+) -> str:
     """Format all results for text output."""
     lines = [f"\n=== {framework_name} Audit Results ===\n"]
+    if repository:
+        lines.append(format_audited_repository(repository) + "\n")
 
     # Group by status
     by_status = {}
@@ -286,6 +326,12 @@ def _resolve_profile_ids(profile_name: str, config: Any, controls: list) -> set[
     return profile_ids
 
 
+def _describe_filters(args: argparse.Namespace) -> str:
+    """List the --include, --exclude and --tags values the user passed."""
+    flags = (("--include", args.include), ("--exclude", args.exclude), ("--tags", ",".join(args.tags)))
+    return ", ".join(f"{flag} {value}" for flag, value in flags if value)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -348,7 +394,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 0
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
@@ -368,17 +418,20 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     # Apply filters
     controls = filter_controls(controls, filters, include_ids, exclude_ids)
-    if not controls and getattr(args, "profile", None):
-        logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+    if not controls:
+        if getattr(args, "profile", None):
+            logger.error(f"Profile '{args.profile}' and the other filters leave no controls to audit")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     logger.info(f"Auditing {repo_path} with {len(controls)} controls")
 
-    # Detect owner/repo from git if available
-    from darnit.core.utils import detect_owner_repo
-    from darnit.trust.decision import owner_repo_from_identity
-
-    owner, repo = owner_repo_from_identity(target) if target else detect_owner_repo(str(repo_path))
+    # Detect owner/repo from git if available, and say which (#344): on a
+    # fork checkout the platform checks must visibly name the repository.
+    repository = audited_repository(repo_path, target)
+    owner, repo = repository["owner"], repository["repo"]
+    logger.info(format_audited_repository(repository))
     default_branch = _detect_default_branch(repo_path)
 
     # Delegate to canonical audit pipeline
@@ -410,14 +463,24 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
     from darnit.tools.audit import audit_report_metadata
 
-    metadata = audit_report_metadata(operator_config, str(repo_path), target, config.framework_name)
+    metadata = {
+        "repository": repository,
+        **audit_report_metadata(operator_config, str(repo_path), target, config.framework_name),
+    }
 
     # Output results
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
     else:
+        # When stdout isn't an interactive console (piped, redirected to a
+        # file, or captured by a wrapper), Windows doesn't apply PEP 528's
+        # UTF-8 guarantee and Python falls back to the locale encoding
+        # (e.g. cp1252), which can't encode the status icons format_result_text
+        # uses. Replace what it can't encode instead of crashing the command.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="replace")
         sys.stdout.write(
-            format_results_text(results, config.framework_name, show_all=args.show_all) + "\n"
+            format_results_text(results, config.framework_name, show_all=args.show_all, repository=repository) + "\n"
         )
         sys.stdout.write(format_audit_metadata_text(metadata) + "\n")
 
@@ -460,7 +523,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Build filters from --tags
-    filters = parse_tags_arg(args.tags) if args.tags else []
+    try:
+        filters = parse_tags_arg(args.tags) if args.tags else []
+    except ValueError as e:
+        logger.error(str(e))
+        return 1
 
     # Parse include/exclude lists
     include_ids = set(args.include.split(",")) if args.include else None
@@ -530,8 +597,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if total_filtered > 0:
         logger.info(f"({total_filtered} controls filtered out)")
 
-    if total_shown == 0 and profile:
-        logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+    if total_shown == 0 and total_filtered > 0:
+        if profile:
+            logger.error(f"Profile '{profile}' and the other filters leave no controls to plan")
+        else:
+            logger.error(f"No controls match the filters ({_describe_filters(args)})")
         return 1
 
     return 0
@@ -540,6 +610,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
 def cmd_validate(args: argparse.Namespace) -> int:
     """Validate a framework configuration file."""
     from darnit.config import load_framework_config, validate_framework_config
+    from darnit.config.control_loader import load_controls_from_framework
 
     framework_path = Path(args.framework_path)
     if not framework_path.exists():
@@ -553,6 +624,18 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     errors = validate_framework_config(config)
+
+    # The step rules are only checked when controls load.
+    try:
+        loaded = {control.control_id for control in load_controls_from_framework(config)}
+    except Exception as e:
+        errors.append(str(e))
+    else:
+        errors.extend(
+            f"Control '{cid}' could not be loaded (see the warning above)"
+            for cid in config.controls
+            if cid not in loaded
+        )
 
     if errors:
         logger.error(f"Validation failed with {len(errors)} error(s):")
@@ -1112,6 +1195,8 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
         if result.get("status") == "skipped":
             body.append(f"skipped: {result.get('reason', '')}")
         elif not applied:
+            if "template_error" in result.get("details", {}):
+                body.append(f"error: {result.get('message', '')}")
             for item in result.get("plan", []):
                 for change in item["file_changes"]:
                     if change["action"] == "none":
@@ -1490,6 +1575,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         from darnit.server import create_server
+        from darnit.server.stdin_isolation import isolate_stdin
     except ImportError:
         logger.error("MCP server dependencies not installed. Run: pip install mcp")
         return 1
@@ -1513,6 +1599,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         try:
             server = create_server(config_path, **launch)
             logger.info(f"Starting MCP server from {config_path}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1557,6 +1644,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return 1
             server = create_server(str(framework_path), **launch)
             logger.info(f"Starting MCP server with framework: {framework_name}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1696,30 +1784,6 @@ def cmd_config_migrate(args: argparse.Namespace) -> int:
     )
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
-
-
-# Helpers
-
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            # refs/remotes/origin/main -> main
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
 
 
 # Main Entry Point

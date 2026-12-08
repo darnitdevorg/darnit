@@ -199,6 +199,35 @@ class TestParseTagsArg:
         filters = parse_tags_arg(["level=1,,domain=VM"])
         assert len(filters) == 2
 
+class TestParseFilterValidation:
+    """parse_filter rejects values that matches_filter could not compare."""
+
+    @pytest.mark.parametrize(
+        "filter_str, message",
+        [
+            ("level=abc", "level must be an integer, got 'abc'"),
+            ("level>=x", "level must be an integer, got 'x'"),
+            ("level=1.5", "level must be an integer, got '1.5'"),
+            ("severity>=high", "severity must be a number, got 'high'"),
+            ("severity=", "severity must be a number"),
+        ],
+    )
+    def test_invalid_values_raise_value_error(self, filter_str, message):
+        with pytest.raises(ValueError, match=message):
+            parse_filter(filter_str)
+
+    def test_invalid_value_is_rejected_by_parse_tags_arg(self):
+        with pytest.raises(ValueError, match="level must be an integer"):
+            parse_tags_arg(["domain=AC,level=abc"])
+
+    @pytest.mark.parametrize("filter_str", ["level=1", "level<=3", "severity>=7", "severity>=7.5"])
+    def test_valid_numeric_values_still_parse(self, filter_str):
+        assert parse_filter(filter_str).field in {"level", "severity"}
+
+    @pytest.mark.parametrize("filter_str", ["domain=AC", "priority=high", "security"])
+    def test_other_fields_are_not_validated(self, filter_str):
+        parse_filter(filter_str)
+
 
 # =============================================================================
 # Test compare
