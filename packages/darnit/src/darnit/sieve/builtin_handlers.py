@@ -1500,19 +1500,54 @@ def _file_changes_evidence(changes: list[Any], **extra: Any) -> dict[str, Any]:
     return {**extra, "file_changes": [change.model_dump(mode="json") for change in changes]}
 
 
+def _find_existing_skip_target(skip_patterns: Any, context: HandlerContext) -> str | None:
+    """Return the first repository-contained existing file matching ``skip_patterns``.
+
+    Enforces repository containment (Spec 3.0.4) and case-exactness so
+    symlinks escaping the repository, directories, and case-mismatched paths
+    never suppress file creation.
+    """
+    import glob as globmod
+
+    if not isinstance(skip_patterns, list):
+        return None
+
+    for pattern in skip_patterns:
+        if not isinstance(pattern, str) or not pattern:
+            continue
+        raw_pattern = os.path.join(context.local_path, pattern)
+        if "*" in pattern or "?" in pattern:
+            candidates = sorted(globmod.glob(raw_pattern, recursive="**" in pattern))
+        else:
+            candidates = [raw_pattern]
+        for cand in candidates:
+            if not os.path.lexists(cand):
+                continue
+            if not within_repository(context.local_path, cand):
+                continue
+            exact = resolve_case_exact_path(cand, context.local_path)
+            if not exact or not os.path.isfile(exact):
+                continue
+            return os.path.relpath(exact, context.local_path).replace(os.sep, "/")
+    return None
+
+
 def file_create_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Plan the creation of a file from a template or content (feature 043: never writes).
 
     Returns the planned :class:`~darnit.remediation.plan.FileChange` in
     ``evidence["file_changes"]`` in both modes; the remediation executor
     writes it. An existing file is left alone (``action = "none"``,
-    ``reason = "already_exists"``) unless ``overwrite`` is set.
+    ``reason = "already_exists"``) unless ``overwrite`` is set. When
+    ``skip_if_exists`` matches an existing repository file, creation is
+    likewise skipped with ``reason = "already_exists"``.
 
     Config fields:
         path: str - Destination file path (relative to repo)
         template: str - Template name to use (looked up from framework templates)
         content: str - Direct content (used if template not specified)
         overwrite: bool - Whether to overwrite existing files (default: false)
+        skip_if_exists: list[str] - Alternate repo paths/globs; skip creation if any file exists
     """
     from darnit.remediation.plan import FileChange, content_digest
 
@@ -1537,6 +1572,16 @@ def file_create_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             message=f"File already exists: {relative}",
             evidence=_file_changes_evidence([change], path=relative, action="none"),
         )
+
+    if not exists and not config.get("overwrite", False):
+        existing_alt = _find_existing_skip_target(config.get("skip_if_exists"), context)
+        if existing_alt is not None:
+            change = FileChange(path=relative, action="none", reason="already_exists")
+            return HandlerResult(
+                status=HandlerResultStatus.PASS,
+                message=f"Existing document present ({existing_alt}); skipping {relative}",
+                evidence=_file_changes_evidence([change], path=relative, action="none"),
+            )
 
     content = config.get("content", "")
     if not content:
@@ -2234,7 +2279,7 @@ def register_builtin_handlers() -> None:
         supports_plan=True,
         # template, project_reference, and llm_enhance are read by the
         # remediation executor.
-        settings={"path", "template", "content", "overwrite", "project_reference", "llm_enhance"},
+        settings={"path", "template", "content", "overwrite", "project_reference", "llm_enhance", "skip_if_exists"},
     )
     registry.register(
         "platform_setting",
