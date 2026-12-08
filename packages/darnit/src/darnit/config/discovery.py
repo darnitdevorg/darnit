@@ -155,7 +155,7 @@ def discover_project_name(local_path: str) -> str | None:
             with open_in_repository(local_path, pkg_path, encoding="utf-8") as f:
                 data = json.load(f)
                 if "name" in data:
-                    return data["name"]
+                return data["name"]
     except (OSError, json.JSONDecodeError):
         pass
 
