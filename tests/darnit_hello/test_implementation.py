@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from darnit_hello import HelloImplementation, get_framework_path, register
 
 from darnit.core.plugin import ComplianceImplementation
+from darnit.sieve.models import CheckContext
+from darnit.sieve.orchestrator import SieveOrchestrator
 
 
 def _framework_controls(impl: HelloImplementation) -> list[Any]:
@@ -56,6 +59,23 @@ class TestHelloImplementation:
         assert control.name == "ReadmeExists"
         assert control.level == 1
         assert control.domain == "HELLO"
+
+    @pytest.mark.unit
+    def test_existing_readme_requires_review(self, impl: HelloImplementation, tmp_path: Path) -> None:
+        (tmp_path / "README.md").write_text("# Example project\n", encoding="utf-8")
+
+        (control,) = _framework_controls(impl)
+        context = CheckContext(
+            owner="test-org",
+            repo="test-repo",
+            local_path=str(tmp_path),
+            default_branch="main",
+            control_id=control.control_id,
+        )
+
+        result = SieveOrchestrator().verify(control, context)
+        assert result.status == "WARN"
+        assert result.evidence["relative_path"] == "README.md"
 
 
 class TestHelloDiscoveryEntryPoints:
