@@ -1517,19 +1517,73 @@ def _file_changes_evidence(changes: list[Any], **extra: Any) -> dict[str, Any]:
     return {**extra, "file_changes": [change.model_dump(mode="json") for change in changes]}
 
 
+def _find_existing_skip_target(
+    skip_patterns: Any,
+    context: HandlerContext,
+) -> tuple[str | None, list[str], str | None]:
+    """Return ``(existing_rel, skipped_outside, error_msg)`` for ``skip_if_exists``.
+
+    Every path/glob is validated to remain repository-relative before matching,
+    checked against :func:`within_repository` via :func:`_skip_outside` so
+    escaping symlinks are recorded in ``skipped_outside_repository`` (Spec 3.0.4),
+    resolved case-exactly on disk, and filtered to regular files.
+    """
+    import glob as globmod
+
+    if skip_patterns is None:
+        return None, [], None
+    if not isinstance(skip_patterns, list):
+        return None, [], "skip_if_exists must be a list of repository-relative path patterns"
+
+    skipped: list[str] = []
+    for pattern in skip_patterns:
+        if not isinstance(pattern, str) or not pattern.strip():
+            return None, skipped, f"skip_if_exists entry must be a non-empty string, got {pattern!r}"
+        if (
+            "\x00" in pattern
+            or pattern.startswith(("/", "\\"))
+            or os.path.isabs(pattern)
+            or os.path.splitdrive(pattern)[0]
+        ):
+            return None, skipped, f"skip_if_exists pattern must be repository-relative: {pattern}"
+        if ".." in pattern.replace("\\", "/").split("/"):
+            return None, skipped, f"skip_if_exists pattern escapes repository: {pattern}"
+
+        raw_pattern = os.path.join(context.local_path, pattern)
+        if "*" in pattern or "?" in pattern:
+            candidates = sorted(globmod.glob(raw_pattern, recursive="**" in pattern))
+        else:
+            candidates = [raw_pattern]
+
+        inside = _skip_outside(
+            [c for c in candidates if os.path.lexists(c)],
+            context,
+            skipped,
+        )
+        for cand in inside:
+            exact = resolve_case_exact_path(cand, context.local_path)
+            if not exact or not os.path.isfile(exact):
+                continue
+            return os.path.relpath(exact, context.local_path).replace(os.sep, "/"), skipped, None
+    return None, skipped, None
+
+
 def file_create_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Plan the creation of a file from a template or content (feature 043: never writes).
 
     Returns the planned :class:`~darnit.remediation.plan.FileChange` in
     ``evidence["file_changes"]`` in both modes; the remediation executor
     writes it. An existing file is left alone (``action = "none"``,
-    ``reason = "already_exists"``) unless ``overwrite`` is set.
+    ``reason = "already_exists"``) unless ``overwrite`` is set. When
+    ``skip_if_exists`` matches an existing repository file, creation is
+    likewise skipped with ``reason = "already_exists"``.
 
     Config fields:
         path: str - Destination file path (relative to repo)
         template: str - Template name to use (looked up from framework templates)
         content: str - Direct content (used if template not specified)
         overwrite: bool - Whether to overwrite existing files (default: false)
+        skip_if_exists: list[str] - Alternate repo paths/globs; skip creation if any file exists
     """
     from darnit.remediation.plan import FileChange, content_digest
 
@@ -1555,22 +1609,51 @@ def file_create_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             evidence=_file_changes_evidence([change], path=relative, action="none"),
         )
 
+    skipped: list[str] = []
+    if not exists and not config.get("overwrite", False):
+        existing_alt, skipped, skip_err = _find_existing_skip_target(config.get("skip_if_exists"), context)
+        if skip_err is not None:
+            return _record_skipped(
+                HandlerResult(
+                    status=HandlerResultStatus.ERROR,
+                    message=skip_err,
+                    evidence={"path": relative},
+                ),
+                skipped,
+            )
+        if existing_alt is not None:
+            change = FileChange(path=relative, action="none", reason="already_exists")
+            return _record_skipped(
+                HandlerResult(
+                    status=HandlerResultStatus.PASS,
+                    message=f"Existing document present ({existing_alt}); skipping {relative}",
+                    evidence=_file_changes_evidence([change], path=relative, action="none"),
+                ),
+                skipped,
+            )
+
     content = config.get("content", "")
     if not content:
         # Template resolution would happen at a higher level
-        return HandlerResult(
-            status=HandlerResultStatus.ERROR,
-            message=f"No content or template for file creation: {relative}",
-            evidence={"path": relative},
+        return _record_skipped(
+            HandlerResult(
+                status=HandlerResultStatus.ERROR,
+                message=f"No content or template for file creation: {relative}",
+                evidence={"path": relative},
+            ),
+            skipped,
         )
 
     if exists:
         current = _read_text(full_path)
         if current is None:
-            return HandlerResult(
-                status=HandlerResultStatus.ERROR,
-                message=f"Cannot read existing file to overwrite: {relative}",
-                evidence={"path": relative},
+            return _record_skipped(
+                HandlerResult(
+                    status=HandlerResultStatus.ERROR,
+                    message=f"Cannot read existing file to overwrite: {relative}",
+                    evidence={"path": relative},
+                ),
+                skipped,
             )
         if current == content:
             change = FileChange(path=relative, action="none", reason="already_exists")
@@ -1580,11 +1663,14 @@ def file_create_handler(config: dict[str, Any], context: HandlerContext) -> Hand
         change = FileChange(path=relative, action="create", content=content)
 
     verb = {"create": "Create", "modify": "Overwrite", "none": "Unchanged"}[change.action]
-    return HandlerResult(
-        status=HandlerResultStatus.PASS,
-        message=f"{verb} file: {relative}",
-        confidence=1.0,
-        evidence=_file_changes_evidence([change], path=relative, action=change.action),
+    return _record_skipped(
+        HandlerResult(
+            status=HandlerResultStatus.PASS,
+            message=f"{verb} file: {relative}",
+            confidence=1.0,
+            evidence=_file_changes_evidence([change], path=relative, action=change.action),
+        ),
+        skipped,
     )
 
 
@@ -2251,7 +2337,7 @@ def register_builtin_handlers() -> None:
         supports_plan=True,
         # template, project_reference, and llm_enhance are read by the
         # remediation executor.
-        settings={"path", "template", "content", "overwrite", "project_reference", "llm_enhance"},
+        settings={"path", "template", "content", "overwrite", "project_reference", "llm_enhance", "skip_if_exists"},
     )
     registry.register(
         "platform_setting",

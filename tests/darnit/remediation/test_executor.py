@@ -1,6 +1,7 @@
 """Tests for the declarative remediation executor."""
 
 import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -732,6 +733,130 @@ class TestLlmEnhancePropagation:
             assert result.success
             handlers = result.details["handlers"]
             assert "llm_enhance" not in handlers[0]
+
+    def test_llm_enhance_not_propagated_when_skipped_by_skip_if_exists(self):
+        """llm_enhance must not attach for an uncreated path when skip_if_exists triggers."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "ARCHITECTURE.rst").write_text("Existing RST architecture\n", encoding="utf-8")
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            config = RemediationConfig(
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="ARCHITECTURE.md",
+                        content="# Generated",
+                        skip_if_exists=["ARCHITECTURE.*"],
+                        llm_enhance="Customize this architecture document.",
+                    ),
+                ],
+            )
+
+            result = executor.execute("OSPS-SA-01.01", config, dry_run=False)
+
+            assert result.success
+            handlers = result.details["handlers"]
+            assert "llm_enhance" not in handlers[0]
+            assert not (root / "ARCHITECTURE.md").exists()
+
+    def test_first_match_stops_when_skip_if_exists_matches(self):
+        """Under strategy=first_match, skip_if_exists counts as a handled match."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "docs").mkdir()
+            (root / "docs" / "testing.rst").write_text("Testing\n", encoding="utf-8")
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            config = RemediationConfig(
+                strategy="first_match",
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="docs/TESTING.md",
+                        content="# Python testing",
+                        skip_if_exists=["docs/testing.*", "docs/TESTING.*"],
+                    ),
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="docs/FALLBACK.md",
+                        content="# Fallback",
+                    ),
+                ],
+            )
+
+            result = executor.execute("OSPS-QA-06.02", config, dry_run=False)
+
+            assert result.success
+            assert len(result.details["handlers"]) == 1
+            assert not (root / "docs" / "TESTING.md").exists()
+            assert not (root / "docs" / "FALLBACK.md").exists()
+
+    def test_project_reference_untouched_when_skip_if_exists_triggers(self):
+        """A skipped file_create must not write or overwrite a project_reference."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "ARCHITECTURE.rst").write_text("Existing RST architecture\n", encoding="utf-8")
+            proj_dir = root / ".project"
+            proj_dir.mkdir()
+            proj_file = proj_dir / "project.yaml"
+            original_yaml = "schema_version: 0.1.0\nname: testrepo\n"
+            proj_file.write_text(original_yaml, encoding="utf-8")
+
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            config = RemediationConfig(
+                strategy="first_match",
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="ARCHITECTURE.md",
+                        content="# Generated",
+                        skip_if_exists=["ARCHITECTURE.*"],
+                        project_reference="documentation.architecture",
+                    ),
+                ],
+            )
+            result = executor.execute("OSPS-SA-01.01", config, dry_run=False)
+            assert result.success
+            assert proj_file.read_text(encoding="utf-8") == original_yaml
+            assert not (root / "ARCHITECTURE.md").exists()
+
+    def test_llm_enhance_overwrite_true_modify_vs_identical_content(self):
+        """llm_enhance attaches when overwrite=True modifies a file, not when content is unchanged."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "README.md").write_text("# Same Content\n", encoding="utf-8")
+
+            executor = RemediationExecutor(local_path=tmpdir, owner="testorg", repo="testrepo")
+            same_cfg = RemediationConfig(
+                strategy="first_match",
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="README.md",
+                        content="# Same Content\n",
+                        overwrite=True,
+                        llm_enhance="Customize README",
+                    ),
+                ],
+            )
+            res_same = executor.execute("TEST-SAME", same_cfg, dry_run=False)
+            assert res_same.success
+            assert "llm_enhance" not in res_same.details["handlers"][0]
+
+            mod_cfg = RemediationConfig(
+                strategy="first_match",
+                handlers=[
+                    HandlerInvocation(
+                        handler="file_create",
+                        path="README.md",
+                        content="# Updated Content\n",
+                        overwrite=True,
+                        llm_enhance="Customize README",
+                    ),
+                ],
+            )
+            res_mod = executor.execute("TEST-MOD", mod_cfg, dry_run=False)
+            assert res_mod.success
+            assert res_mod.details["handlers"][0]["llm_enhance"]["file_path"] == "README.md"
 
 
 if __name__ == "__main__":
