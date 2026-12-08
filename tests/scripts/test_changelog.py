@@ -105,6 +105,24 @@ def test_editing_the_changelog_fails_even_with_a_fragment(repo: tuple[Path, str]
     assert problem.startswith("CHANGELOG.md is written at release")
 
 
+def test_changes_made_on_the_base_since_the_branch_left_it_do_not_count(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    _git(root, "checkout", "-q", "-b", "feature")
+    _commit(root, {"packages/a/x.py": "x = 2\n", "changes/12.fixed.md": "Fixed x.\n"})
+    _git(root, "checkout", "-q", base)
+    _commit(root, {"CHANGELOG.md": HEAD + "\n## [0.1.0] - 2026-01-01\n", "packages/a/y.py": "y = 1\n"})
+    main_now = _git(root, "rev-parse", "HEAD")
+    _git(root, "checkout", "-q", "feature")
+    assert check(root, main_now, fragment_optional=False) == []
+
+
+def test_a_path_git_would_quote_still_counts_as_a_code_change(repo: tuple[Path, str]) -> None:
+    root, base = repo
+    _commit(root, {"packages/a/caf\u00e9 x.py": "x = 1\n"})
+    [problem] = check(root, base, fragment_optional=False)
+    assert "adds no changelog fragment" in problem
+
+
 def test_editing_the_readme_of_changes_is_not_a_fragment(repo: tuple[Path, str]) -> None:
     root, base = repo
     _commit(root, {"changes/README.md": "How, again.\n", "packages/a/x.py": "x = 2\n"})
@@ -180,6 +198,21 @@ Intro.
 - Released.
 """
     )
+
+
+def test_collect_puts_a_second_entry_of_a_pull_request_next_to_its_first(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "CHANGELOG.md": HEAD,
+            "changes/123-2.fixed.md": "Second of 123.\n",
+            "changes/123.fixed.md": "First of 123.\n",
+            "changes/40.fixed.md": "Forty.\n",
+            "changes/124.fixed.md": "Newer.\n",
+        },
+    )
+    text, _ = collect(tmp_path, "0.2.0", "2026-12-08")
+    assert "### Fixed\n\n- Newer.\n- First of 123.\n- Second of 123.\n- Forty.\n- Old fixed one." in text
 
 
 def test_main_collect_removes_the_fragments_and_keeps_the_readme(tmp_path: Path) -> None:
