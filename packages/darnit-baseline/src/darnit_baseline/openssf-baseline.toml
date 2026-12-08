@@ -1401,10 +1401,10 @@ look_for_urls = false
 [[controls."OSPS-DO-06.01".passes]]
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
-files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "DEPENDENCIES.*", "docs/dependencies.*", "docs/DEPENDENCIES.*", "docs/dependency-policy.*"]
+files = ["docs/dependency-policy.*", "DEPENDENCIES.*", "docs/dependencies.*", "docs/DEPENDENCIES.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 
 [controls."OSPS-DO-06.01".passes.pattern.patterns]
-dependency_docs = "(dependenc|package|library).*(select|obtain|track|manage|update|policy)"
+dependency_docs = '(?i)(?:(?:dependenc(?:y|ies)|package|librar(?:y|ies))(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,120}(?:select|obtain|track|manage|update|pin|policy)|(?:select|obtain|track|manage|update|pin)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,120}(?:dependenc(?:y|ies)|package|librar(?:y|ies))|dependency(?:\r?\n(?!\s*\r?\n)|[- \t])+policy)'
 
 [[controls."OSPS-DO-06.01".passes]]
 handler = "llm_eval"
@@ -3329,10 +3329,10 @@ help_md = """Document testing process.
 [[controls."OSPS-QA-06.02".passes]]
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
-files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/testing.*", "docs/TESTING.*"]
+files = ["docs/testing.*", "docs/TESTING.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 
 [controls."OSPS-QA-06.02".passes.pattern.patterns]
-test_docs = "(run.*test|test.*run|test.*instruction|how to test)"
+test_docs = '(?i)(?:(?:run|execute)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,100}test|test(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,100}(?:run|instruction|suite)|how(?:\r?\n(?!\s*\r?\n)|[- \t])+to(?:\r?\n(?!\s*\r?\n)|[- \t])+test)'
 
 [[controls."OSPS-QA-06.02".passes]]
 handler = "llm_eval"
@@ -3984,10 +3984,10 @@ fail_on_miss = true  # missing from every file listed: FAIL, so remediation plan
 # rst/txt/no-ext README variants added so this pass can PASS/FAIL
 # deterministically on projects that don't ship .md-based READMEs
 # (Python/Sphinx projects like tqdm surfaced the gap; see issue #402).
-files = ["SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/releases.*", "docs/RELEASE-VERIFICATION.*"]
+files = ["docs/RELEASE-VERIFICATION.*", "docs/releases.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 
 [controls."OSPS-DO-03.02".passes.pattern.patterns]
-verify_author = "(verify|verif|signature|sign|GPG|Sigstore).*(author|release|identity)"
+verify_author = '(?i)(?:(?:\b(?:verif|signature|signed|signing)|GPG|PGP|Sigstore|cosign)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,100}(?:author|release|identity|artifact)|(?:release|artifact|author)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,100}(?:\b(?:verif|signature|signed|signing)|GPG|PGP|Sigstore|cosign))'
 
 # LLM evaluation: does the document explain how to verify release author identity?
 [[controls."OSPS-DO-03.02".passes]]
@@ -4042,10 +4042,10 @@ help_md = """Document support policy.
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
 # rst/txt/no-ext README variants added (see #402 sibling change).
-files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "docs/support.*"]
+files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "docs/support.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 
 [controls."OSPS-DO-04.01".passes.pattern.patterns]
-support_scope = "(support.*(scope|duration|period|timeline)|version.*(support|maintenance))"
+support_scope = '(?i)(?:support(?:ed|s|ing)?(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,120}(?:scope|duration|period|timeline|window|policy)|(?:version|release)s?(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,120}(?:support|maintenance))'
 
 # LLM evaluation: does the document define scope and duration of support?
 [[controls."OSPS-DO-04.01".passes]]
@@ -4108,10 +4108,10 @@ help_md = """Document end-of-life policy.
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
 # rst/txt/no-ext README variants added (see #402 sibling change).
-files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*"]
+files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "docs/support.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 
 [controls."OSPS-DO-05.01".passes.pattern.patterns]
-eol_policy = "(end.of.(life|support)|EOL|deprecat|sunset)"
+eol_policy = '(?i)(?:end(?:\r?\n(?!\s*\r?\n)|[- \t])+of(?:\r?\n(?!\s*\r?\n)|[- \t])+(?:life|support)|\bEOL\b|deprecat|sunset|retire)'
 
 # LLM evaluation: does the document describe end-of-support policy?
 [[controls."OSPS-DO-05.01".passes]]
@@ -4264,13 +4264,13 @@ handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
 # rst variants added; ARCHITECTURE/DESIGN commonly live as .rst
 # in Sphinx-based Python projects.
-files = ["ARCHITECTURE.*", "docs/ARCHITECTURE.*", "docs/architecture.*", "docs/design.*", "DESIGN.*", "README.*", "README", ".github/README.*", "docs/README.*"]
+files = ["ARCHITECTURE.*", "docs/ARCHITECTURE.*", "docs/architecture.*", "docs/design.*", "DESIGN.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "README.*", "README", ".github/README.*", "docs/README.*"]
 pass_if_any = true
 
 [controls."OSPS-SA-01.01".passes.pattern.patterns]
-components_described = '(?si)(component|module|service|layer).{0,80}(description|responsible|handles|provides)'
-actors_described = '(?si)(actor|user|client|admin|system).{0,60}(interact|access|connect|send|receive)'
-data_flow = '(?si)(data flow|request|response|input|output).{0,60}(→|->|to|from|through)'
+components_described = '(?i)(?:component|module|service|layer)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,80}(?:description|responsible|handles|provides)'
+actors_described = '(?i)(?:actor|user|client|admin|system)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,60}(?:interact|access|connect|send|receive)'
+data_flow = '(?i)(?:data flow|request|response|input|output)(?:[^\r\n]|\r?\n(?!\s*\r?\n)){0,60}(?:→|->|to|from|through)'
 
 # AI evaluation: does the design doc describe real architecture?
 [[controls."OSPS-SA-01.01".passes]]
