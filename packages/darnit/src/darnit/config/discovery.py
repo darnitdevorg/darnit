@@ -162,12 +162,14 @@ def discover_project_name(local_path: str) -> str | None:
     # Try pyproject.toml
     try:
         import tomllib
+
         pyproj_path = os.path.join(local_path, "pyproject.toml")
         if os.path.exists(pyproj_path):
-            with open_in_repository(local_path, pyproj_path, 'rb') as f:
+            with open_in_repository(local_path, pyproj_path, "rb") as f:
                 data = tomllib.load(f)
-                if "project" in data and "name" in data["project"]:
-                    name = data["project"]["name"]
+                project = data.get("project")
+                if isinstance(project, dict) and "name" in project:
+                    name = project["name"]
                     if isinstance(name, str):
                         return name
     except (OSError, ImportError, tomllib.TOMLDecodeError, UnicodeDecodeError):
@@ -176,12 +178,14 @@ def discover_project_name(local_path: str) -> str | None:
     # Try Cargo.toml
     try:
         import tomllib
+
         cargo_path = os.path.join(local_path, "Cargo.toml")
         if os.path.exists(cargo_path):
-            with open_in_repository(local_path, cargo_path, 'rb') as f:
+            with open_in_repository(local_path, cargo_path, "rb") as f:
                 data = tomllib.load(f)
-                if "package" in data and "name" in data["package"]:
-                    name = data["package"]["name"]
+                package = data.get("package")
+                if isinstance(package, dict) and "name" in package:
+                    name = package["name"]
                     if isinstance(name, str):
                         return name
     except (OSError, ImportError, tomllib.TOMLDecodeError, UnicodeDecodeError):

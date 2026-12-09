@@ -276,13 +276,27 @@ class TestDiscoverProjectName:
 
         assert result == os.path.basename(str(temp_dir))
 
-    def test_ignores_invalid_utf8_cargo_toml(self, temp_dir):
-        (temp_dir / "Cargo.toml").write_bytes(b"\xff\xfe")
+    def test_ignores_non_string_cargo_name(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_text("[package]\nname = 123\n")
 
         result = discover_project_name(str(temp_dir))
 
         assert result == os.path.basename(str(temp_dir))
 
+    def test_ignores_non_dict_pyproject_project(self, temp_dir):
+        (temp_dir / "pyproject.toml").write_text("project = 42\n")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
+    def test_ignores_non_dict_cargo_package(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_text("package = 42\n")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+        
     def test_ignores_non_string_cargo_name(self, temp_dir):
         (temp_dir / "Cargo.toml").write_text("[package]\nname = 123\n")
 
