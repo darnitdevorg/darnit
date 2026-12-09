@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -63,5 +65,34 @@ def stand_in_tool(
 ) -> Path:
     """Put a stand-in ``name`` (``write_stand_in_tool``) first on ``PATH``."""
     tool = write_stand_in_tool(bin_dir, name, stdout=stdout, exit_code=exit_code, script=script)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    if sys.platform == "win32" or os.name == "nt":
+        wrapper = bin_dir / f"{name}.cmd"
+        lines = ["@echo off"]
+        if stdout:
+            output = bin_dir / f"{name}.stdout"
+            lines.append(f'type "{output}"')
+        lines.append(f"exit /b {exit_code}")
+        wrapper.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+
+        # CreateProcess cannot launch a .cmd file directly with shell=False.
+        original_run = subprocess.run
+
+        def run_with_cmd_wrapper(*args, **kwargs):
+            command = args[0] if args else kwargs.get("args")
+            if isinstance(command, (list, tuple)) and command and command[0] == name:
+                wrapped_command = [
+                    os.environ.get("COMSPEC", "cmd.exe"),
+                    "/d",
+                    "/c",
+                    str(wrapper),
+                    *command[1:],
+                ]
+                if args:
+                    args = (wrapped_command, *args[1:])
+                else:
+                    kwargs["args"] = wrapped_command
+            return original_run(*args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", run_with_cmd_wrapper)
+    monkeypatch.setenv("PATH", f"{str(bin_dir)}{os.pathsep}{os.environ.get('PATH', '')}")
     return tool
