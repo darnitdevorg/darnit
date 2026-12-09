@@ -118,6 +118,50 @@ def test_existing_readme_the_check_reads_is_edited_in_place(tmp_path: Path, name
     assert "README.md" not in out
 
 
+LATIN1_README = "# Café\n\nA spec.\n".encode("latin-1")
+
+
+def test_non_utf8_readme_is_a_manual_step_in_the_preview(tmp_path: Path) -> None:
+    """A README that is not UTF-8 is left alone; the other CSL steps are still planned (#964)."""
+    (tmp_path / "README.md").write_bytes(LATIN1_README)
+    before = snapshot(tmp_path)
+
+    out = _run(tmp_path)
+
+    assert_unchanged(tmp_path, before)
+    assert "create governance/04-license.md" in out
+    assert "create governance/05-governance.md" in out
+    assert "CSL-06.01: manual step" in out
+    assert "README.md is not UTF-8, so darnit did not change it" in out
+    assert "governance/02-scope.md" in out
+    assert "CSL-06.01: modify README.md" not in out
+
+
+def test_non_utf8_readme_is_not_rewritten_on_apply(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_bytes(LATIN1_README)
+
+    out = _run(tmp_path, dry_run=False)
+
+    assert (tmp_path / "README.md").read_bytes() == LATIN1_README
+    assert (tmp_path / "governance" / "04-license.md").is_file()
+    assert (tmp_path / "governance" / "05-governance.md").is_file()
+    assert "README.md" not in out.split("Files written:", 1)[1].split("\n", 1)[0]
+    assert "- CSL-06.01: README.md is not UTF-8, so darnit did not change it" in out
+
+
+def test_non_utf8_readme_already_linking_is_left_alone(tmp_path: Path) -> None:
+    """A README that is not UTF-8 but already links the scope gets no CSL-06.01 step (#964)."""
+    linked = "# Café\n- [Scope](governance/02-scope.md)\n".encode("latin-1")
+    (tmp_path / "README.md").write_bytes(linked)
+
+    out = _run(tmp_path)
+    _run(tmp_path, dry_run=False)
+
+    assert "CSL-06.01" not in out
+    assert "README.md" not in out
+    assert (tmp_path / "README.md").read_bytes() == linked
+
+
 def test_readme_candidates_cover_every_file_the_check_reads() -> None:
     """The remediation edits a README the CSL-06.01 regex step reads, never one beside it (#957)."""
     from darnit_csl import get_framework_path
