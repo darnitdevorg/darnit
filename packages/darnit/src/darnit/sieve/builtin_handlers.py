@@ -916,27 +916,97 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
+def _exclude_glob_regex(pattern: str) -> re.Pattern[str]:
+    """Compile an ``exclude_files`` glob into a regex over repository-relative paths.
+
+    Returns a case-sensitive pattern for POSIX-style relative paths, matching
+    names exactly as git or the directory listing gives them.
+    ``**/`` matches zero or more directories, ``**`` matches anything, and
+    ``*`` and ``?`` match within a single path segment.
+    """
+    p = pattern.replace("\\", "/")
+    out: list[str] = []
+    i = 0
+    while i < len(p):
+        if p.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif p.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif p[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif p[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(p[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def _exclude_candidate_files(root: str) -> tuple[list[str], str, list[str]]:
+    """Resolve the repository-relative files that ``exclude_files`` globs are matched against.
+
+    Returns ``(files, source, outside)``: POSIX-style relative paths, where
+    they came from (``"git ls-files"`` or ``"filesystem walk"``), and the
+    directory links that lead outside the repository and were not entered.
+
+    At the top of a git working tree, the files git tracks are used, so
+    hidden files are included and ignored or untracked files are not (#841).
+    Otherwise every file under ``root`` except ``.git`` is listed, hidden
+    ones included (framework-design.md 3.0.4).
+    """
+    from darnit.remediation import git_state
+
+    try:
+        top = git_state.run_git(root, "rev-parse", "--show-toplevel")
+        if top.returncode == 0 and os.path.realpath(top.stdout.strip()) == os.path.realpath(root):
+            listed = git_state.run_git(root, "ls-files", "-z", "--cached")
+            if listed.returncode == 0:
+                return [p for p in listed.stdout.split("\0") if p], "git ls-files", []
+    except OSError:
+        pass
+
+    files: list[str] = []
+    outside: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d != ".git")
+        rel_dir = os.path.relpath(dirpath, root)
+        for d in dirnames:
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full) and not within_repository(root, full):
+                outside.append((d if rel_dir == "." else os.path.join(rel_dir, d)).replace(os.sep, "/"))
+        for name in sorted(filenames):
+            rel = name if rel_dir == "." else os.path.join(rel_dir, name)
+            files.append(rel.replace(os.sep, "/"))
+    return files, "filesystem walk", outside
+
+
 def _regex_exclude_evidence(
     exclude_globs: list[str],
     context: HandlerContext,
     max_depth: int = 0,
 ) -> HandlerResult:
-    """Glob for excluded files and return evidence. CEL ``expr`` decides pass/fail.
+    """Find excluded files and return evidence. CEL ``expr`` decides pass/fail.
 
-    When ``max_depth > 0``, plain filename patterns (no ``*``/``?``) are
-    resolved with a depth-bounded walk instead of only checking the root.
-    Glob patterns are always passed to ``glob.glob`` unchanged.
+    Glob patterns (``*``/``?``) are matched against the files git tracks, or
+    against every file when the path is not the top of a git working tree;
+    see :func:`_exclude_candidate_files` (#841). When ``max_depth > 0``,
+    plain filename patterns are resolved with a depth-bounded walk instead of
+    only checking the root.
     """
-    import glob as globmod
-
     found: list[str] = []
+    candidates: list[str] | None = None
+    source = "filesystem"
+    unscanned: list[str] = []
     for pattern in exclude_globs:
         if "*" in pattern or "?" in pattern:
-            matches = globmod.glob(
-                os.path.join(context.local_path, pattern),
-                recursive=True,
-            )
-            found.extend(m for m in matches if resolve_case_exact_path(m, context.local_path))
+            if candidates is None:
+                candidates, source, unscanned = _exclude_candidate_files(context.local_path)
+            rx = _exclude_glob_regex(pattern)
+            found.extend(os.path.join(context.local_path, p) for p in candidates if rx.match(p))
         elif max_depth > 0:
             # Depth-limited walk for plain filenames (no wildcards).
             # dirs.clear() at the boundary depth means directory entries AT
@@ -971,11 +1041,13 @@ def _regex_exclude_evidence(
 
     skipped: list[str] = []
     found = _skip_outside(found, context, skipped)
+    skipped.extend(entry for entry in unscanned if entry not in skipped)
     rel_paths = [os.path.relpath(f, context.local_path).replace(os.sep, "/") for f in found[:10]]
     evidence: dict[str, Any] = {
         "exclude_globs": exclude_globs,
         "files_found": len(found),
         "found_files": rel_paths,
+        "file_source": source,
     }
     if skipped:
         evidence["skipped_outside_repository"] = skipped
