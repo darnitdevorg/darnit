@@ -1240,6 +1240,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     from darnit.agent.graph import audit, collect_context, remediate, route
     from darnit.agent.state import AuditState
     from darnit.config.merger import load_effective_config_auto
+    from darnit.core.composition import CompositionError
 
     repo_path = str(Path(args.repo_path).resolve())
 
@@ -1258,7 +1259,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         framework_name = load_effective_config_auto(
             framework_name=args.framework, operator=operator_config.config
         ).framework_name
-    except (ValueError, FileNotFoundError) as e:
+    except (ValueError, FileNotFoundError, CompositionError) as e:
         logger.error(f"Failed to load framework {args.framework!r}: {e}")
         return 1
 

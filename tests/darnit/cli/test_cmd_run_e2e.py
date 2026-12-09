@@ -676,6 +676,31 @@ class TestFrameworkOption:
         assert "Run complete." not in stdout
         assert "nonexistent-fw" in stderr + caplog.text
 
+    def test_composition_conflict_is_an_error_not_a_traceback(
+        self,
+        minimal_repo_tree: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A composition refusal exits 1 with the message, as ``darnit audit`` does, not a stack trace."""
+        from darnit.config import merger
+        from darnit.core.composition import CompositionConflictError
+
+        def refused(*_args, **_kwargs):
+            raise CompositionConflictError("OSPS-QA-05.01", ("acme-policy", "openssf-baseline"))
+
+        monkeypatch.setattr(merger, "load_effective_config_auto", refused)
+
+        exit_code, stdout, stderr = invoke_cmd_run(
+            [str(minimal_repo_tree), "--framework", "testchecks", "--feedback", "noninteractive"],
+            capsys,
+        )
+
+        assert exit_code == 1
+        assert "Run complete." not in stdout
+        assert "Composition conflict on control 'OSPS-QA-05.01'" in stderr + caplog.text
+
     def test_default_framework_matches_audit(
         self,
         minimal_repo_tree: Path,
