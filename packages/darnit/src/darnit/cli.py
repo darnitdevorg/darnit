@@ -1388,9 +1388,10 @@ def cmd_harness(args: argparse.Namespace) -> int:
     """Run the harness: end-to-end audit with in-band LLM dispatch.
 
     Feature 026. Non-interactive by default; consumes the configured
-    provider's API key (ANTHROPIC_API_KEY, or OPENAI_API_KEY; #764)
-    from env; dispatches LLM steps via PydanticAILLMStep; produces a
-    Markdown or JSON report; exits with a documented code.
+    provider's API key (ANTHROPIC_API_KEY, or OPENAI_API_KEY; #764) from
+    env (or pings [llm] base_url for local/OpenAI-compatible endpoints);
+    dispatches LLM steps via PydanticAILLMStep; produces a Markdown or
+    JSON report; exits with a documented code.
     """
     import asyncio
     import sys
@@ -2052,7 +2053,9 @@ def create_parser() -> argparse.ArgumentParser:
         description=(
             "End-to-end audit driver with in-band LLM dispatch. Reads "
             'ANTHROPIC_API_KEY (or OPENAI_API_KEY with [llm] provider = "openai" '
-            "in operator configuration) from env; dispatches LLM steps itself so "
+            "in operator configuration) from env, or uses an operator-configured "
+            "[llm] base_url for local/OpenAI-compatible endpoints without requiring "
+            "an API key; dispatches LLM steps itself so "
             "no control ends up awaiting a model judgment in the report. Non-interactive; "
             "batch answers via --answers or auto-discovered .project/project.yaml."
         ),
