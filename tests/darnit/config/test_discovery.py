@@ -276,6 +276,13 @@ class TestDiscoverProjectName:
 
         assert result == os.path.basename(str(temp_dir))
 
+    def test_ignores_invalid_utf8_cargo_toml(self, temp_dir):
+        (temp_dir / "Cargo.toml").write_bytes(b"\xff\xfe")
+
+        result = discover_project_name(str(temp_dir))
+
+        assert result == os.path.basename(str(temp_dir))
+
     def test_ignores_non_string_cargo_name(self, temp_dir):
         (temp_dir / "Cargo.toml").write_text("[package]\nname = 123\n")
 
@@ -297,13 +304,6 @@ class TestDiscoverProjectName:
 
         assert result == os.path.basename(str(temp_dir))
         
-    def test_ignores_non_string_cargo_name(self, temp_dir):
-        (temp_dir / "Cargo.toml").write_text("[package]\nname = 123\n")
-
-        result = discover_project_name(str(temp_dir))
-
-        assert result == os.path.basename(str(temp_dir))
-
     def test_reads_module_name_from_go_mod(self, temp_dir):
         (temp_dir / "go.mod").write_text("module github.com/example/my-go-app\n\ngo 1.21\n")
 
