@@ -753,20 +753,13 @@ def _iter_build_files(path: Path) -> list[Path]:
 
 
 def _iter_container_files(path: Path) -> list[Path]:
-    """Dockerfile and Containerfile paths, including common subdirectories."""
-    results: list[Path] = []
-    for name in ("Dockerfile", "Containerfile"):
-        p = path / name
-        if p.exists():
-            results.append(p)
-    for subdir in ("docker", "containers", ".docker"):
-        d = path / subdir
-        if not d.is_dir():
-            continue
-        for f in d.iterdir():
-            if f.is_file() and (f.name.startswith("Dockerfile") or f.name.startswith("Containerfile")):
-                results.append(f)
-    return results[:_FILE_SCAN_LIMIT]
+    """Dockerfile and Containerfile paths at the root and two directory levels below it, .docker/ included."""
+    patterns = ("Dockerfile*", "Containerfile*")
+    found = _iter_evidence_files(path, patterns)
+    hidden = path / ".docker"
+    if hidden.is_dir() and not hidden.is_symlink():
+        found += [f for f in _iter_evidence_files(hidden, patterns) if hidden in (f.parent, f.parent.parent)]
+    return found[:_FILE_SCAN_LIMIT]
 
 
 # Bazel network sandbox flags — current name, negated shorthand, and the

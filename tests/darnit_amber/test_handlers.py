@@ -231,12 +231,16 @@ class TestFileCollectors:
         result = _iter_container_files(tmp_path)
         assert any(f.name == "Dockerfile" for f in result)
 
-    def test_container_files_subdir(self, tmp_path: Path) -> None:
-        docker_dir = tmp_path / "docker"
-        docker_dir.mkdir()
-        (docker_dir / "Dockerfile.prod").write_text("")
-        result = _iter_container_files(tmp_path)
-        assert any(f.name == "Dockerfile.prod" for f in result)
+    @pytest.mark.parametrize("folder", ["docker", "containers", ".docker", "services"])
+    def test_container_files_subdir(self, tmp_path: Path, folder: str) -> None:
+        folder_dir = tmp_path / folder
+        service_dir = folder_dir / "crawler"
+        service_dir.mkdir(parents=True)
+        one_level = folder_dir / "Dockerfile.prod"
+        two_levels = service_dir / "Dockerfile"
+        one_level.write_text("")
+        two_levels.write_text("")
+        assert _iter_container_files(tmp_path) == [one_level, two_levels]
 
     def test_container_files_none_present(self, tmp_path: Path) -> None:
         assert _iter_container_files(tmp_path) == []
@@ -838,7 +842,7 @@ class TestHermeticBuild:
     """Integration tests for repro_hermetic_build_handler()."""
 
     # ------------------------------------------------------------------
-    # No files
+    # No files, or files that can't be searched
     # ------------------------------------------------------------------
 
     def test_inconclusive_with_no_files(self, tmp_path: Path) -> None:
