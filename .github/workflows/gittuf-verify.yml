@@ -2,8 +2,8 @@
 name: gittuf Verification
 
 on:
-  push:
-    branches: [main]
+  # Enable pushes to main after the initial metadata is published and verified.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,11 +22,17 @@ jobs:
       - name: Clone and verify main
         env:
           REPOSITORY: ${{ github.repository }}
-          GITTUF_DEV: '1'
-          GITTUF_STORER: go-git
         run: |
-          # Allow the GitHub app time to publish metadata after the push.
-          sleep 10
-          gittuf clone "https://github.com/$REPOSITORY" verified-repository
-          cd verified-repository
+          for attempt in 1 2 3; do
+            clone_dir=$(mktemp -d)
+            if gittuf clone "https://github.com/$REPOSITORY" "$clone_dir/repository"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::gittuf clone failed after 3 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
+          cd "$clone_dir/repository"
           gittuf verify-ref refs/heads/main --verbose
