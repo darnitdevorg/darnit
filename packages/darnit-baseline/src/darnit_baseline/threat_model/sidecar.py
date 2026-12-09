@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
@@ -36,7 +36,14 @@ def compute_fingerprint(finding: CandidateFinding, repo_root: Path) -> str:
 
     Returns a string like ``sha256:a1b2c3d4e5f6g7h8`` (16 hex chars).
     """
-    rel_path = os.path.relpath(finding.primary_location.file, repo_root)
+    raw_file = Path(finding.primary_location.file)
+    if raw_file.is_absolute():
+        try:
+            rel_path = raw_file.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel_path = raw_file.as_posix()
+    else:
+        rel_path = PurePosixPath(finding.primary_location.file.replace("\\", "/")).as_posix()
     # Normalize snippet: strip leading whitespace per line, drop blank lines.
     normalized = "\n".join(line.strip() for line in finding.code_snippet.lines if line.strip())
     payload = f"{finding.query_id}\n{rel_path}\n{normalized}"
