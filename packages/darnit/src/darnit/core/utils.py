@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from darnit.core.error_class import ErrorClass
@@ -660,6 +661,27 @@ def get_git_commit(local_path: str) -> str | None:
     except (FileNotFoundError, OSError, subprocess.SubprocessError) as e:
         logger.debug(f"git rev-parse failed: {type(e).__name__}")
     return None
+
+
+def detect_default_branch(repo_path: str | Path) -> str:
+    """Read the full default branch name from origin/HEAD, falling back to main."""
+    try:
+        result = subprocess.run(
+            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
+            capture_output=True,
+            text=True,
+            cwd=repo_path,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "main"
+
+    if result.returncode == 0:
+        ref = result.stdout.strip()
+        prefix = "refs/remotes/origin/"
+        if ref.startswith(prefix):
+            return ref.removeprefix(prefix)
+    return "main"
 
 
 def get_git_ref(local_path: str) -> str | None:

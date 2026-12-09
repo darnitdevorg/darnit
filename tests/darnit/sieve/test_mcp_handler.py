@@ -697,3 +697,123 @@ def test_progress_log_line_emitted(
         and re.match(r"\[\d+/\d+\] \S+ dispatching_mcp mock\.get_score", rec.getMessage())
     ]
     assert len(matched) == 1, f"expected 1 dispatching_mcp line, got {len(matched)}"
+
+
+class TestMcpStrictCelExpressions:
+    """Feature 044 FR-001: mcp expr must be boolean, catch syntax errors, and set error_class."""
+
+    @pytest.mark.parametrize("expr", ["result.score", '"non-empty"', "result"])
+    def test_non_boolean_expr_returns_evaluation_error_and_preserves_mcp_calls(
+        self, mock_pool_ctx, expr: str
+    ) -> None:
+        _, ctx, _ = mock_pool_ctx
+        result = mcp_handler(
+            {
+                "handler": "mcp",
+                "server": "mock",
+                "tool": "get_score",
+                "args": {"repo_url": "github.com/octo/hello"},
+                "expr": expr,
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert result.evidence is not None
+        assert len(result.evidence["mcp_calls"]) == 1
+        assert result.evidence["expr"] == expr
+        assert "not a boolean" in result.evidence["expr_error"]
+
+    @pytest.mark.parametrize("expr", ["result.score ==", "result.score &&"])
+    def test_cel_syntax_error_returns_evaluation_error_and_preserves_mcp_calls(
+        self, mock_pool_ctx, expr: str
+    ) -> None:
+        _, ctx, _ = mock_pool_ctx
+        result = mcp_handler(
+            {
+                "handler": "mcp",
+                "server": "mock",
+                "tool": "get_score",
+                "args": {"repo_url": "github.com/octo/hello"},
+                "expr": expr,
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert result.evidence is not None
+        assert len(result.evidence["mcp_calls"]) == 1
+        assert result.evidence["expr"] == expr
+        assert "CELCompilationError" in result.evidence["expr_error"]
+
+    def test_runtime_cel_error_sets_evaluation_error_class(self, mock_pool_ctx) -> None:
+        _, ctx, _ = mock_pool_ctx
+        result = mcp_handler(
+            {
+                "handler": "mcp",
+                "server": "mock",
+                "tool": "get_score",
+                "args": {"repo_url": "github.com/octo/hello"},
+                "expr": "result.nonexistent_field == true",
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert result.evidence is not None
+        assert result.evidence["expr"] == "result.nonexistent_field == true"
+        assert result.evidence["expr_error"]
+
+    @pytest.mark.parametrize("expr", ["result.score", "result.score =="])
+    def test_non_boolean_and_syntax_error_through_orchestrator(
+        self, tmp_path, mock_mcp_server_command, request, expr: str
+    ) -> None:
+        from darnit.config.framework_schema import HandlerInvocation
+        from darnit.sieve.models import CheckContext, ControlSpec
+        from darnit.sieve.orchestrator import SieveOrchestrator
+
+        server_config = McpServerConfig(command=mock_mcp_server_command)
+        control_spec = ControlSpec(
+            control_id="OSPS-VM-01.01",
+            level=1,
+            domain="VM",
+            name="MockMcpExprError",
+            description="MCP step with broken expr",
+            metadata={
+                "handler_invocations": [
+                    HandlerInvocation(
+                        handler="mcp",
+                        server="mock",
+                        tool="get_score",
+                        args={"repo_url": "github.com/octo/hello"},
+                        expr=expr,
+                    )
+                ]
+            },
+        )
+        execution_context = ExecutionContext(
+            owner="octo",
+            repo="hello",
+            local_path=str(tmp_path),
+            mcp_servers={"mock": server_config},
+        )
+        check_context = CheckContext(
+            owner="octo",
+            repo="hello",
+            local_path=str(tmp_path),
+            default_branch="main",
+            control_id="OSPS-VM-01.01",
+            execution_context=execution_context,
+        )
+        orchestrator = SieveOrchestrator(stop_on_llm=False)
+
+        def _finalize() -> None:
+            if orchestrator._mcp_pool is not None:
+                orchestrator._mcp_pool.teardown_all()
+                orchestrator._mcp_pool = None
+
+        request.addfinalizer(_finalize)
+
+        result = orchestrator.verify(control_spec, check_context)
+        assert result.status == "ERROR"
+        assert result.error["class"] == "evaluation"
