@@ -966,6 +966,7 @@ registry.register(
     phase="deterministic",         # Phase affinity (deterministic, pattern, llm, manual)
     handler_fn=license_header_handler,
     description="Check source files for license headers",
+    ceiling={"fail"},               # What the step may conclude
 )
 ```
 
@@ -994,12 +995,20 @@ def register_handlers(self):
 
     registry.register("license_header", "deterministic", license_header_handler,
                        description="Check source files for license headers",
+                       ceiling={"fail"},
                        settings={"file_extensions", "header_pattern", "min_files"})
     registry.register("scorecard", "deterministic", scorecard_handler,
-                       description="Run OpenSSF Scorecard checks")
+                       description="Run OpenSSF Scorecard checks",
+                       ceiling={"fail"})
 
     registry.set_plugin_context(None)  # Always clear when done
 ```
+
+`ceiling` is the most a step type may conclude. Without it, results are evidence
+only (unless a TOML step records a `promotion`), and a control that nothing else
+concludes ends as WARN. Steps that decide from file presence or text register
+`{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
+step measures the whole requirement, such as a platform API call.
 
 A plugin cannot replace a step type core or another plugin already registered. If you
 register a handler named `"exec"`, the registration is refused, logged at WARNING, and
@@ -1205,7 +1214,8 @@ from .handlers.license_check import license_header_handler
 registry = get_sieve_handler_registry()
 registry.set_plugin_context("mystandard")
 registry.register("license_header", "deterministic", license_header_handler,
-                   description="Check source files for license headers")
+                   description="Check source files for license headers",
+                   ceiling={"fail"})
 registry.set_plugin_context(None)
 ```
 
@@ -1230,9 +1240,9 @@ steps = ["Review source files for license headers", "Verify header matches proje
 
 **4. Expected audit output**:
 
-Pass case:
+All headers present. The step can only fail the control, so it goes on to `manual`:
 ```
-MS-LE-01  PASS  License header found in 15/15 files  (deterministic, confidence=1.0)
+MS-LE-01  WARN  License header found in 15/15 files (evidence only)
 ```
 
 Fail case:
@@ -1311,7 +1321,8 @@ def register_handlers(self) -> None:
     registry = get_sieve_handler_registry()
     registry.set_plugin_context(self.name)
     registry.register("api_check", "deterministic", handlers.api_check_handler,
-                       "Check repository via API")
+                       "Check repository via API",
+                       ceiling={"pass", "fail"})
     registry.set_plugin_context(None)
 ```
 
