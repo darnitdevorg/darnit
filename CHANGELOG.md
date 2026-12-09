@@ -30,7 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Threat-model reports now use forward slashes for Windows paths and match Opengrep findings to source files when a path starts with `./` or contains backslashes.
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
@@ -45,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
   (refs #525).
 - `load_framework_config` invalidates its cache when a framework file's contents change, not its mtime, so a file rewritten within one timestamp tick is no longer served stale.
+- Threat-model reports now use forward slashes for Windows paths and match Opengrep findings to source files when a path starts with `./` or contains backslashes.
 - The threat model names the repository using the repository identity (`owner`
   and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and
   single-file Markdown drafts, falling back to git remotes (`origin`, `upstream`)
