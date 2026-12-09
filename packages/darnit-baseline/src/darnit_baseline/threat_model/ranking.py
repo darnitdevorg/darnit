@@ -316,7 +316,23 @@ def assign_stride_for_cli_families(
             if file_imps:
                 union.update(file_imps)
         family.import_signatures = union
-        family.stride_categories = assign_cli_stride_categories(union)
+        if family.members[0].framework == "argparse":
+            # Python discovery records top-level import names, so match whole modules.
+            for modules, labels in _PYTHON_CLI_STRIDE:
+                if union.intersection(modules):
+                    family.stride_categories = list(labels)
+                    break
+            else:
+                family.stride_categories = list(CLI_STRIDE_FALLBACK)
+        else:
+            family.stride_categories = assign_cli_stride_categories(union)
+
+
+_PYTHON_CLI_STRIDE = (
+    ({"subprocess", "ctypes"}, ["Elevation of Privilege"]),
+    ({"http", "httpx", "requests", "urllib", "grpc"}, ["Spoofing", "Information Disclosure"]),
+    ({"hashlib", "hmac", "cryptography"}, ["Repudiation"]),
+)
 
 
 __all__ = [
