@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OpenSSF Baseline `OSPS-QA-05.01` and `OSPS-QA-05.02` match `exclude_files` globs against the files git tracks, so a binary committed under a hidden directory such as `.tools/` now fails instead of passing, and ignored build output no longer fails the control; outside a git working tree every file is checked, hidden ones included (fixes #841).
 - OSPS-LE-01.01 and OSPS-LE-03.01 find a license file named `LICENSE-MIT` or `LICENSE-APACHE` (the names the Rust API Guidelines recommend) or `MIT-LICENSE` (Rails, Rack), instead of reporting that the project has no license file.
 - RE-01.01 (`darnit-amber`) recognizes `npm-shrinkwrap.json` and `pylock.toml` as lock files, so a project that commits one is no longer failed for having no lock file.
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
