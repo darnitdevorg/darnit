@@ -72,7 +72,8 @@ schema_version = 1
 ttl_seconds = 300
 ```
 
-Full-audit readers use this lifetime across frameworks. `[cache]` controls
+Full-audit readers use this lifetime across frameworks. Retained pending-question
+results use the same lifetime and keep the original audit timestamp. `[cache]` controls
 expiry independently of `[stores.cache]`, which selects the storage backend.
 Repository settings cannot override the lifetime. There is no TTL-specific CLI
 flag or `DARNIT_CACHE_TTL` environment override. Per-control TTL overrides and

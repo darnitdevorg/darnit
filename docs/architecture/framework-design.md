@@ -2070,6 +2070,7 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 #### Requirement: Operator-controlled cache lifetime (#192)
 - The operator MAY set `[cache] ttl_seconds` to a positive integer in operator configuration (section 14.1); the default SHALL remain 3600 seconds.
 - `read_full_audit_cache()` SHALL pass this value to `read_audit_cache()` for every framework, using the same resolved operator configuration that selects the cache store.
+- `question_audit()` SHALL use the same resolved operator configuration and TTL for its full-audit and retained pending-data reads. Retaining results SHALL preserve the original audit timestamp.
 - A cache SHALL expire when its age exceeds that TTL. The existing version, scope, commit and dirty-state checks SHALL still apply.
 - Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
 - Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
