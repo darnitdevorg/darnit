@@ -901,7 +901,14 @@ def repro_hermetic_build_handler(
     composite_files = _iter_composite_action_files(path)
     other_ci_files = _iter_other_ci_files(path)
     build_files = _iter_build_files(path)
-    container_files = _iter_container_files(path)
+    try:
+        container_files = _iter_container_files(path)
+    except OSError as exc:
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message=f"Could not search container build files: {exc}",
+            confidence=0.0,
+        )
 
     all_ci_files = workflow_files + composite_files + other_ci_files
     all_files = all_ci_files + build_files + container_files
