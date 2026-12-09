@@ -111,6 +111,8 @@ def _get_head_commit(local_path: str) -> str | None:
             cwd=local_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         if result.returncode == 0:
@@ -128,6 +130,8 @@ def _is_working_tree_dirty(local_path: str) -> bool:
             cwd=local_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         if result.returncode == 0:

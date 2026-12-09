@@ -188,6 +188,8 @@ def checkout_head(checkout: str | Path) -> str | None:
             cwd=checkout,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError):

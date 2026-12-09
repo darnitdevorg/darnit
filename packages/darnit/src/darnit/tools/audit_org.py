@@ -44,6 +44,8 @@ def enumerate_org_repos(
             ["gh", "auth", "status"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         if result.returncode != 0:
@@ -63,6 +65,8 @@ def enumerate_org_repos(
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
         )
         if result.returncode != 0:
@@ -110,6 +114,8 @@ def clone_repo(owner: str, repo: str, target_dir: str) -> bool:
             ["gh", "repo", "clone", f"{owner}/{repo}", target_dir, "--", "--depth", "1"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
         if result.returncode != 0:

@@ -127,6 +127,8 @@ def _run_gh(args: list[str]) -> _GhOutcome:
             ["gh", *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_GH_TIMEOUT_SECONDS,
         )
     except FileNotFoundError:
@@ -156,6 +158,8 @@ def _head_commit(local_path: str) -> tuple[str | None, str | None]:
             cwd=local_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_GIT_TIMEOUT_SECONDS,
         )
     except FileNotFoundError:

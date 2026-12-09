@@ -408,6 +408,8 @@ class ContextSieve:
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=30,
             )
 
@@ -677,6 +679,8 @@ class ContextSieve:
                 cwd=local_path,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=30,
             )
 

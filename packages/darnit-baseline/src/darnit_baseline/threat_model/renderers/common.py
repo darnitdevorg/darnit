@@ -113,6 +113,8 @@ def _remote_owner_repo(repo_path: str) -> tuple[str | None, str | None]:
                 ["git", "-C", repo_path, "remote", "get-url", remote],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
             )
             if proc.returncode == 0:

@@ -50,6 +50,8 @@ def gittuf_verify_policy_handler(
             cwd=ctx.local_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
 
@@ -111,6 +113,8 @@ def _has_signature_header(local_path: str, sha: str) -> bool:
         cwd=local_path,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=15,
     )
     headers = result.stdout.split("\n\n", 1)[0]
@@ -138,6 +142,8 @@ def gittuf_commits_signed_handler(
             cwd=ctx.local_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
         )
 

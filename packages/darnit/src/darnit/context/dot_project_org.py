@@ -83,6 +83,8 @@ class OrgProjectResolver:
                 ["gh", "auth", "status"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
             )
             self._gh_available = result.returncode == 0
@@ -100,6 +102,8 @@ class OrgProjectResolver:
                 ["gh", "api", f"/repos/{owner}/.project", "--silent"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
             )
             return result.returncode == 0
@@ -125,6 +129,8 @@ class OrgProjectResolver:
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
             )
             if result.returncode != 0:

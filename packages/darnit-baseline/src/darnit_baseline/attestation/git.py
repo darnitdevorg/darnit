@@ -25,7 +25,9 @@ def get_git_commit(local_path: str) -> str | None:
             ["git", "rev-parse", "HEAD"],
             cwd=local_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -49,7 +51,9 @@ def get_git_ref(local_path: str) -> str | None:
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=local_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if result.returncode == 0:
             ref = result.stdout.strip()
@@ -61,7 +65,9 @@ def get_git_ref(local_path: str) -> str | None:
             ["git", "describe", "--tags", "--exact-match"],
             cwd=local_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if result.returncode == 0:
             return result.stdout.strip()

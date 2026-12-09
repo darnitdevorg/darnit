@@ -133,7 +133,9 @@ node_modules/
                     result = subprocess.run(
                         ["gh", "api", "user", "--jq", ".login"],
                         capture_output=True,
-                        text=True
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
                     )
                     github_org = result.stdout.strip()
 

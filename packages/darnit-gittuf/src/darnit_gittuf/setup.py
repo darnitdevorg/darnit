@@ -23,7 +23,17 @@ class SetupError(RuntimeError):
 
 
 def run(repo: str, *args: str, env: dict[str, str] | None = None) -> str:
-    result = subprocess.run(args, cwd=repo, env=env, input="", capture_output=True, text=True, timeout=60)
+    result = subprocess.run(
+        args,
+        cwd=repo,
+        env=env,
+        input="",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
     if result.returncode:
         raise SetupError(f"{args[0]} {args[1]} failed: {result.stderr.strip()[:1000] or result.returncode}")
     return result.stdout.strip()

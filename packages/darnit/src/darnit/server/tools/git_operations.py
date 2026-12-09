@@ -43,7 +43,14 @@ _REMOTE = "origin"
 
 
 def _gh(repo: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
+    return subprocess.run(
+        ["gh", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
 
 
 def _error(message: str) -> str:
@@ -621,7 +628,9 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if result.returncode != 0:
             return "Error: Not a git repository"
@@ -632,7 +641,9 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
             ["git", "status", "--porcelain"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         changes = result.stdout.strip()
         changed_files = [line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else line
@@ -643,7 +654,9 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
             ["git", "log", "@{u}..HEAD", "--oneline"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         unpushed = result.stdout.strip().split('\n') if result.returncode == 0 and result.stdout.strip() else []
         unpushed = [c for c in unpushed if c.strip()]
@@ -654,7 +667,9 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
             ["gh", "pr", "view", "--json", "url", "-q", ".url"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if result.returncode == 0:
             pr_url = result.stdout.strip()

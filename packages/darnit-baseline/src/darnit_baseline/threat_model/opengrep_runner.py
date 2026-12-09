@@ -65,6 +65,8 @@ def _capture_version(binary: str) -> str | None:
             [binary, "--version"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
             check=False,
         )
@@ -132,6 +134,8 @@ def run_opengrep(
             argv,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_s,
             env=env,
             check=False,
