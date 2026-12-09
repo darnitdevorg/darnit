@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+name: gittuf Verification
+
+on:
+  # Enable pushes to main after the initial metadata is published and verified.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gittuf-verify:
+    if: github.repository == 'darnitdevorg/darnit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Install gittuf
+        uses: gittuf/gittuf-installer@f3f980c73becd7402e78cb18a7ae31b7d9895817
+        with:
+          gittuf-version: '0.18.0'
+
+      - name: Clone and verify main
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          for attempt in 1 2 3; do
+            clone_dir=$(mktemp -d)
+            if gittuf clone "https://github.com/$REPOSITORY" "$clone_dir/repository"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::gittuf clone failed after 3 attempts"
+              exit 1
+            fi
+            sleep 10
+          done
+          cd "$clone_dir/repository"
+          gittuf verify-ref refs/heads/main --verbose
