@@ -49,6 +49,24 @@ from .security_insights import find_security_insights, security_contact_from_ins
 
 logger = get_logger("context.sieve")
 
+_SECURITY_POLICY_FILES = (
+    "SECURITY.md",
+    "security.md",
+    ".github/SECURITY.md",
+    ".github/security.md",
+    "docs/SECURITY.md",
+    "docs/security.md",
+)
+_ADVISORIES_URL = re.compile(
+    r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/security/advisories(?:/new)?",
+    re.IGNORECASE,
+)
+_PRIVATE_REPORTING = re.compile(r"private vulnerability report", re.IGNORECASE)
+
+
+def _advisories_url(owner: str, repo: str) -> str:
+    return f"https://github.com/{owner}/{repo}/security/advisories/new"
+
 
 @dataclass
 class ContextDetectionResult:
@@ -115,6 +133,7 @@ class ContextSieve:
             "security_contact": {
                 "deterministic": self._detect_security_contact_deterministic,
                 "heuristic": self._detect_security_contact_heuristic,
+                "api": self._detect_security_contact_api,
             },
             "governance_model": {
                 "deterministic": self._detect_governance_deterministic,
@@ -160,7 +179,8 @@ class ContextSieve:
         # Phase 1: Deterministic
         if "deterministic" in detectors:
             try:
-                deterministic_signals = detectors["deterministic"](local_path)
+                detector = detectors["deterministic"]
+                deterministic_signals = detector(local_path, owner, repo)
                 signals.extend(deterministic_signals)
                 logger.debug(f"Deterministic phase: {len(deterministic_signals)} signals")
 
@@ -226,7 +246,12 @@ class ContextSieve:
     # Maintainers Detection
     # =========================================================================
 
-    def _detect_maintainers_deterministic(self, local_path: str) -> list[ContextSignal]:
+    def _detect_maintainers_deterministic(
+        self,
+        local_path: str,
+        owner: str | None = None,
+        repo: str | None = None,
+    ) -> list[ContextSignal]:
         """Detect maintainers from explicit files.
 
         Sources:
@@ -437,30 +462,63 @@ class ContextSieve:
     # Security Contact Detection
     # =========================================================================
 
-    def _detect_security_contact_deterministic(self, local_path: str) -> list[ContextSignal]:
+    def _detect_security_contact_deterministic(
+        self,
+        local_path: str,
+        owner: str | None = None,
+        repo: str | None = None,
+    ) -> list[ContextSignal]:
         """Detect security contact from SECURITY.md."""
         signals = []
         path = Path(local_path)
 
-        for filename in ["SECURITY.md", "security.md", ".github/SECURITY.md"]:
+        for filename in _SECURITY_POLICY_FILES:
             filepath = path / filename
-            if filepath.exists():
-                try:
-                    content = read_repository_text(local_path, filepath)
-                    contact = self._parse_security_contact(content)
-                    if contact:
-                        signals.append(ContextSignal(
-                            source=SignalSource.EXPLICIT_FILE,
-                            value=contact,
-                            raw_confidence=0.9,
-                            method=f"Parsed {filename}",
-                            evidence={"file": filename},
-                        ))
-                except Exception as e:
-                    logger.debug(f"Error reading {filename}: {e}")
+            if not filepath.exists():
+                continue
+            try:
+                content = read_repository_text(local_path, filepath)
+            except Exception as e:
+                logger.debug(f"Error reading {filename}: {e}")
+                continue
+            contact = self._parse_security_contact(content)
+            if contact is None and owner and repo and _PRIVATE_REPORTING.search(content):
+                contact = _advisories_url(owner, repo)
+            if not contact:
+                continue
+            signals.append(ContextSignal(
+                source=SignalSource.EXPLICIT_FILE,
+                value=contact,
+                raw_confidence=0.9 if "@" in contact else 0.75,
+                method=f"Parsed {filename}",
+                evidence={"file": filename},
+            ))
 
         signals.extend(self._security_contact_from_security_insights(local_path))
         return signals
+
+    def _detect_security_contact_api(
+        self,
+        local_path: str,
+        owner: str,
+        repo: str,
+    ) -> list[ContextSignal]:
+        """Propose the private-reporting form when GitHub says it is enabled."""
+        from darnit.core.utils import gh_api_with_status
+
+        endpoint = f"/repos/{owner}/{repo}/private-vulnerability-reporting"
+        body, status, _error = gh_api_with_status(endpoint)
+        if status != 200 or not isinstance(body, dict) or body.get("enabled") is not True:
+            return []
+        return [
+            ContextSignal(
+                source=SignalSource.GITHUB_API,
+                value=_advisories_url(owner, repo),
+                raw_confidence=0.75,
+                method="GitHub private vulnerability reporting",
+                evidence={"api": endpoint},
+            )
+        ]
 
     def _security_contact_from_security_insights(self, local_path: str) -> list[ContextSignal]:
         """Propose the contact an OpenSSF Security Insights file names (#497).
@@ -527,7 +585,12 @@ class ContextSieve:
     # Governance Model Detection
     # =========================================================================
 
-    def _detect_governance_deterministic(self, local_path: str) -> list[ContextSignal]:
+    def _detect_governance_deterministic(
+        self,
+        local_path: str,
+        owner: str | None = None,
+        repo: str | None = None,
+    ) -> list[ContextSignal]:
         """Detect governance model from GOVERNANCE.md."""
         signals = []
         path = Path(local_path)
@@ -641,6 +704,10 @@ class ContextSieve:
         )
         if any_emails:
             return any_emails[0]
+
+        advisories = _ADVISORIES_URL.search(content)
+        if advisories:
+            return advisories.group(0)
 
         return None
 

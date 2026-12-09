@@ -1910,6 +1910,27 @@ The value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose
 - **WHEN** `.project/project.yaml` has `security.contact` and the repository also has a Security Insights file naming a different contact
 - **THEN** `security_contact` resolves to the stored value (`confirmed` with a matching record, else `candidate` with origin `stored_unconfirmed`), and the Security Insights contact is not offered
 
+### 7.13 Private vulnerability reporting as a security contact candidate
+
+`security_contact` stays a judgment key. Detection may propose a candidate; it does not conclude the value, write it, or replace a stored value (7.4, 7.12). Two further sources may propose one, and the key's `detect_filter` applies:
+
+- a security policy file (`SECURITY.md`, `security.md`, or the same name under `.github/` or `docs/`) that contains a `https://github.com/<owner>/<repo>/security/advisories` URL, or that says private vulnerability reporting and the detection was given an owner and repository, proposes `https://github.com/<owner>/<repo>/security/advisories/new` with origin method naming that file;
+- `GET /repos/<owner>/<repo>/private-vulnerability-reporting` with `enabled` true also proposes the same URL, origin method `GitHub private vulnerability reporting`. Any other response proposes nothing.
+
+An address parsed from the file is kept in preference to that URL. The candidate is absent from the usable mapping until a person confirms it.
+
+#### Scenario: Policy text proposes the reporting form
+- **WHEN** a repository has no stored `security_contact`, `SECURITY.md` says private vulnerability reporting and gives no address, and detection is given owner `acme` and repository `widgets`
+- **THEN** `get_pending_data` offers `https://github.com/acme/widgets/security/advisories/new` as an unconfirmed candidate with origin `sieve_hint` and a method that names `SECURITY.md`, and `security_contact` is absent from the usable mapping
+
+#### Scenario: Enabled private reporting proposes the form
+- **WHEN** a repository has no stored `security_contact`, no security policy file names a contact, and the private vulnerability reporting endpoint returns `enabled: true` for `acme/widgets`
+- **THEN** `get_pending_data` offers `https://github.com/acme/widgets/security/advisories/new` as an unconfirmed candidate with origin `sieve_hint` and method `GitHub private vulnerability reporting`
+
+#### Scenario: Disabled or unreadable reporting proposes nothing
+- **WHEN** the private vulnerability reporting endpoint returns `enabled: false`, or the call cannot be measured
+- **THEN** that endpoint proposes no `security_contact` candidate
+
 ---
 
 ## 8. Output Formats
@@ -2755,6 +2776,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-08 | `security_contact` may be proposed, still unconfirmed, from a security policy that documents private vulnerability reporting, and the GitHub private-reporting endpoint also proposes that form when it is enabled (Section 7.13; #649) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
 | 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
