@@ -233,3 +233,24 @@ def test_a_run_cannot_be_made_without_a_timestamp(command):
     with pytest.raises(SystemExit) as exit_:
         cli.main([command, "--no-timestamp", "--", "true"] if command == "run" else [command, "--no-timestamp"])
     assert exit_.value.code == 2  # argparse: unrecognized argument
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["run", "--", "sh", "-c", "echo hi && echo bye"], "echo hi && echo bye"),
+        (["run", "--", "sh", "-c", "echo $1", "arg0", "arg1"], "sh -c 'echo $1' arg0 arg1"),
+        (["run", "--", "python", "run.py", "--flag"], "python run.py --flag"),
+    ],
+)
+def test_run_unwraps_bare_sh_c_command(monkeypatch, tmp_path, argv, expected):
+    """`darnit-amber run -- sh -c 'cmd'` unwraps the redundant `sh -c` wrapper while preserving positional args."""
+    recorded: list[str] = []
+
+    def fake_run(source, key, command, bundle, **kwargs):
+        recorded.append(command)
+        return {"id": "0" * 64, "statement": {"predicate": {"outputs": {}}}}
+
+    monkeypatch.setattr(cli, "run", fake_run)
+    assert cli.main([*argv[:1], "--output", str(tmp_path / ".amber"), *argv[1:]]) == 0
+    assert recorded == [expected]
