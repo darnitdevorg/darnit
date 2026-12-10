@@ -757,6 +757,75 @@ class TestRegexHandler:
         assert result.status == HandlerResultStatus.FAIL
         assert handler_result.evidence["files_found"] >= 1
 
+    def test_exclude_batched_single_walk_and_pattern_order(self, tmp_path, ctx, monkeypatch):
+        """Multiple recursive suffix globs share one os.scandir walk and preserve pattern order."""
+        import os
+
+        (tmp_path / "a.exe").write_bytes(b"\x00")
+        sub = tmp_path / "sub"
+        sub.mkdir()
+        (sub / "b.dll").write_bytes(b"\x00")
+        (sub / "c.exe").write_bytes(b"\x00")
+
+        scandir_calls = 0
+        real_scandir = os.scandir
+
+        def counting_scandir(path="."):
+            nonlocal scandir_calls
+            scandir_calls += 1
+            return real_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", counting_scandir)
+
+        result = regex_handler(
+            {"exclude_files": ["**/*.dll", "**/*.exe", "**/*.so"]},
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["files_found"] == 3
+        # Pattern order (.dll before .exe) is preserved even though a.exe is at root
+        assert result.evidence["found_files"] == ["sub/b.dll", "a.exe", "sub/c.exe"]
+        # Exactly 2 directories (tmp_path and sub) scanned once total, not 3x
+        assert scandir_calls == 2
+
+    def test_exclude_batched_skips_hidden_and_enforces_exact_case(self, tmp_path, ctx):
+        """Batched suffix globs skip dot-entries and enforce exact suffix case."""
+        hidden_dir = tmp_path / ".git"
+        hidden_dir.mkdir()
+        (hidden_dir / "hook.exe").write_bytes(b"\x00")
+        (tmp_path / ".hidden.exe").write_bytes(b"\x00")
+        (tmp_path / "UPPER.EXE").write_bytes(b"\x00")
+        (tmp_path / "valid.exe").write_bytes(b"\x00")
+
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe", "**/*.dll"]},
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["files_found"] == 1
+        assert result.evidence["found_files"] == ["valid.exe"]
+
+    def test_exclude_batched_mixed_patterns_dedup_and_fresh_scan(self, tmp_path, ctx):
+        """Mixed globs/literals deduplicate overlapping suffixes and scan afresh per call."""
+        (tmp_path / "archive.tar.gz").write_bytes(b"\x00")
+        sub = tmp_path / "dist"
+        sub.mkdir()
+        (sub / "app.bin").write_bytes(b"\x00")
+
+        config = {
+            "exclude_files": ["**/*.tar.gz", "**/*.gz", "dist/*.bin"],
+        }
+        first = regex_handler(config, ctx)
+        assert first.status == HandlerResultStatus.FAIL
+        assert first.evidence["files_found"] == 2
+        assert first.evidence["found_files"] == ["archive.tar.gz", "dist/app.bin"]
+
+        # New file added after first scan must be seen on next invocation
+        (tmp_path / "later.gz").write_bytes(b"\x00")
+        second = regex_handler(config, ctx)
+        assert second.evidence["files_found"] == 3
+        assert "later.gz" in second.evidence["found_files"]
+
     # --- Recursive glob support ---
 
     def test_recursive_glob(self, tmp_path, ctx):
