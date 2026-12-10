@@ -492,14 +492,29 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             evidence={"command": resolved_cmd, "timeout": timeout},
             error_class="timeout",
         )
-    except FileNotFoundError:
-        message = f"Command not found: {resolved_cmd[0]}"
-        _log_environmental_failure(context.control_id, "exec", "missing_tool", message)
+    except OSError as exc:
+        # A missing executable and an unusable working directory both raise
+        # FileNotFoundError on some platforms. Distinguish them so a bad
+        # local_path is not reported as a missing tool.
+        error_evidence: dict[str, Any]
+        if cwd is not None and not os.path.isdir(cwd):
+            message = f"Working directory is not usable: {cwd!s}: {exc}"
+            error_class: ErrorClass = "unavailable"
+            error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
+        elif isinstance(exc, FileNotFoundError):
+            message = f"Command not found: {resolved_cmd[0]}"
+            error_class = "missing_tool"
+            error_evidence = {"command": resolved_cmd}
+        else:
+            message = f"Command {resolved_cmd[0]} could not run: {exc}"
+            error_class = "unavailable"
+            error_evidence = {"command": resolved_cmd}
+        _log_environmental_failure(context.control_id, "exec", error_class, message)
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
             message=message,
-            evidence={"command": resolved_cmd},
-            error_class="missing_tool",
+            evidence=error_evidence,
+            error_class=error_class,
         )
 
     evidence: dict[str, Any] = {
