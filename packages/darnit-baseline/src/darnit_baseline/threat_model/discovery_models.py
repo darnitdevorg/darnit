@@ -75,6 +75,7 @@ class EntryPointKind(str, Enum):
     MCP_TOOL = "mcp_tool"
     CLI_COMMAND = "cli_command"
     MESSAGE_HANDLER = "message_handler"
+    GRPC_SERVICE = "grpc_service"
 
 
 class DataStoreKind(str, Enum):
@@ -349,6 +350,9 @@ class DiscoveryResult:
     # (FR-007). Keys: go_files_scanned, cobra_files, cobra_files_unmatched,
     # unmatched_examples (list of relpaths, capped at 5).
     cobra_stats: dict[str, Any] = field(default_factory=dict)
+    # Issue #262 Phase 2: per-file/location gRPC server metadata (interceptors,
+    # TLS credentials) keyed by relative file path.
+    grpc_metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -467,6 +471,44 @@ class CommandFamily:
             )
 
 
+@dataclass
+class GrpcServiceGroup:
+    """A gRPC service boundary grouping registrations and server options."""
+
+    service_name: str
+    package_name: str = ""
+    members: list[DiscoveredEntryPoint] = field(default_factory=list)
+    has_auth_interceptor: bool = False
+    has_tls: bool = False
+    interceptors: tuple[str, ...] = ()
+    stride_categories: list[str] = field(default_factory=list)
+    needs_reviewer_attention: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.members:
+            raise ValueError(
+                f"GrpcServiceGroup {self.service_name!r} must contain at least one member"
+            )
+
+
+@dataclass
+class MessageConsumerGroup:
+    """A message consumer boundary grouped by transport and topic/subject."""
+
+    transport: str
+    topic_or_subject: str
+    members: list[DiscoveredEntryPoint] = field(default_factory=list)
+    stride_categories: list[str] = field(default_factory=list)
+    needs_reviewer_attention: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.members:
+            raise ValueError(
+                f"MessageConsumerGroup {self.transport!r}:{self.topic_or_subject!r} "
+                "must contain at least one member"
+            )
+
+
 __all__ = [
     "Location",
     "CodeSnippet",
@@ -487,4 +529,6 @@ __all__ = [
     "MitigationEntry",
     "MitigationSidecar",
     "CommandFamily",
+    "GrpcServiceGroup",
+    "MessageConsumerGroup",
 ]

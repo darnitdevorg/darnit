@@ -1595,6 +1595,606 @@ def _extract_go_cli_commands(
 
 
 # ---------------------------------------------------------------------------
+# Phase 2 Go CLI, gRPC, and Message Consumer extractors (issue #262)
+# ---------------------------------------------------------------------------
+
+_GO_GENERATED_HEADER_RE = re.compile(
+    rb"^//\s*Code generated\b.*\bDO NOT EDIT\.?\r?$",
+    re.MULTILINE,
+)
+
+
+def _is_excluded_go_file(relpath: str, source: bytes) -> bool:
+    """Return True for Go test files and generated code (e.g. protobuf stubs).
+
+    Test files (``*_test.go``) and generated files (``*.pb.go``,
+    ``*_grpc.pb.go``, or ``// Code generated ... DO NOT EDIT.``) are excluded
+    from Go entry-point discovery so generated service definitions and test
+    harnesses do not produce false-positive attack-surface entries.
+    """
+    norm = relpath.replace("\\", "/").lower()
+    if norm.endswith(("_test.go", ".pb.go", "_grpc.pb.go")):
+        return True
+    # Check only the first ~10 lines for the standard Go generated-file header.
+    header = b"\n".join(source.splitlines()[:10])
+    return bool(_GO_GENERATED_HEADER_RE.search(header))
+
+
+def _has_import_prefix(imports: set[str], prefixes: tuple[str, ...]) -> bool:
+    """Return True if any import equals or is a subpackage of a prefix."""
+    for imp in imports:
+        for prefix in prefixes:
+            if imp == prefix or imp.startswith(prefix + "/") or imp.startswith(prefix + "."):
+                return True
+    return False
+
+
+def is_urfave_cli_file(imports: set[str]) -> bool:
+    """Return True if the Go file imports ``github.com/urfave/cli`` (v1/v2/v3)."""
+    return _has_import_prefix(imports, ("github.com/urfave/cli",))
+
+
+def is_kingpin_file(imports: set[str]) -> bool:
+    """Return True if the Go file imports ``alecthomas/kingpin`` (v1/v2)."""
+    return _has_import_prefix(
+        imports,
+        ("gopkg.in/alecthomas/kingpin", "github.com/alecthomas/kingpin"),
+    )
+
+
+def is_grpc_file(imports: set[str]) -> bool:
+    """Return True if the Go file imports ``google.golang.org/grpc``."""
+    return _has_import_prefix(imports, ("google.golang.org/grpc",))
+
+
+_KAFKA_IMPORT_PREFIXES: tuple[str, ...] = (
+    "github.com/IBM/sarama",
+    "github.com/Shopify/sarama",
+    "github.com/segmentio/kafka-go",
+    "github.com/confluentinc/confluent-kafka-go",
+    "github.com/twmb/franz-go",
+)
+_NATS_IMPORT_PREFIXES: tuple[str, ...] = ("github.com/nats-io/nats.go",)
+_SQS_IMPORT_PREFIXES: tuple[str, ...] = (
+    "github.com/aws/aws-sdk-go-v2/service/sqs",
+    "github.com/aws/aws-sdk-go/service/sqs",
+)
+_PUBSUB_IMPORT_PREFIXES: tuple[str, ...] = ("cloud.google.com/go/pubsub",)
+
+
+def _extract_literal_keyed_nodes(body_node: Any, source: bytes) -> dict[str, Any]:
+    """Return a mapping of Go struct literal field name -> unwrapped value AST node."""
+    out: dict[str, Any] = {}
+    if body_node is None:
+        return out
+    for child in body_node.named_children:
+        if child.type != "keyed_element":
+            continue
+        key_node = child.named_children[0] if child.named_children else None
+        val_node = child.named_children[1] if len(child.named_children) > 1 else None
+        if key_node is None or val_node is None:
+            continue
+        if key_node.type == "literal_element" and key_node.named_children:
+            key_node = key_node.named_children[0]
+        if val_node.type == "literal_element" and val_node.named_children:
+            val_node = val_node.named_children[0]
+        if key_node.type == "identifier":
+            out[_text(key_node, source)] = val_node
+    return out
+
+
+def _walk_urfave_command_literal(
+    body_node: Any,
+    source: bytes,
+    file: ScannedFile,
+    parent_prefix: str,
+    seen_lines: set[int],
+    entries: list[DiscoveredEntryPoint],
+    metadata_sink: dict[str, dict[str, str]] | None,
+    is_app: bool = False,
+) -> None:
+    """Recursively extract ``urfave/cli`` App/Command and nested Commands/Subcommands."""
+    if body_node is None:
+        return
+    line_no = body_node.start_point[0] + 1
+    fields = _extract_literal_keyed_nodes(body_node, source)
+
+    name_node = fields.get("Name")
+    cmd_name = (
+        _strip_quotes(_text(name_node, source))
+        if name_node is not None and name_node.type == "interpreted_string_literal"
+        else None
+    )
+    usage_node = fields.get("Usage")
+    usage_text = (
+        _strip_quotes(_text(usage_node, source))
+        if usage_node is not None and usage_node.type == "interpreted_string_literal"
+        else None
+    )
+    hooks = [h for h in ("Before", "After", "Action", "OnUsageError") if h in fields]
+
+    # Collect nested command slice elements from Commands / Subcommands.
+    nested_bodies: list[Any] = []
+    for slice_key in ("Commands", "Subcommands"):
+        slice_node = fields.get(slice_key)
+        if slice_node is None:
+            continue
+        slice_body = slice_node.child_by_field_name("body") if slice_node.type == "composite_literal" else None
+        if slice_body is None:
+            continue
+        for elem in slice_body.named_children:
+            target = elem
+            if target.type == "literal_element" and target.named_children:
+                target = target.named_children[0]
+            if target.type == "unary_expression":
+                op = target.child_by_field_name("operand")
+                if op is not None:
+                    target = op
+            if target.type == "composite_literal":
+                inner = target.child_by_field_name("body")
+                if inner is not None:
+                    nested_bodies.append(inner)
+            elif target.type == "literal_value":
+                nested_bodies.append(target)
+
+    # Emit an entry point for Command literals, or for App if it has hooks or no subcommands.
+    should_emit = (not is_app) or bool(hooks) or (not nested_bodies)
+    if should_emit and line_no not in seen_lines:
+        seen_lines.add(line_no)
+        base_name = cmd_name or (f"(app: {file.relpath})" if is_app else f"(unnamed: {file.relpath})")
+        full_name = f"{parent_prefix} {base_name}".strip() if (parent_prefix and cmd_name) else base_name
+        if metadata_sink is not None:
+            md: dict[str, str] = {}
+            notes_parts: list[str] = []
+            if usage_text:
+                notes_parts.append(usage_text)
+            if hooks:
+                notes_parts.append(f"hooks: {', '.join(hooks)}")
+            if notes_parts:
+                md["short"] = "; ".join(notes_parts)
+            if md:
+                metadata_sink[f"{file.relpath}:{line_no}"] = md
+        entries.append(
+            DiscoveredEntryPoint(
+                kind=EntryPointKind.CLI_COMMAND,
+                name=full_name,
+                location=_build_location(body_node, file.relpath),
+                language="go",
+                framework="urfave/cli",
+                route_path=None,
+                http_method=None,
+                has_auth_decorator=False,
+                source_query="go.entry.urfave_cli_literal",
+            )
+        )
+
+    next_prefix = "" if is_app else (f"{parent_prefix} {cmd_name}".strip() if (parent_prefix and cmd_name) else (cmd_name or parent_prefix))
+    for nb in nested_bodies:
+        _walk_urfave_command_literal(
+            nb,
+            source,
+            file,
+            next_prefix,
+            seen_lines,
+            entries,
+            metadata_sink,
+            is_app=False,
+        )
+
+
+def _extract_go_urfave_cli_commands(
+    file: ScannedFile,
+    source: bytes,
+    tree: Any,
+    imports: set[str],
+    metadata_sink: dict[str, dict[str, str]] | None = None,
+) -> list[DiscoveredEntryPoint]:
+    """Extract ``urfave/cli`` App and Command entry points from a Go file."""
+    if not is_urfave_cli_file(imports):
+        return []
+
+    entries: list[DiscoveredEntryPoint] = []
+    seen_lines: set[int] = set()
+    query = go_queries.QUERY_REGISTRY["go.entry.urfave_cli_literal"].query
+    for caps in run_query(query, tree.root_node):
+        try:
+            pkg_node = caps["pkg"][0]
+            typename_node = caps["typename"][0]
+            body_node = caps["body"][0]
+        except (KeyError, IndexError):
+            continue
+        if _text(pkg_node, source) != "cli":
+            continue
+        typename = _text(typename_node, source)
+        if typename not in ("App", "Command"):
+            continue
+        _walk_urfave_command_literal(
+            body_node,
+            source,
+            file,
+            parent_prefix="",
+            seen_lines=seen_lines,
+            entries=entries,
+            metadata_sink=metadata_sink,
+            is_app=(typename == "App"),
+        )
+    return entries
+
+
+def _extract_go_kingpin_commands(
+    file: ScannedFile,
+    source: bytes,
+    tree: Any,
+    imports: set[str],
+    metadata_sink: dict[str, dict[str, str]] | None = None,
+) -> list[DiscoveredEntryPoint]:
+    """Extract ``alecthomas/kingpin`` command entry points from a Go file."""
+    if not is_kingpin_file(imports):
+        return []
+
+    app_entries: list[DiscoveredEntryPoint] = []
+    cmd_entries: list[DiscoveredEntryPoint] = []
+    query = go_queries.QUERY_REGISTRY["go.entry.kingpin_command"].query
+    for caps in run_query(query, tree.root_node):
+        try:
+            obj_node = caps["obj"][0]
+            method_node = caps["method"][0]
+            name_node = caps["name"][0]
+            whole = caps["whole"][0]
+        except (KeyError, IndexError):
+            continue
+        method = _text(method_node, source)
+        if method not in ("New", "Command"):
+            continue
+        obj_text = _text(obj_node, source)
+        if method == "New" and obj_text != "kingpin":
+            continue
+        cmd_name = _strip_quotes(_text(name_node, source))
+        if not cmd_name:
+            continue
+
+        help_text = _extract_nth_positional_string(whole, 1, source)
+        has_action = False
+        parent = whole.parent
+        if parent is not None and parent.type == "selector_expression":
+            field = parent.child_by_field_name("field")
+            if field is not None and _text(field, source) == "Action":
+                has_action = True
+
+        line_no = whole.start_point[0] + 1
+        if metadata_sink is not None:
+            notes_parts: list[str] = []
+            if help_text:
+                notes_parts.append(help_text)
+            if has_action:
+                notes_parts.append("Action handler")
+            if notes_parts:
+                metadata_sink[f"{file.relpath}:{line_no}"] = {"short": "; ".join(notes_parts)}
+
+        ep = DiscoveredEntryPoint(
+            kind=EntryPointKind.CLI_COMMAND,
+            name=cmd_name,
+            location=_build_location(whole, file.relpath),
+            language="go",
+            framework="kingpin",
+            route_path=None,
+            http_method=None,
+            has_auth_decorator=False,
+            source_query="go.entry.kingpin_command",
+        )
+        if method == "New":
+            app_entries.append(ep)
+        else:
+            cmd_entries.append(ep)
+
+    return cmd_entries if cmd_entries else app_entries
+
+
+def _extract_nth_positional_string(call_node: Any, n: int, source: bytes) -> str | None:
+    """Return the unquoted string if the *n*-th positional argument is a string literal."""
+    idx = 0
+    for child in call_node.children:
+        if child.type == "argument_list":
+            for arg in child.children:
+                if arg.type not in ("keyword_argument", ",", "(", ")"):
+                    if idx == n:
+                        if arg.type == "interpreted_string_literal":
+                            return _strip_quotes(_text(arg, source))
+                        return None
+                    idx += 1
+    return None
+
+
+_GRPC_REGISTER_RE = re.compile(r"^Register([A-Z]\w*)Server$")
+
+
+def _assigned_var_name(call_node: Any, source: bytes) -> str | None:
+    """Return the LHS identifier if ``call_node`` is the RHS of a Go assignment."""
+    parent = call_node.parent
+    if parent is None or parent.type != "expression_list":
+        return None
+    decl = parent.parent
+    if decl is None or decl.type not in ("short_var_declaration", "assignment_statement"):
+        return None
+    left = decl.child_by_field_name("left")
+    if left is None or not left.named_children:
+        return None
+    first_lhs = left.named_children[0]
+    if first_lhs.type == "identifier":
+        return _text(first_lhs, source)
+    return None
+
+
+def _extract_go_grpc_entries(
+    file: ScannedFile,
+    source: bytes,
+    tree: Any,
+    imports: set[str],
+    grpc_metadata: dict[str, dict[str, Any]] | None = None,
+) -> list[DiscoveredEntryPoint]:
+    """Extract gRPC server registrations and NewServer security options.
+
+    Associates ``grpc.NewServer(...)`` options with the assigned server
+    variable when available so multiple servers in one file do not leak
+    options across instances. Always keeps ``has_auth_decorator=False``
+    because TLS (``grpc.Creds``) and generic interceptors do not prove
+    application-level authentication or authorization.
+    """
+    has_grpc_import = is_grpc_file(imports)
+    server_nodes: list[Any] = []
+    # Map server_var -> {"interceptors": [...], "has_tls": bool}
+    per_var_meta: dict[str, dict[str, Any]] = {}
+    all_server_metas: list[dict[str, Any]] = []
+
+    if has_grpc_import:
+        srv_query = go_queries.QUERY_REGISTRY["go.entry.grpc_server"].query
+        for caps in run_query(srv_query, tree.root_node):
+            try:
+                pkg_node = caps["pkg"][0]
+                method_node = caps["method"][0]
+                args_node = caps["args"][0]
+                whole = caps["whole"][0]
+            except (KeyError, IndexError):
+                continue
+            if _text(pkg_node, source) != "grpc" or _text(method_node, source) != "NewServer":
+                continue
+            server_nodes.append(whole)
+            args_text = _text(args_node, source)
+            srv_interceptors: list[str] = []
+            for opt_name in (
+                "UnaryInterceptor",
+                "StreamInterceptor",
+                "ChainUnaryInterceptor",
+                "ChainStreamInterceptor",
+            ):
+                if opt_name in args_text and opt_name not in srv_interceptors:
+                    srv_interceptors.append(opt_name)
+            srv_tls = "Creds(" in args_text
+            meta = {"interceptors": srv_interceptors, "has_tls": srv_tls}
+            all_server_metas.append(meta)
+            var_name = _assigned_var_name(whole, source)
+            if var_name:
+                per_var_meta[var_name] = meta
+
+    single_server_meta = all_server_metas[0] if len(all_server_metas) == 1 else None
+    if grpc_metadata is not None and single_server_meta is not None:
+        grpc_metadata[file.relpath] = single_server_meta
+
+    entries: list[DiscoveredEntryPoint] = []
+    reg_query = go_queries.QUERY_REGISTRY["go.entry.grpc_register_service"].query
+    for caps in run_query(reg_query, tree.root_node):
+        try:
+            func_name_node = caps["func_name"][0]
+            args_node = caps["args"][0]
+            whole = caps["whole"][0]
+        except (KeyError, IndexError):
+            continue
+        func_name = _text(func_name_node, source)
+        match = _GRPC_REGISTER_RE.match(func_name)
+        if not match:
+            continue
+        # Require at least 2 positional arguments: (server, impl).
+        pos_args = [
+            c for c in args_node.children if c.type not in (",", "(", ")")
+        ]
+        if len(pos_args) < 2:
+            continue
+        service_name = match.group(1)
+        pkg_text = _text(caps["pkg"][0], source) if "pkg" in caps and caps["pkg"] else ""
+        route_label = f"{pkg_text}.{func_name}" if pkg_text else func_name
+        line_no = whole.start_point[0] + 1
+
+        if grpc_metadata is not None:
+            srv_arg_text = _text(pos_args[0], source) if pos_args[0].type == "identifier" else ""
+            matched_meta = per_var_meta.get(srv_arg_text) or single_server_meta
+            if matched_meta is not None:
+                grpc_metadata[f"{file.relpath}:{line_no}"] = matched_meta
+
+        entries.append(
+            DiscoveredEntryPoint(
+                kind=EntryPointKind.GRPC_SERVICE,
+                name=service_name,
+                location=_build_location(whole, file.relpath),
+                language="go",
+                framework="grpc",
+                route_path=route_label,
+                http_method=None,
+                has_auth_decorator=False,
+                source_query="go.entry.grpc_register_service",
+            )
+        )
+
+    # Fallback: if grpc.NewServer was called in this file with no Register*Server
+    # calls, still surface the server boundary.
+    if not entries and server_nodes:
+        for srv in server_nodes:
+            entries.append(
+                DiscoveredEntryPoint(
+                    kind=EntryPointKind.GRPC_SERVICE,
+                    name="grpc.Server",
+                    location=_build_location(srv, file.relpath),
+                    language="go",
+                    framework="grpc",
+                    route_path="grpc.NewServer",
+                    http_method=None,
+                    has_auth_decorator=False,
+                    source_query="go.entry.grpc_server",
+                )
+            )
+    return entries
+
+
+def _extract_go_string_literals(node: Any, source: bytes) -> list[str]:
+    """Collect interpreted_string_literal values inside an AST subtree."""
+    out: list[str] = []
+    for desc in _walk_descendants(node):
+        if desc.type == "interpreted_string_literal":
+            val = _strip_quotes(_text(desc, source))
+            if val:
+                out.append(val)
+    return out
+
+
+def _extract_go_message_consumers(
+    file: ScannedFile,
+    source: bytes,
+    tree: Any,
+    imports: set[str],
+) -> list[DiscoveredEntryPoint]:
+    """Extract Kafka, NATS, AWS SQS, and Google Pub/Sub consumer handlers.
+
+    Distinguishes consumer/client construction (e.g., ``kafka.NewReader``,
+    ``kgo.NewClient``) from actual message-processing/polling calls:
+    construction alone is NOT emitted as a verified handler, and instead
+    supplies topic metadata when paired with ``ReadMessage``/``FetchMessage``
+    or ``PollFetches``/``PollRecords`` in the same file.
+    """
+    has_sarama = _has_import_prefix(
+        imports, ("github.com/IBM/sarama", "github.com/Shopify/sarama")
+    )
+    has_kafka_go = _has_import_prefix(imports, ("github.com/segmentio/kafka-go",))
+    has_confluent = _has_import_prefix(
+        imports, ("github.com/confluentinc/confluent-kafka-go",)
+    )
+    has_franz = _has_import_prefix(imports, ("github.com/twmb/franz-go",))
+    has_nats = _has_import_prefix(imports, _NATS_IMPORT_PREFIXES)
+    has_sqs = _has_import_prefix(imports, _SQS_IMPORT_PREFIXES)
+    has_pubsub = _has_import_prefix(imports, _PUBSUB_IMPORT_PREFIXES)
+    if not (
+        has_sarama
+        or has_kafka_go
+        or has_confluent
+        or has_franz
+        or has_nats
+        or has_sqs
+        or has_pubsub
+    ):
+        return []
+
+    query = go_queries.QUERY_REGISTRY["go.entry.message_consumer"].query
+    matches = list(run_query(query, tree.root_node))
+
+    # Pre-pass: collect topics from kafka.NewReader / kgo.NewClient(kgo.ConsumeTopics(...))
+    # keyed by assigned variable name (and file fallback) without emitting them
+    # as standalone entry points.
+    kafka_var_topics: dict[str, str] = {}
+    kafka_default_topic: str | None = None
+    for caps in matches:
+        try:
+            obj_text = _text(caps["obj"][0], source)
+            method = _text(caps["method"][0], source)
+            args_node = caps["args"][0]
+            whole = caps["whole"][0]
+        except (KeyError, IndexError):
+            continue
+        if (has_kafka_go and method == "NewReader" and obj_text == "kafka") or (
+            has_franz and method == "NewClient" and "ConsumeTopics" in _text(args_node, source)
+        ):
+            lits = _extract_go_string_literals(args_node, source)
+            if lits:
+                topic_str = ", ".join(lits[:3])
+                var_name = _assigned_var_name(whole, source)
+                if var_name:
+                    kafka_var_topics[var_name] = topic_str
+                kafka_default_topic = kafka_default_topic or topic_str
+
+    entries: list[DiscoveredEntryPoint] = []
+    for caps in matches:
+        try:
+            obj_node = caps["obj"][0]
+            method_node = caps["method"][0]
+            args_node = caps["args"][0]
+            whole = caps["whole"][0]
+        except (KeyError, IndexError):
+            continue
+
+        method = _text(method_node, source)
+        obj_text = _text(obj_node, source)
+        pos_args = [c for c in args_node.children if c.type not in (",", "(", ")")]
+        transport: str | None = None
+        topic: str | None = None
+
+        if has_sarama and method in ("Consume", "ConsumePartition") and len(pos_args) >= 3:
+            transport = "kafka"
+            lits = _extract_go_string_literals(args_node, source)
+            topic = ", ".join(lits[:3]) if lits else "(dynamic)"
+        elif (
+            (has_kafka_go and method in ("ReadMessage", "FetchMessage"))
+            or (has_franz and method in ("PollFetches", "PollRecords"))
+        ) and len(pos_args) >= 1:
+            transport = "kafka"
+            topic = kafka_var_topics.get(obj_text) or kafka_default_topic or "(dynamic)"
+        elif has_confluent and method == "SubscribeTopics" and len(pos_args) >= 1:
+            transport = "kafka"
+            lits = _extract_go_string_literals(args_node, source)
+            topic = ", ".join(lits[:3]) if lits else "(dynamic)"
+        elif has_nats and method in (
+            "Subscribe",
+            "QueueSubscribe",
+            "SubscribeSync",
+            "QueueSubscribeSync",
+            "ChanSubscribe",
+            "ChanQueueSubscribe",
+            "PullSubscribe",
+        ) and len(pos_args) >= 1:
+            transport = "nats"
+            topic = _extract_nth_positional_string(whole, 0, source) or "(dynamic)"
+        elif has_confluent and method == "Subscribe" and len(pos_args) >= 1:
+            transport = "kafka"
+            lits = _extract_go_string_literals(args_node, source)
+            topic = ", ".join(lits[:3]) if lits else "(dynamic)"
+        elif has_sqs and method in (
+            "ReceiveMessage",
+            "ReceiveMessageWithContext",
+            "ReceiveMessageRequest",
+        ) and len(pos_args) in (1, 2):
+            transport = "aws-sqs"
+            lits = _extract_go_string_literals(args_node, source)
+            topic = lits[0] if lits else "(queue)"
+        elif has_pubsub and method == "Receive" and len(pos_args) == 2:
+            transport = "gcp-pubsub"
+            topic = obj_text if obj_text else "(subscription)"
+
+        if transport is None:
+            continue
+
+        entries.append(
+            DiscoveredEntryPoint(
+                kind=EntryPointKind.MESSAGE_HANDLER,
+                name=f"{method}({topic})",
+                location=_build_location(whole, file.relpath),
+                language="go",
+                framework=transport,
+                route_path=topic,
+                http_method=None,
+                has_auth_decorator=False,
+                source_query="go.entry.message_consumer",
+            )
+        )
+    return entries
+
+
+# ---------------------------------------------------------------------------
 # JavaScript / TypeScript extractors (minimal v1)
 # ---------------------------------------------------------------------------
 
@@ -2132,6 +2732,8 @@ def discover_all(
     # (FR-007). Total Go files scanned, how many imported cobra, how many
     # cobra-importing files where no query matched (i.e., unrecognised pattern).
     cobra_stats = {"go_files_scanned": 0, "cobra_files": 0, "cobra_files_unmatched": 0, "unmatched_examples": []}
+    # Issue #262 Phase 2: per-file gRPC server metadata (interceptors, TLS).
+    grpc_metadata: dict[str, dict[str, Any]] = {}
 
     for file in scanned_files:
         try:
@@ -2172,6 +2774,8 @@ def discover_all(
                 )
                 call_graph.extend(_extract_python_call_graph(file, source, tree))
         elif lang == "go":
+            if _is_excluded_go_file(file.relpath, source):
+                continue
             entry_points.extend(_extract_go_entry_points(file, source, tree))
             data_stores.extend(
                 _extract_go_data_stores(file, source, tree, dependency_names)
@@ -2194,10 +2798,29 @@ def discover_all(
                     cobra_stats["cobra_files_unmatched"] += 1
                     if len(cobra_stats["unmatched_examples"]) < 5:
                         cobra_stats["unmatched_examples"].append(file.relpath)
-            # Stash the cobra file's import set for the STRIDE heuristic
+
+            # Issue #262 Phase 2: urfave/cli, kingpin, gRPC, and message consumers.
+            urfave_entries = _extract_go_urfave_cli_commands(
+                file, source, tree, go_imports, metadata_sink=cobra_command_metadata
+            )
+            kingpin_entries = _extract_go_kingpin_commands(
+                file, source, tree, go_imports, metadata_sink=cobra_command_metadata
+            )
+            entry_points.extend(urfave_entries)
+            entry_points.extend(kingpin_entries)
+            entry_points.extend(
+                _extract_go_grpc_entries(
+                    file, source, tree, go_imports, grpc_metadata=grpc_metadata
+                )
+            )
+            entry_points.extend(
+                _extract_go_message_consumers(file, source, tree, go_imports)
+            )
+
+            # Stash the CLI file's import set for the STRIDE heuristic
             # at rendering time. Keyed by relpath so it's stable across
             # the pipeline.
-            if cobra_entries:
+            if cobra_entries or urfave_entries or kingpin_entries:
                 cobra_file_imports[file.relpath] = go_imports
         elif lang in ("javascript", "typescript", "tsx"):
             entry_points.extend(_extract_js_entry_points(file, source, tree))
@@ -2260,6 +2883,7 @@ def discover_all(
         cobra_file_imports=cobra_file_imports,
         cobra_command_metadata=cobra_command_metadata,
         cobra_stats=cobra_stats,
+        grpc_metadata=grpc_metadata,
     )
 
 

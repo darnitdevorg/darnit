@@ -27,8 +27,18 @@ from darnit.sieve.handler_registry import (
 )
 
 from .discovery_models import CandidateFinding, FileScanStats, FindingGroup
-from .grouping import group_by_cli_family, group_by_query_id
-from .ranking import apply_cap, assign_stride_for_cli_families
+from .grouping import (
+    group_by_cli_family,
+    group_by_grpc_service,
+    group_by_message_consumer,
+    group_by_query_id,
+)
+from .ranking import (
+    apply_cap,
+    assign_stride_for_cli_families,
+    assign_stride_for_grpc_services,
+    assign_stride_for_message_consumers,
+)
 from .renderers.common import GeneratorOptions, severity_band
 from .renderers.data_flow import render_data_flow
 from .renderers.group_file import render_group_file
@@ -75,6 +85,8 @@ class _TsRunOutput:
     # Feature 014-cobra-threat-model: CLI command families with STRIDE
     # categories pre-assigned. Empty list for non-cobra projects.
     cli_families: list[Any] = field(default_factory=list)
+    grpc_groups: list[Any] = field(default_factory=list)
+    message_groups: list[Any] = field(default_factory=list)
 
 
 def _run_ts_pipeline(
@@ -142,6 +154,18 @@ def _run_ts_pipeline(
         assign_stride_for_cli_families(cli_families, result.cobra_file_imports)
         evidence["cli_family_count"] = len(cli_families)
 
+    grpc_groups = group_by_grpc_service(
+        result.entry_points, getattr(result, "grpc_metadata", None)
+    )
+    if grpc_groups:
+        assign_stride_for_grpc_services(grpc_groups)
+        evidence["grpc_service_count"] = len(grpc_groups)
+
+    message_groups = group_by_message_consumer(result.entry_points)
+    if message_groups:
+        assign_stride_for_message_consumers(message_groups)
+        evidence["message_consumer_count"] = len(message_groups)
+
     return _TsRunOutput(
         result=result,
         ranked=ranked,
@@ -149,6 +173,8 @@ def _run_ts_pipeline(
         evidence=evidence,
         failure_reason=None,
         cli_families=cli_families,
+        grpc_groups=grpc_groups,
+        message_groups=message_groups,
     )
 
 
@@ -453,6 +479,8 @@ def generate_threat_model_handler(
                 overflow_hint=overflow_hint,
                 repo_path=local_path,
                 cli_families=ts_output.cli_families,
+                grpc_groups=ts_output.grpc_groups,
+                message_groups=ts_output.message_groups,
             ),
             posixpath.join(output_dir, "data-flow.md"): render_data_flow(result=result, options=options),
             posixpath.join(output_dir, "raw-findings.json"): render_raw_json(

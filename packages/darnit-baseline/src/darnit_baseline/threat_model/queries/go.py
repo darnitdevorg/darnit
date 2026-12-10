@@ -116,6 +116,89 @@ GO_COBRA_NEW_FUNC = make_query(
 """,
 )
 
+# ---------------------------------------------------------------------------
+# Phase 2 Go CLI, gRPC, and Message Consumer queries (issue #262)
+# ---------------------------------------------------------------------------
+
+#: Match ``cli.App{...}`` and ``cli.Command{...}`` composite literals for
+#: ``github.com/urfave/cli`` (v1/v2/v3). Nested slice-elided ``Commands`` /
+#: ``Subcommands`` literals are walked recursively by the Python extractor.
+#: Captures: @pkg @typename @body @whole
+GO_URFAVE_CLI_LITERAL = make_query(
+    "go",
+    """
+(composite_literal
+  type: (qualified_type
+    package: (package_identifier) @pkg
+    name: (type_identifier) @typename)
+  body: (literal_value) @body) @whole
+""",
+)
+
+#: Match ``kingpin.New("name", ...)`` and ``app.Command("name", ...)`` calls
+#: for ``alecthomas/kingpin``. Using ``operand: (_)`` supports chained calls
+#: such as ``app.Command("post", ...).Action(...)`` and nested clauses.
+#: Captures: @obj @method @name @whole
+GO_KINGPIN_COMMAND = make_query(
+    "go",
+    """
+(call_expression
+  function: (selector_expression
+    operand: (_) @obj
+    field: (field_identifier) @method)
+  arguments: (argument_list
+    .
+    (interpreted_string_literal) @name)) @whole
+""",
+)
+
+#: Match ``grpc.NewServer(opts...)`` calls.
+#: Captures: @pkg @method @args @whole
+GO_GRPC_SERVER = make_query(
+    "go",
+    """
+(call_expression
+  function: (selector_expression
+    operand: (identifier) @pkg
+    field: (field_identifier) @method)
+  arguments: (argument_list) @args) @whole
+""",
+)
+
+#: Match ``pb.Register<Service>Server(s, srv)`` or bare
+#: ``Register<Service>Server(s, srv)`` service registrations.
+#: Captures: @pkg (optional) @func_name @args @whole
+GO_GRPC_REGISTER_SERVICE = make_query(
+    "go",
+    """
+[
+  (call_expression
+    function: (selector_expression
+      operand: (_) @pkg
+      field: (field_identifier) @func_name)
+    arguments: (argument_list) @args) @whole
+  (call_expression
+    function: (identifier) @func_name
+    arguments: (argument_list) @args) @whole
+]
+""",
+)
+
+#: Match selector call expressions for Go message consumer registrations
+#: (Kafka, NATS, AWS SQS, Google Pub/Sub). Filtered by import gating and
+#: transport-specific method names in Python.
+#: Captures: @obj @method @args @whole
+GO_MESSAGE_CONSUMER = make_query(
+    "go",
+    """
+(call_expression
+  function: (selector_expression
+    operand: (_) @obj
+    field: (field_identifier) @method)
+  arguments: (argument_list) @args) @whole
+""",
+)
+
 
 @dataclass(frozen=True)
 class GoQuery:
@@ -149,6 +232,51 @@ QUERY_REGISTRY: dict[str, GoQuery] = {
             "RunE/Run dispatches to safely-validated logic."
         ),
     ),
+    "go.entry.urfave_cli_literal": GoQuery(
+        id="go.entry.urfave_cli_literal",
+        query=GO_URFAVE_CLI_LITERAL,
+        intent="decorator",
+        mitigation_hint=(
+            "Treat each urfave/cli command and lifecycle hook (Before/After/Action) "
+            "as an externally-reachable CLI surface; validate arguments and scope side effects."
+        ),
+    ),
+    "go.entry.kingpin_command": GoQuery(
+        id="go.entry.kingpin_command",
+        query=GO_KINGPIN_COMMAND,
+        intent="decorator",
+        mitigation_hint=(
+            "Treat each kingpin command and Action handler as an externally-reachable "
+            "CLI surface; validate arguments/flags and scope side effects."
+        ),
+    ),
+    "go.entry.grpc_server": GoQuery(
+        id="go.entry.grpc_server",
+        query=GO_GRPC_SERVER,
+        intent="decorator",
+        mitigation_hint=(
+            "Verify gRPC server TLS credentials and authentication/authorization "
+            "interceptors are enforced for all registered services."
+        ),
+    ),
+    "go.entry.grpc_register_service": GoQuery(
+        id="go.entry.grpc_register_service",
+        query=GO_GRPC_REGISTER_SERVICE,
+        intent="decorator",
+        mitigation_hint=(
+            "gRPC service registration exposes remote RPC methods; verify "
+            "per-method authentication, authorization, and protobuf input validation."
+        ),
+    ),
+    "go.entry.message_consumer": GoQuery(
+        id="go.entry.message_consumer",
+        query=GO_MESSAGE_CONSUMER,
+        intent="decorator",
+        mitigation_hint=(
+            "Message consumer processes asynchronous broker payloads; verify message "
+            "authenticity, schema validation, idempotency/replay protection, and error handling."
+        ),
+    ),
     "go.datastore.sql_open": GoQuery(
         id="go.datastore.sql_open",
         query=GO_SQL_OPEN,
@@ -174,6 +302,11 @@ __all__ = [
     "GO_FUNCTION_DEFINITION",
     "GO_COBRA_COMMAND_LITERAL",
     "GO_COBRA_NEW_FUNC",
+    "GO_URFAVE_CLI_LITERAL",
+    "GO_KINGPIN_COMMAND",
+    "GO_GRPC_SERVER",
+    "GO_GRPC_REGISTER_SERVICE",
+    "GO_MESSAGE_CONSUMER",
     "GoQuery",
     "QUERY_REGISTRY",
 ]

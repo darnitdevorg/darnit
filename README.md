@@ -110,10 +110,11 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 | Python web service (Flask, FastAPI, Django, MCP server) | Best path — full STRIDE: routes, data stores, sinks, info-disclosure, elevation-of-privilege |
 | JavaScript/Node service (Express-style) | Moderate — route registration + basic sink set |
 | Go HTTP service (`net/http`, chi, gorilla) | Thin — HTTP route registration + `sql.Open` only |
-| Go CLI built on [`spf13/cobra`](https://github.com/spf13/cobra) | Moderate — command families discovered, STRIDE assigned heuristically by import set; `needs reviewer attention` marker on every finding ([feature 014](specs/014-cobra-threat-model/spec.md)) |
+| Go CLI built on [`spf13/cobra`](https://github.com/spf13/cobra), [`urfave/cli`](https://github.com/urfave/cli), or [`kingpin`](https://github.com/alecthomas/kingpin) | Moderate — command families discovered (including nested subcommands and `urfave/cli` / `kingpin` hooks), STRIDE assigned heuristically by import set; `needs reviewer attention` marker on every finding ([feature 014](specs/014-cobra-threat-model/spec.md), [#262](https://github.com/darnitdevorg/darnit/issues/262)) |
+| Go gRPC services (`google.golang.org/grpc`) | Moderate — `Register<Service>Server` and `grpc.NewServer` interceptor/TLS options discovered (generated `*.pb.go` / `*_grpc.pb.go` and `*_test.go` excluded); heuristic STRIDE (`needs reviewer attention`) |
+| Go message consumers (Kafka, NATS, AWS SQS, Google Pub/Sub) | Moderate — import-gated consumer/subscription registrations grouped by transport and topic/subject; heuristic STRIDE (`needs reviewer attention`); dynamic/reflection-based subscriptions remain unsupported |
 | YAML / GitHub Actions workflows | Some — overly-broad permissions and similar config issues |
 | Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/kusari-oss/darnit/issues/264)) |
-| Other Go CLI frameworks (urfave/cli, kingpin) / message handlers / gRPC | Not modeled — out of scope for the cobra pass ([#262](https://github.com/kusari-oss/darnit/issues/262)) |
 | Crypto/signing **client** libraries (sigstore-python, in-toto) | Out of scope — these call out rather than receive; entry-point queries don't fire |
 | Systems software, daemons, libraries, ML pipelines | Not modeled |
 

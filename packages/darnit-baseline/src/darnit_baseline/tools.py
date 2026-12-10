@@ -1215,10 +1215,16 @@ def generate_threat_model(
         Threat model report with identified threats and recommendations,
         or, if output_path is provided, the files written and the run id.
     """
-    from darnit_baseline.threat_model.grouping import group_by_cli_family
+    from darnit_baseline.threat_model.grouping import (
+        group_by_cli_family,
+        group_by_grpc_service,
+        group_by_message_consumer,
+    )
     from darnit_baseline.threat_model.ranking import (
         apply_cap,
         assign_stride_for_cli_families,
+        assign_stride_for_grpc_services,
+        assign_stride_for_message_consumers,
         rank_findings,
     )
     from darnit_baseline.threat_model.ts_discovery import discover_all
@@ -1255,13 +1261,32 @@ def generate_threat_model(
                 cli_families, result.cobra_file_imports
             )
 
+        grpc_groups = group_by_grpc_service(
+            result.entry_points, getattr(result, "grpc_metadata", None)
+        )
+        if grpc_groups:
+            assign_stride_for_grpc_services(grpc_groups)
+
+        message_groups = group_by_message_consumer(result.entry_points)
+        if message_groups:
+            assign_stride_for_message_consumers(message_groups)
+
         if output_format == "sarif":
             content = generate_sarif_threat_model(
-                result, emitted, cli_families=cli_families
+                result,
+                emitted,
+                cli_families=cli_families,
+                grpc_groups=grpc_groups,
+                message_groups=message_groups,
             )
         elif output_format == "json":
             content = generate_json_summary(
-                result, emitted, overflow, cli_families=cli_families
+                result,
+                emitted,
+                overflow,
+                cli_families=cli_families,
+                grpc_groups=grpc_groups,
+                message_groups=message_groups,
             )
         else:
             options = GeneratorOptions(detail_level=detail_level)
@@ -1272,6 +1297,8 @@ def generate_threat_model(
                 overflow=overflow,
                 options=options,
                 cli_families=cli_families,
+                grpc_groups=grpc_groups,
+                message_groups=message_groups,
             )
 
         if relative is not None:
