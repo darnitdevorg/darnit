@@ -231,12 +231,16 @@ class TestFileCollectors:
         result = _iter_container_files(tmp_path)
         assert any(f.name == "Dockerfile" for f in result)
 
-    def test_container_files_subdir(self, tmp_path: Path) -> None:
-        docker_dir = tmp_path / "docker"
-        docker_dir.mkdir()
-        (docker_dir / "Dockerfile.prod").write_text("")
-        result = _iter_container_files(tmp_path)
-        assert any(f.name == "Dockerfile.prod" for f in result)
+    @pytest.mark.parametrize("folder", ["docker", "containers", ".docker", "services"])
+    def test_container_files_subdir(self, tmp_path: Path, folder: str) -> None:
+        folder_dir = tmp_path / folder
+        service_dir = folder_dir / "crawler"
+        service_dir.mkdir(parents=True)
+        one_level = folder_dir / "Dockerfile.prod"
+        two_levels = service_dir / "Dockerfile"
+        one_level.write_text("")
+        two_levels.write_text("")
+        assert _iter_container_files(tmp_path) == [one_level, two_levels]
 
     def test_container_files_none_present(self, tmp_path: Path) -> None:
         assert _iter_container_files(tmp_path) == []
@@ -838,13 +842,31 @@ class TestHermeticBuild:
     """Integration tests for repro_hermetic_build_handler()."""
 
     # ------------------------------------------------------------------
-    # No files
+    # No files, or files that can't be searched
     # ------------------------------------------------------------------
 
-    def test_inconclusive_with_no_files(self, tmp_path: Path) -> None:
+    def test_inconclusive_with_missing_or_unreadable_files(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         result = repro_hermetic_build_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.INCONCLUSIVE
         assert result.confidence == 0.0
+
+        service_dir = tmp_path / "docker" / "crawler"
+        service_dir.mkdir(parents=True)
+        (service_dir / "Dockerfile").write_text("FROM python:3.12\nRUN curl https://example.com/install.sh | bash\n")
+        iterdir = Path.iterdir
+
+        def fail_search(path: Path):
+            if path == tmp_path / "docker":
+                raise PermissionError("access denied")
+            return iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", fail_search)
+        result = repro_hermetic_build_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.confidence == 0.0
+        assert "Could not search container build files" in result.message
 
     # ------------------------------------------------------------------
     # Clean grep → INCONCLUSIVE (not PASS — grep absence ≠ hermeticity)
