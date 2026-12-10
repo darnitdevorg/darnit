@@ -57,16 +57,20 @@ def question_audit(local_path: str, target: str | None) -> dict | None:
     from darnit.tools.audit import read_full_audit_cache
 
     operator_config = resolve_operator_config(local_path)
-    cached: dict | None = read_full_audit_cache(
-        local_path, "openssf-baseline", level=3, operator_config=operator_config, target=target,
+    full_audit = read_full_audit_cache(
+        local_path, "openssf-baseline", level=3, operator_config=operator_config, target=target
     )
-    full_audit = cached
     stores, key = _full_audit_cache_location(local_path, "openssf-baseline", operator_config)
     try:
         cached = read_audit_cache(
-            local_path, ttl_seconds=operator_config.config.cache.ttl_seconds,
-            expected_framework="openssf-baseline", expected_level=3,
-            expected_target=target, store=stores.cache, cache_key=key + ":pending-data",
+            local_path,
+            ttl_seconds=operator_config.config.cache.ttl_seconds,
+            expected_framework="openssf-baseline",
+            expected_level=3,
+            expected_target=target,
+            expected_operator_config_digest=operator_config.digest,
+            store=stores.cache,
+            cache_key=key + ":pending-data",
         )
         if (
             cached

@@ -7,9 +7,42 @@ Verifies that the orchestrator:
 - Invalidates cache after applying changes (non-dry-run)
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+
+def test_preview_refreshes_audit_after_operator_config_changes(temp_git_repo: Path, tmp_path: Path) -> None:
+    from darnit.config.operator.loader import set_launch_options
+    from darnit.tools.audit import read_full_audit_cache, run_sieve_audit
+    from darnit_baseline.remediation.orchestrator import run_remediation
+
+    control = "OSPS-DO-01.01"
+    config = tmp_path / "operator.toml"
+    cache_root = (tmp_path / "cache").as_posix()
+
+    def write_config(readme: str) -> None:
+        config.write_text(
+            f'schema_version = 1\n[stores.cache]\nbackend = "local-fs"\nroot = "{cache_root}"\n'
+            f'[controls."{control}"]\n'
+            f'passes = [{{ handler = "file_exists", files = ["{readme}"], existence = true }}]\n',
+            encoding="utf-8",
+        )
+        config.chmod(0o600)
+
+    repo = str(temp_git_repo)
+    write_config("missing.md")
+    set_launch_options(config)
+    results, _ = run_sieve_audit("example", "fixture", repo, "main", framework_name="openssf-baseline")
+    assert next(row["status"] for row in results if row["id"] == control) == "FAIL"
+    assert read_full_audit_cache(repo, "openssf-baseline", level=3) is not None
+
+    write_config("README.md")
+    preview = run_remediation(repo, owner="example", repo="fixture", categories=["documentation"], dry_run=True)
+
+    assert preview.run is not None
+    assert control not in {item.control_id for item in preview.run.plan}
 
 
 @pytest.fixture

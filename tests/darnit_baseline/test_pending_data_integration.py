@@ -41,7 +41,7 @@ def pending_keys(repo):
 def test_retained_question_audit_respects_operator_ttl(
     temp_git_repo, tmp_path, monkeypatch, ttl_seconds, age, hit, configured_store,
 ):
-    from darnit.config.operator.loader import set_launch_options
+    from darnit.config.operator.loader import resolve_operator_config, set_launch_options
     from darnit.core.audit_cache import write_audit_cache
     from darnit_baseline.pending_data import question_audit, retain_question_audit
 
@@ -69,6 +69,7 @@ def test_retained_question_audit_respects_operator_ttl(
         write_audit_cache(
             local_path, [{"id": control, "status": "PASS"} for control in LICENSE_CONTROLS],
             {"PASS": len(LICENSE_CONTROLS)}, 3, "openssf-baseline", target=TARGET,
+            operator_config_digest=resolve_operator_config(local_path).digest,
             store=stores.cache, cache_key=key,
         )
         cached = stores.cache.read(key)
@@ -86,6 +87,27 @@ def test_retained_question_audit_respects_operator_ttl(
     if retained is not None:
         assert retained["timestamp"] == cached["timestamp"]
     assert ("license_type" not in pending_keys(temp_git_repo)) is hit
+
+
+def test_retained_question_audit_misses_after_operator_config_changes(temp_git_repo, tmp_path):
+    from darnit.config.operator.loader import set_launch_options
+    from darnit.tools.audit import run_sieve_audit
+    from darnit_baseline.pending_data import question_audit, retain_question_audit
+
+    repo = str(temp_git_repo)
+    run_sieve_audit("integration", "project", repo, "main", framework_name="openssf-baseline", target=TARGET)
+    cached = question_audit(repo, TARGET)
+    assert cached is not None
+    retain_question_audit(repo, TARGET, cached, changed_keys=set())
+    assert read_full_audit_cache(repo, "openssf-baseline", level=3, target=TARGET) is None
+    assert question_audit(repo, TARGET) is not None
+
+    config = tmp_path / "operator.toml"
+    config.write_text('schema_version = 1\n[controls."OSPS-DO-01.01"]\npasses = []\n', encoding="utf-8")
+    config.chmod(0o600)
+    set_launch_options(config)
+
+    assert question_audit(repo, TARGET) is None
 
 
 @pytest.mark.parametrize("invalidate", [None, "expired", "changed_checkout"])
