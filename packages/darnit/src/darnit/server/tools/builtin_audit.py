@@ -61,6 +61,8 @@ async def builtin_audit(
     from darnit.tools.audit import (
         audit_report_metadata,
         calculate_compliance,
+        count_controls_per_level,
+        describe_audit_filter,
         format_results_markdown,
         framework_metadata,
         run_sieve_audit,
@@ -163,7 +165,9 @@ async def builtin_audit(
     # Use implementation display_name for report title
     report_title = f"{impl.display_name} Audit Report" if impl else "Compliance Audit Report"
 
-    compliance = calculate_compliance(results, level)
+    # Issue #981: a tag-filtered audit assesses no level.
+    audit_filter = describe_audit_filter(tags_list)
+    compliance = calculate_compliance(results, level, filtered=audit_filter is not None)
     return format_results_markdown(
         owner=owner,
         repo=repo,
@@ -176,6 +180,8 @@ async def builtin_audit(
         framework_name=_framework_name,
         audit_metadata=metadata,
         target=target,
+        audit_filter=audit_filter,
+        controls_per_level=count_controls_per_level(all_controls),
     )
 
 

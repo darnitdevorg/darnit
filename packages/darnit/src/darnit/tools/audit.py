@@ -1238,7 +1238,28 @@ def run_sieve_audit(
     return all_results, summary
 
 
-def calculate_compliance(results: list[dict[str, Any]], level: int = 3) -> dict[int, bool]:
+def describe_audit_filter(tags: list[str] | None = None, profile: str | None = None) -> str | None:
+    """Describe the filter that narrowed an audit, or None for a full audit (#981)."""
+    parts = []
+    if profile:
+        parts.append(f"profile {profile}")
+    if tags:
+        parts.append("tags " + ", ".join(tags))
+    return "; ".join(parts) or None
+
+
+def count_controls_per_level(controls: list[Any]) -> dict[int, int]:
+    """Count controls by level, for reporting how much of a level a filtered audit ran."""
+    counts: dict[int, int] = {}
+    for control in controls:
+        lvl = getattr(control, "level", None) or 1
+        counts[lvl] = counts.get(lvl, 0) + 1
+    return counts
+
+
+def calculate_compliance(
+    results: list[dict[str, Any]], level: int = 3, *, filtered: bool = False
+) -> dict[int, bool]:
     """Calculate level compliance from check results.
 
     A level is compliant only when every applicable control at that level
@@ -1250,13 +1271,21 @@ def calculate_compliance(results: list[dict[str, Any]], level: int = 3) -> dict[
     honored.  A level with a pending claim is not compliant until the claim
     is confirmed (feature 040); a contradicted claim has no effect.
 
+    A filtered audit (tags or a profile) assesses no level: the results
+    cannot show that the controls left out passed, so every level is
+    non-compliant (#981).
+
     Args:
         results: List of check results
         level: Maximum level to calculate
+        filtered: Whether tags or a profile narrowed the audit
 
     Returns:
         Dict mapping level number to compliance status
     """
+    if filtered:
+        return dict.fromkeys(range(1, level + 1), False)
+
     compliance = {}
 
     for lvl in range(1, level + 1):
@@ -1337,6 +1366,8 @@ def format_results_markdown(
     framework_name: str | None = None,
     audit_metadata: dict[str, Any] | None = None,
     target: str | None = None,
+    audit_filter: str | None = None,
+    controls_per_level: dict[int, int] | None = None,
 ) -> str:
     """Format audit results as Markdown.
 
@@ -1370,6 +1401,11 @@ def format_results_markdown(
             framework's TOML may have none of them (#932).
         audit_metadata: Output of :func:`audit_report_metadata`, plus an
             optional ``warnings`` list.
+        audit_filter: Description of the tags or profile that narrowed the
+            audit (:func:`describe_audit_filter`); a filtered audit assesses
+            no level (#981).
+        controls_per_level: Number of controls at each level before the
+            filter, so a filtered report can say how many of them ran.
 
     Returns:
         Markdown-formatted report
@@ -1389,6 +1425,7 @@ def format_results_markdown(
         *header_lines,
         f"**Repository:** {owner}/{repo}",
         f"**Level Assessed:** {level}",
+        *([f"**Filter:** {audit_filter} (a filtered audit assesses no level)"] if audit_filter else []),
         *_format_audit_metadata_markdown(audit_metadata),
         "",
         "## Summary",
@@ -1427,7 +1464,12 @@ def format_results_markdown(
     ]
 
     for lvl in range(1, level + 1):
-        if compliance.get(lvl, False):
+        if audit_filter:
+            ran = sum(1 for r in results if (r.get("level") or 1) == lvl)
+            total = (controls_per_level or {}).get(lvl)
+            count = f"{ran} of {total}" if total is not None else str(ran)
+            lines.append(f"- **Level {lvl}:** ➖ Not assessed (filtered audit: {count} controls ran)")
+        elif compliance.get(lvl, False):
             lines.append(f"- **Level {lvl}:** ✅ Compliant")
         else:
             # Show breakdown of what's blocking compliance

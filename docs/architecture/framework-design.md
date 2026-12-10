@@ -1426,7 +1426,15 @@ Result fields beyond `status`:
 
 **Compliance** is computed in one place (`calculate_compliance`) for every driver, report format, and attestation: a level is compliant only if every applicable control is PASS (N/A excluded per feature 040). FAIL, WARN, ERROR, and PENDING, including a PASS candidate, are non-compliant.
 
+**A filtered audit assesses no level.** When tags or an audit profile narrowed the audit, `calculate_compliance` reports every level non-compliant, a report states each level as not assessed with how many of that level's controls ran and which filter was applied, and an attestation is refused before the audit runs. A level is only ever reported compliant from an audit of every control at that level (#981).
+
 **Reports and attestations** carry these fields and label them for a reader: an ERROR's class and cause as a broken measurement, not a finding about the project; a PENDING result's kind; a PASS candidate as not compliant until confirmed, with its model and number of cited excerpts; a model finding; and a confirmed candidate as asserted, with the confirmer, time, and expiry. A PASS candidate MUST NOT be rendered or attested as PASS: an attestation keeps its status `PENDING` and labels its `candidate` with `confirmed = false` and no verdict. Attestation fields are additive within the current predicate version.
+
+#### Scenario: A filtered audit assesses no level
+- **WHEN** tags or an audit profile select only some controls, and every selected control at level 1 is PASS
+- **THEN** level 1 MUST NOT be reported or attested as compliant
+- **AND** the report MUST state level 1 as not assessed, with the number of its controls that ran
+- **AND** a request to attest the filtered audit MUST be refused
 
 #### Scenario: ERROR is never FAIL
 - **WHEN** a step could not measure (API authorization or rate-limit error, missing tool, evaluation error)
@@ -2772,6 +2780,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-10 | A tag- or profile-filtered audit assesses no level: `calculate_compliance` reports every level non-compliant, reports state each level as not assessed with how many of its controls ran, and attesting a filtered audit is refused (Section 5.2; #981) |
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
