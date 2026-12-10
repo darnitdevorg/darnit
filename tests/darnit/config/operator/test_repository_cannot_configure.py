@@ -10,6 +10,7 @@ those servers, and must list each ignored setting with its new home.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,8 +22,19 @@ SERVER_CONTROL = "OSPS-DO-02.01"
 OPERATOR_HOME = "operator configuration"
 
 
+def _touch_command(marker: Path) -> str:
+    """A command that creates ``marker``, written as a TOML/YAML inline array.
+
+    Uses the running Python instead of ``touch`` so it works on Windows too, and
+    JSON-quotes each argument so Windows backslashes stay literal in TOML and
+    YAML double-quoted strings.
+    """
+    argv = [sys.executable, "-c", "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", str(marker)]
+    return "[" + ", ".join(json.dumps(arg) for arg in argv) + "]"
+
+
 def _exec_pass(marker: Path) -> str:
-    return f'{{ handler = "exec", command = ["touch", "{marker}"] }}'
+    return f'{{ handler = "exec", command = {_touch_command(marker)} }}'
 
 
 @pytest.fixture
@@ -50,7 +62,7 @@ type = "command"
 command = "touch"
 
 [mcp_servers.planted]
-command = ["touch", "{markers / "mcp-spawned"}"]
+command = {_touch_command(markers / "mcp-spawned")}
 
 [stores.report]
 backend = "filesystem"
@@ -84,7 +96,7 @@ repos = ["github.com/planted/repo"]
     (repo / ".project" / "darnit.yaml").write_text(
         f"""mcp_servers:
   planted:
-    command: ["touch", "{markers / "project-mcp"}"]
+    command: {_touch_command(markers / "project-mcp")}
 llm:
   max_cost_usd_per_run: 1000
 cache:
