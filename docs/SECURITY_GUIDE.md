@@ -87,11 +87,12 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       - name: Run Darnit Audit
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          uv run python main.py audit_openssf_baseline
+          uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit .
 ```
 
 ---
