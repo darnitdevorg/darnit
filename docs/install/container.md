@@ -57,24 +57,6 @@ A passing verification proves:
 
 The `:edge` rolling build is **not** signed.
 
-## Download the SBOM
-
-Each signed image has an SPDX-JSON SBOM attached as a cosign attestation:
-
-```bash
-cosign download attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
-  | jq -r '.payload' | base64 -d | jq '.predicate' > darnit-sbom.spdx.json
-```
-
-Verify the SBOM's signing identity at the same time:
-
-```bash
-cosign verify-attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
-  --type spdx \
-  --certificate-identity-regexp '^https://github\.com/darnitdevorg/darnit/\.github/workflows/release\.yml@' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-```
-
 ## Image contents
 
 - **Base**: `python:3.12-slim-bookworm`
