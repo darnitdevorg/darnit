@@ -37,6 +37,8 @@ CORE_STEP_TYPES = (
 
 PLUGIN_STEP_TYPES = (
     "github_branch_protection",
+    "github_workflows_present",
+    "zizmor_audit",
     "generate_threat_model",
     "gittuf_verify_policy",
     "gittuf_commits_signed",

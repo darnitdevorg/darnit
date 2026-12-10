@@ -171,7 +171,11 @@ class TestShippedZizmorControls:
         assert step.evidence["command"][0] == "zizmor"
         assert step.evidence["exit_code"] == exit_code
         assert step.evidence["json"] == [{"ident": "unpinned-uses"}]
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", ZIZMOR_STEP)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == (
+            "PASS",
+            "zizmor_audit",
+            ZIZMOR_STEP,
+        )
         assert step.evidence["expr"].startswith("!output.json.exists")
 
     @pytest.mark.parametrize("control_id", sorted(ZIZMOR_CONTROLS))
@@ -181,7 +185,7 @@ class TestShippedZizmorControls:
         result = _verify(_shipped(control_id), repo)
 
         assert result.status == "PASS"
-        assert result.concluded_by == "exec"
+        assert result.concluded_by == "zizmor_audit"
 
 
 @pytest.mark.unit

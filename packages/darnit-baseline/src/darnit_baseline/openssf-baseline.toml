@@ -698,8 +698,8 @@ handler = "github_workflows_present"
 actions = true
 
 [[controls."OSPS-BR-01.01".passes]]
-handler = "exec"
-command = ["zizmor", "--format", "json", "--offline", "$PATH"]
+handler = "zizmor_audit"
+actions = true
 pass_exit_codes = [0, 10, 11, 12, 13, 14]
 output_format = "json"
 expr = '!output.json.exists(f, f.ident == "template-injection")'
@@ -2980,11 +2980,9 @@ handler = "github_workflows_present"
 # steps actually exercise — the semantic least-privilege check a regex can't do.
 # Matches BR-01.01's zizmor invocation shape: pass_exit_codes covers zizmor's
 # severity-banded codes (0=clean, 10-14=findings of varying severity). When
-# zizmor isn't installed the exec exits 127 (not in pass_exit_codes) →
-# INCONCLUSIVE → the pipeline falls through to the structural pattern check.
+# zizmor isn't installed the step returns ERROR (missing_tool).
 [[controls."OSPS-AC-04.02".passes]]
-handler = "exec"
-command = ["zizmor", "--format", "json", "--offline", "$PATH"]
+handler = "zizmor_audit"
 pass_exit_codes = [0, 10, 11, 12, 13, 14]
 output_format = "json"
 expr = '!output.json.exists(f, f.ident == "excessive-permissions")'
