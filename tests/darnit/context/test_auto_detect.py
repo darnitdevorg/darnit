@@ -35,6 +35,24 @@ class TestExtractHostname:
     def test_invalid_url(self):
         assert _extract_hostname("not-a-url") is None
 
+    @pytest.mark.parametrize(
+        ("url", "host"),
+        [
+            ("ssh://git@gitlab.com/owner/repo.git", "gitlab.com"),
+            ("ssh://git@gitlab.com:22/owner/repo.git", "gitlab.com"),
+            ("ssh://gitlab.com/owner/repo.git", "gitlab.com"),
+            ("git://gitlab.com/owner/repo.git", "gitlab.com"),
+            ("https://user:token@GitLab.com:8443/owner/repo.git", "gitlab.com"),
+            ("gitlab.com:owner/repo.git", "gitlab.com"),
+        ],
+    )
+    def test_other_git_url_forms(self, url, host):
+        assert _extract_hostname(url) == host
+
+    @pytest.mark.parametrize("url", ["file:///srv/git/repo.git", "/srv/git/repo.git", "../repo.git", "https://[bad/x"])
+    def test_urls_without_a_host(self, url):
+        assert _extract_hostname(url) is None
+
 
 class TestDetectPlatform:
     def test_detects_github_from_origin(self, tmp_path):
@@ -48,6 +66,13 @@ class TestDetectPlatform:
     def test_detects_gitlab_from_origin(self, tmp_path):
         os.system(f"git init {tmp_path} --quiet")
         os.system(f"git -C {tmp_path} remote add origin https://gitlab.com/owner/repo.git")
+
+        assert detect_platform(str(tmp_path)) == "gitlab"
+
+    def test_detects_gitlab_from_ssh_url(self, tmp_path):
+        """A missing platform would run the GitHub-only controls on a GitLab project."""
+        os.system(f"git init {tmp_path} --quiet")
+        os.system(f"git -C {tmp_path} remote add origin ssh://git@gitlab.com/owner/repo.git")
 
         assert detect_platform(str(tmp_path)) == "gitlab"
 
