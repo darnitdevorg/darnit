@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Threat models now list Python Click commands by group, with source locations and a separate family for standalone commands (#264).
 - Threat models now group literal Python `argparse` subcommands by their declaring parser and report each command’s source location (#264).
 - `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
 - Operator configuration supports `[llm] base_url` to direct model judgments to local or custom OpenAI-compatible endpoints (Ollama, LM Studio, vLLM) via OpenAI Chat Completions (while hosted OpenAI continues using the Responses API). When configured, the provider API key is optional, preflight checks endpoint reachability fast (<2s), ambient environment base URL variables are ignored, and every judgment records `llm_endpoint` and `llm_endpoint_kind` in its evidence (fixes #764).

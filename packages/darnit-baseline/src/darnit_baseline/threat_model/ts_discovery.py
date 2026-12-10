@@ -18,6 +18,7 @@ from typing import Any
 
 from . import dependencies as deps_module
 from .argparse_cli import iter_argparse_commands
+from .click_cli import iter_click_commands
 from .discovery_models import (
     CallGraphNode,
     CandidateFinding,
@@ -2134,6 +2135,7 @@ def discover_all(
     # emits at least one entry for the file.
     cobra_file_imports: dict[str, set[str]] = {}
     argparse_file_imports: dict[str, set[str]] = {}
+    click_file_imports: dict[str, set[str]] = {}
     # Feature 014-cobra-threat-model: per-command metadata captures (Short,
     # Long) keyed by f"{file_relpath}:{line}" for the Notes column.
     cobra_command_metadata: dict[str, dict[str, str]] = {}
@@ -2170,6 +2172,20 @@ def discover_all(
                     ))
                     if relpath not in argparse_file_imports:
                         argparse_file_imports[relpath] = set(py_imports.modules)
+            if "click" in py_imports.modules:
+                relpath = file.relpath
+                for name, decorator, group in iter_click_commands(tree.root_node, source):
+                    location = _build_location(decorator, relpath)
+                    entry_points.append(DiscoveredEntryPoint(
+                        kind=EntryPointKind.CLI_COMMAND, name=name, location=location,
+                        language="python", framework="click", route_path=None, http_method=None,
+                        has_auth_decorator=False, source_query="python.entry.click_command",
+                        # A web route and a Click decorator can share the same start line.
+                        id=f"ep:python:{relpath}:{location.line}:click",
+                        cli_parent=(_build_location(group.decorator, relpath), group.name) if group else None,
+                    ))
+                    if relpath not in click_file_imports:
+                        click_file_imports[relpath] = set(py_imports.modules) - {""}
             entry_points.extend(
                 _extract_python_entry_points(file, source, tree, py_imports)
             )
@@ -2280,6 +2296,7 @@ def discover_all(
         opengrep_degraded_reason=opengrep_degraded_reason,
         cobra_file_imports=cobra_file_imports,
         argparse_file_imports=argparse_file_imports,
+        click_file_imports=click_file_imports,
         cobra_command_metadata=cobra_command_metadata,
         cobra_stats=cobra_stats,
     )

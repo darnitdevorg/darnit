@@ -122,7 +122,7 @@ class DiscoveredEntryPoint:
     has_auth_decorator: bool
     source_query: str
     id: str = ""  # derived in __post_init__
-    # The declaring parser's location and command path identify argparse siblings.
+    # The declaring parser or Click group identifies sibling commands.
     cli_parent: tuple[Location, str] | None = None
 
     def __post_init__(self) -> None:
@@ -356,10 +356,11 @@ class DiscoveryResult:
     # unmatched_examples (list of relpaths, capped at 5).
     cobra_stats: dict[str, Any] = field(default_factory=dict)
     argparse_file_imports: dict[str, set[str]] = field(default_factory=dict)
+    click_file_imports: dict[str, set[str]] = field(default_factory=dict)
 
     @property
     def cli_file_imports(self) -> dict[str, set[str]]:
-        return self.cobra_file_imports | self.argparse_file_imports
+        return self.cobra_file_imports | self.argparse_file_imports | self.click_file_imports
 
 
 # ---------------------------------------------------------------------------
