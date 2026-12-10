@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
 from darnit.config.framework_schema import (
     ControlConfig,
@@ -55,6 +55,14 @@ class OperatorControlOverride(BaseModel):
     model_config = _FORBID
 
     passes: list[HandlerInvocation] | None = None
+
+
+class CacheSettings(BaseModel):
+    """Lifetime of full-audit results, separate from cache store selection."""
+
+    model_config = _FORBID
+
+    ttl_seconds: StrictInt = Field(default=3600, gt=0)
 
 
 class LlmSettings(BaseModel):
@@ -136,6 +144,7 @@ class OperatorConfig(BaseModel):
     controls: dict[str, OperatorControlOverride] = Field(default_factory=dict)
     custom_controls: dict[str, ControlConfig] = Field(default_factory=dict)
     stores: StoresConfig = Field(default_factory=StoresConfig)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
     llm: LlmSettings = Field(default_factory=LlmSettings)
     trust: TrustSettings = Field(default_factory=TrustSettings)
     policy: PolicySettings = Field(default_factory=PolicySettings)

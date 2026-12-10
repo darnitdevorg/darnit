@@ -15,6 +15,18 @@ Error recovery:
 Tree-sitter never raises on malformed input; ``parser.parse()`` returns a tree
 with ``ERROR`` / ``MISSING`` nodes and queries still work on recoverable parts.
 The wrappers below never wrap ``parse()`` in a ``try`` block.
+
+Language pack compatibility (#268):
+
+``tree-sitter-language-pack`` is used only for its grammars (``get_language``).
+Parsing and queries always go through py-tree-sitter's own ``Parser``,
+``Query`` and ``QueryCursor``, so every tree and node is a ``tree_sitter``
+object whichever pack release is installed. The pack's own ``get_parser``
+returns a different binding in 1.8+ (``root_node`` and ``start_byte`` are
+methods, nodes have no ``type`` or ``text``, and py-tree-sitter queries reject
+them) and is gone in 2.x, so it is not used. Releases whose ``get_language``
+does not return a ``tree_sitter.Language`` (1.8.0, 1.9.x) are refused with
+an explicit error rather than producing an empty model.
 """
 
 from __future__ import annotations
@@ -27,7 +39,7 @@ from typing import Any
 _IMPORT_FAILURE: str = ""
 try:
     import tree_sitter as ts
-    from tree_sitter_language_pack import get_language, get_parser
+    from tree_sitter_language_pack import get_language
 
     TREE_SITTER_AVAILABLE = True
 except Exception as _import_error:  # pragma: no cover — dependency is required in pyproject.toml
@@ -38,9 +50,6 @@ except Exception as _import_error:  # pragma: no cover — dependency is require
     _IMPORT_FAILURE = f"tree-sitter-language-pack could not be loaded: {_import_error}"
 
     def get_language(name: str) -> Any:  # type: ignore[misc]
-        raise RuntimeError(_IMPORT_FAILURE)
-
-    def get_parser(name: str) -> Any:  # type: ignore[misc]
         raise RuntimeError(_IMPORT_FAILURE)
 
 
@@ -93,11 +102,30 @@ def detect_language_from_path(path: str | Path) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def _get_ts_language(language_name: str) -> Any:
+    """Return the grammar for ``language_name`` as a ``tree_sitter.Language``.
+
+    Raises ValueError when the installed language pack returns a grammar
+    object from its own binding, which py-tree-sitter cannot use (#268).
+    """
+
+    language = get_language(language_name)
+    if not isinstance(language, ts.Language):
+        kind = f"{type(language).__module__}.{type(language).__qualname__}"
+        raise ValueError(
+            f"tree-sitter-language-pack returned a {kind} for {language_name!r}, "
+            "not a tree_sitter.Language; this release cannot be used with "
+            "py-tree-sitter (see darnit #268)"
+        )
+    return language
+
+
 def get_tree_sitter_parser(language_name: str) -> Any:
     """Return a ready-to-use ``tree_sitter.Parser`` for the given language.
 
-    Wraps ``tree_sitter_language_pack.get_parser`` so future caching /
-    pooling can be introduced in one place without touching call sites.
+    Builds py-tree-sitter's own ``Parser`` from the language pack's grammar
+    (see the module docstring), in one place so caching / pooling can be
+    introduced without touching call sites.
     """
 
     if language_name not in SUPPORTED_LANGUAGES:
@@ -105,10 +133,10 @@ def get_tree_sitter_parser(language_name: str) -> Any:
             f"Unsupported language: {language_name!r}. "
             f"Supported: {sorted(SUPPORTED_LANGUAGES)}"
         )
-    if not TREE_SITTER_AVAILABLE:
+    if not TREE_SITTER_AVAILABLE or ts is None:
         raise ValueError(f"tree-sitter unavailable: {_IMPORT_FAILURE}")
     try:
-        return get_parser(language_name)
+        return ts.Parser(_get_ts_language(language_name))
     except Exception as e:
         raise ValueError(f"could not obtain parser for {language_name}: {e}") from e
 
@@ -121,13 +149,9 @@ def parse_source(language_name: str, content: bytes) -> Any:
     ``tree.root_node.has_error`` for diagnostic logging but the remaining
     captures are still valid.
 
-    Compatibility: the ``parser.parse()`` argument type changed between
-    ``tree-sitter-language-pack`` releases — 1.5.x accepts ``bytes``,
-    1.8.x accepts only ``str``. We try ``bytes`` first (the historical
-    contract and what the rest of darnit's pipeline carries around) and
-    fall back to a UTF-8 decode on TypeError. Bytes that aren't valid
-    UTF-8 are decoded with ``errors="replace"`` so a single odd file
-    doesn't sink the whole audit.
+    The content is parsed as the exact bytes given, so node byte offsets
+    index ``content`` directly (``node_text`` relies on this). Bytes that
+    are not valid UTF-8 are parsed as-is; tree-sitter does not reject them.
     """
 
     if not isinstance(content, (bytes, bytearray)):
@@ -135,12 +159,7 @@ def parse_source(language_name: str, content: bytes) -> Any:
             f"parse_source expected bytes, got {type(content).__name__}"
         )
     parser = get_tree_sitter_parser(language_name)
-    try:
-        tree = parser.parse(bytes(content))
-    except TypeError:
-        # tree-sitter-language-pack >= 1.8 binding wants str, not bytes.
-        # Decode and retry.
-        tree = parser.parse(bytes(content).decode("utf-8", errors="replace"))
+    tree = parser.parse(bytes(content))
     if tree.root_node.has_error:
         logger.debug(
             "tree-sitter reported parse errors for %s (recoverable)", language_name
@@ -164,7 +183,7 @@ def make_query(language_name: str, sexpr: str) -> Any:
     if not TREE_SITTER_AVAILABLE or ts is None:
         raise ValueError(f"tree-sitter unavailable: {_IMPORT_FAILURE}")
     try:
-        language = get_language(language_name)
+        language = _get_ts_language(language_name)
         return ts.Query(language, sexpr)
     except Exception as e:
         raise ValueError(f"could not compile query for {language_name}: {e}") from e

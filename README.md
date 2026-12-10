@@ -467,6 +467,29 @@ The MCP server respects these environment variables:
 | `GITHUB_TOKEN` | GitHub API token for repo checks | From `gh auth` |
 | `DARNIT_LOG_LEVEL` | Logging level (DEBUG, INFO, WARN) | INFO |
 
+### Audit Cache Lifetime
+
+Full-audit results expire after 3,600 seconds by default. To change this, set a
+positive integer in operator configuration (`~/.config/darnit/config.toml`, or
+the file named by `--operator-config`):
+
+```toml
+schema_version = 1
+
+[cache]
+ttl_seconds = 300
+```
+
+Use a shorter lifetime for checks of external state, such as GitHub settings,
+scan results or LLM evaluations; use a longer lifetime for static file and pattern
+checks. Version, framework, level, target, commit and dirty-state checks still
+apply. This setting applies across frameworks and is separate from
+`[stores.cache]`, which chooses where cached results are stored. Repository
+configuration and environment variables cannot override the lifetime; per-control
+overrides and disabling expiry are not supported.
+
+See [Audit cache](docs/audit-cache.md) for storage, invalidation and concurrency details.
+
 ## Security
 
 Darnit is designed with security in mind. Key security features include:

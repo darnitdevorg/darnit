@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -29,6 +30,62 @@ def pending_keys(repo):
     data = json.loads(response.split("\n---\n", 1)[-1])
     assert data["status"] != "error", data
     return {question["key"] for question in data["questions"]}
+
+
+@pytest.mark.parametrize(
+    ("ttl_seconds", "age", "hit"),
+    [(1, 60, False), (60, 60, True), (60, 61, False), (7200, 3601, True),
+     (None, 3600, True), (None, 3601, False)],
+)
+@pytest.mark.parametrize("configured_store", [False, True])
+def test_retained_question_audit_respects_operator_ttl(
+    temp_git_repo, tmp_path, monkeypatch, ttl_seconds, age, hit, configured_store,
+):
+    from darnit.config.operator.loader import set_launch_options
+    from darnit.core.audit_cache import write_audit_cache
+    from darnit_baseline.pending_data import question_audit, retain_question_audit
+
+    audit_time = datetime(2026, 1, 1, tzinfo=UTC)
+    now = audit_time
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
+
+    monkeypatch.setattr("darnit.core.audit_cache.datetime", Clock)
+    operator = tmp_path / "operator.toml"
+    config = "schema_version = 1\n"
+    if ttl_seconds is not None:
+        config += f"[cache]\nttl_seconds = {ttl_seconds}\n"
+    if configured_store:
+        config += f'\n[stores.cache]\nbackend = "local-fs"\nroot = "{tmp_path.as_posix()}/cache"\n'
+    operator.write_text(config)
+    operator.chmod(0o600)
+    set_launch_options(operator)
+    local_path = str(temp_git_repo)
+    stores, key = _full_audit_cache_location(local_path, "openssf-baseline", None)
+    try:
+        write_audit_cache(
+            local_path, [{"id": control, "status": "PASS"} for control in LICENSE_CONTROLS],
+            {"PASS": len(LICENSE_CONTROLS)}, 3, "openssf-baseline", target=TARGET,
+            store=stores.cache, cache_key=key,
+        )
+        cached = stores.cache.read(key)
+    finally:
+        stores.close_all()
+    assert cached is not None
+    now += timedelta(milliseconds=500)
+    retain_question_audit(local_path, TARGET, cached, changed_keys=set())
+    assert read_full_audit_cache(local_path, "openssf-baseline", level=3, target=TARGET) is None
+    assert "license_type" not in pending_keys(temp_git_repo)
+
+    now = audit_time + timedelta(seconds=age)
+    retained = question_audit(local_path, TARGET)
+    assert (retained is not None) is hit
+    if retained is not None:
+        assert retained["timestamp"] == cached["timestamp"]
+    assert ("license_type" not in pending_keys(temp_git_repo)) is hit
 
 
 @pytest.mark.parametrize("invalidate", [None, "expired", "changed_checkout"])

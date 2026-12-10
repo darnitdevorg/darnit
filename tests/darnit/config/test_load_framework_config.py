@@ -7,8 +7,9 @@ from darnit.config.merger import load_framework_config
 
 
 def test_load_framework_config_absolute_path_template(tmp_path):
+    abs_template = (tmp_path / "abs_template").resolve().as_posix()
     config_file = tmp_path / "framework.toml"
-    config_file.write_text("""
+    config_file.write_text(f"""
 [metadata]
 name = "test"
 display_name = "Test"
@@ -16,7 +17,7 @@ version = "1.0"
 spec_version = "1.0"
 
 [templates.abs_tmpl]
-file = "/absolute/path/to/template"
+file = "{abs_template}"
 """)
 
     with pytest.raises(ValueError, match="specifies absolute path"):

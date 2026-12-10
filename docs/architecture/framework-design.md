@@ -2067,6 +2067,14 @@ The canonical `run_sieve_audit()` function SHALL write audit results to a cache 
 
 Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>/audit-cache.json`), keyed by a hash of the repository's absolute path. This avoids writing any files into the repository itself.
 
+#### Requirement: Operator-controlled cache lifetime (#192)
+- The operator MAY set `[cache] ttl_seconds` to a positive integer in operator configuration (section 14.1); the default SHALL remain 3600 seconds.
+- `read_full_audit_cache()` SHALL pass this value to `read_audit_cache()` for every framework, using the same resolved operator configuration that selects the cache store.
+- `question_audit()` SHALL use the same resolved operator configuration and TTL for its full-audit and retained pending-data reads. Retaining results SHALL preserve the original audit timestamp.
+- A cache SHALL expire when its age exceeds that TTL. The existing version, scope, commit and dirty-state checks SHALL still apply.
+- Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
+- Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
+
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
@@ -2215,6 +2223,7 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
+- The `[cache]` section sets the lifetime of cached full-audit results with `ttl_seconds` (section 10.4), independently of the `[stores.cache]` backend selection.
 - The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. `base_url` is an optional HTTP or HTTPS URL directing model calls to an OpenAI-compatible endpoint (e.g. a local server such as Ollama, LM Studio, or vLLM); it comes strictly from operator configuration, never from the repository or ambient environment. Credentials (username or password) in `base_url` are rejected as a setup error. To prevent ambient environment variables (`OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`) from redirecting requests away from what the evidence records, the provider is constructed explicitly every time with the configured `base_url` or the provider's hosted default; hosted OpenAI calls use the Responses API regardless of model name, while configured `base_url` OpenAI endpoints use Chat Completions. When `base_url` is configured, the provider API key in the environment is optional, and preflight verifies endpoint reachability (<2s) rather than checking credentials. When `base_url` is omitted, the API key comes from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (with `llm_model_version` when returned). Every model judgment result also records the endpoint host in evidence `llm_endpoint`, and whether the endpoint was hosted or local in `llm_endpoint_kind`. The provider and endpoint do not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
 #### Scenario: OpenAI provider
@@ -2755,6 +2764,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
 | 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
