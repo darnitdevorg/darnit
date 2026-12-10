@@ -162,4 +162,4 @@ class TestGetNextStepsSection:
         """#334: detection asks about the repository the report is for, not "/" when no remote names one."""
         _get_next_steps_section("/repo", {"FAIL": 1}, target=None, owner="octo", repo="hello")
 
-        mock_get_pending.assert_called_once_with("/repo", owner="octo", repo="hello", target=None)
+        mock_get_pending.assert_called_once_with("/repo", owner="octo", repo="hello", target=None, framework_name=None)
