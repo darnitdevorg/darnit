@@ -110,7 +110,7 @@ def test_pass_via_ruleset(monkeypatch, control_specs, control_id, rule_type):
 
 def test_fail_when_no_protection(monkeypatch, control_specs):
     seq = _Sequencer([
-        ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+        ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
         ("/rulesets", [], 200, ""),
     ])
     monkeypatch.setattr(bp, "gh_api_with_status", seq)
@@ -139,7 +139,7 @@ def test_api_call_budget_matches_sc_004(monkeypatch, control_specs):
         for i in range(1, 4)
     ]
     seq = _Sequencer([
-        ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+        ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
         ("/rulesets", summaries, 200, ""),
         *details,
     ])
