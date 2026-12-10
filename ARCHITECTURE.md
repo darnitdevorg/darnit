@@ -91,7 +91,7 @@ Context is currently stored in `.project/project.yaml` (a dotfile directory in t
 ## 2. Package Structure
 
 ```
-baseline-mcp/
+darnit/
 ├── packages/
 │   ├── darnit/                      # Core framework (MUST NOT import implementations)
 │   │   ├── pyproject.toml           # CLI entry point: darnit = "darnit.cli:main"
@@ -104,7 +104,7 @@ baseline-mcp/
 │   │       ├── remediation/         # RemediationExecutor, helpers, GitHub API
 │   │       ├── filtering/           # Tag-based control filtering
 │   │       ├── server/              # MCP server factory, tool registration
-│   │       │   └── tools/           # Built-in MCP tools (audit, remediate, list, git, context)
+│   │       │   └── tools/           # Built-in MCP tools: audit, list_controls, harness loop, judgments, confirm_project_data
 │   │       ├── tools/               # Audit orchestration, helpers
 │   │       └── formatters/          # Output formatting (markdown, SARIF)
 │   │
@@ -195,7 +195,7 @@ Darnit operates at three distinct layers. Each has built-in primitives and plugi
 
 **Layer 2 (Remediation)** answers: "How do I fix it?" Using built-in actions (create file from template, run command, call API, update project config) or custom Python functions.
 
-**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit all controls, remediate failures, list controls) or custom Python tool handlers.
+**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit, list controls, harness loop, judgments, project data confirmation) or custom Python tool handlers.
 
 For simple frameworks, all three layers can be TOML-only — no Python required.
 
@@ -512,7 +512,7 @@ For detailed mermaid diagrams of audit internals, remediation flow, context life
 | `src/darnit_baseline/openssf-baseline.toml` | All control definitions, SARIF metadata, templates, context prompts |
 | `src/darnit_baseline/implementation.py` | `OSPSBaselineImplementation` class |
 | `src/darnit_baseline/tools.py` | Custom MCP tool handlers (threat model, attestation, etc.) |
-| `src/darnit_baseline/remediation/orchestrator.py` | Legacy remediation orchestration |
+| `src/darnit_baseline/remediation/orchestrator.py` | Active remediation orchestration |
 | `src/darnit_baseline/attestation/` | In-toto attestation generation + Sigstore signing |
 | `src/darnit_baseline/threat_model/` | STRIDE threat analysis engine |
 
