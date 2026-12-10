@@ -206,6 +206,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Configure the full-audit cache lifetime through operator `[cache] ttl_seconds`
+  (positive integer, default 3,600 seconds). Repository settings cannot override
+  it. Retained pending-question results use the same lifetime (#192).
 - `darnit harness` can use OpenAI for model judgments: set `[llm]
   provider = "openai"` and `model` in operator configuration and export
   `OPENAI_API_KEY`. The credential check now looks for the configured

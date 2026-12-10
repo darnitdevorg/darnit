@@ -444,7 +444,7 @@ BASELINE_TOML = ".baseline.toml"
 _OPERATOR_SHAPED_FILES = (".darnit/config.toml", ".darnit.toml", "darnit.toml", ".config/darnit/config.toml")
 _PROJECT_EXTENSION_FILE = ".project/darnit.yaml"
 _PROJECT_TOOL_KEYS = frozenset(
-    {"operator", "plugins", "mcp_servers", "custom_controls", "stores", "llm", "trust", "policy", "adapters", "passes"}
+    {"operator", "plugins", "mcp_servers", "custom_controls", "stores", "cache", "llm", "trust", "policy", "adapters", "passes"}
 )
 _CLAIM_KEYS = frozenset({"status", "reason"})
 

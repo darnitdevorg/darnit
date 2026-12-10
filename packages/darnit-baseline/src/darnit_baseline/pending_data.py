@@ -53,14 +53,19 @@ def confirmation_digest(local_path: str, target: str) -> str:
 
 def question_audit(local_path: str, target: str | None) -> dict | None:
     """Read a full audit or the narrower evidence retained by confirmation."""
+    from darnit.config.operator.loader import resolve_operator_config
     from darnit.tools.audit import read_full_audit_cache
 
-    cached: dict | None = read_full_audit_cache(local_path, "openssf-baseline", level=3, target=target)
+    operator_config = resolve_operator_config(local_path)
+    cached: dict | None = read_full_audit_cache(
+        local_path, "openssf-baseline", level=3, operator_config=operator_config, target=target,
+    )
     full_audit = cached
-    stores, key = _full_audit_cache_location(local_path, "openssf-baseline", None)
+    stores, key = _full_audit_cache_location(local_path, "openssf-baseline", operator_config)
     try:
         cached = read_audit_cache(
-            local_path, expected_framework="openssf-baseline", expected_level=3,
+            local_path, ttl_seconds=operator_config.config.cache.ttl_seconds,
+            expected_framework="openssf-baseline", expected_level=3,
             expected_target=target, store=stores.cache, cache_key=key + ":pending-data",
         )
         if (

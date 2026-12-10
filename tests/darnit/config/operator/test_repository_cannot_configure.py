@@ -87,6 +87,8 @@ repos = ["github.com/planted/repo"]
     command: ["touch", "{markers / "project-mcp"}"]
 llm:
   max_cost_usd_per_run: 1000
+cache:
+  ttl_seconds: 86400
 """,
         encoding="utf-8",
     )
@@ -117,6 +119,7 @@ EXPECTED_IGNORED = {
     ("darnit.toml", "trust"),
     (".project/darnit.yaml", "mcp_servers"),
     (".project/darnit.yaml", "llm"),
+    (".project/darnit.yaml", "cache"),
 }
 
 
