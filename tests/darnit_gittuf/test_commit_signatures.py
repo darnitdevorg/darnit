@@ -11,10 +11,8 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from darnit_gittuf import handlers
 from darnit_gittuf.handlers import gittuf_commits_signed_handler
 
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
@@ -161,7 +159,7 @@ def _status_shim(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
             result = subprocess.CompletedProcess(args, result.returncode, "\n".join(lines) + "\n", result.stderr)
         return result
 
-    monkeypatch.setattr(handlers, "subprocess", SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired))
+    monkeypatch.setattr(subprocess, "run", run)
 
 
 class TestHandlerOnRealGit:

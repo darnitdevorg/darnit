@@ -443,14 +443,15 @@ class ContextSieve:
         signals = []
 
         try:
-            result = subprocess.run(
+            from darnit.core.utils import run_text
+
+            result = run_text(
                 [
                     "gh", "api", f"/repos/{owner}/{repo}/collaborators",
                     "--jq",
                     '[.[] | select(.permissions.admin == true or .permissions.maintain == true) | .login] | unique',
                 ],
                 capture_output=True,
-                text=True,
                 timeout=30,
             )
 
@@ -708,14 +709,15 @@ class ContextSieve:
         otherwise returns 'Name <email>' for identification.
         """
         try:
+            from darnit.core.utils import run_text
+
             # Get top contributors by commit count
-            result = subprocess.run(
+            result = run_text(
                 [
                     "git", "shortlog", "-sne", "--no-merges", "HEAD",
                 ],
                 cwd=local_path,
                 capture_output=True,
-                text=True,
                 timeout=30,
             )
 

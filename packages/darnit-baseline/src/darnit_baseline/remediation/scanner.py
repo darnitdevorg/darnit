@@ -989,13 +989,14 @@ def _scan_github_apps(local_path: str, owner: str | None = None, repo: str | Non
     import json
     import subprocess
 
+    from darnit.core.utils import run_text
+
     apps: list[dict[str, Any]] = []
 
     try:
-        result = subprocess.run(
+        result = run_text(
             ["gh", "api", f"/orgs/{owner}/installations", "--paginate"],
             capture_output=True,
-            text=True,
             timeout=15,
         )
         if result.returncode != 0:

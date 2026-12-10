@@ -11,6 +11,7 @@ from pathlib import Path
 from darnit.config.context_resolve import resolve_context
 from darnit.config.context_storage import framework_definitions
 from darnit.config.merger import load_framework_by_name
+from darnit.core.utils import run_text
 from darnit.trust.decision import target_from_owner_repo
 
 ROOT_KEY = "gittuf_root_key"
@@ -23,7 +24,7 @@ class SetupError(RuntimeError):
 
 
 def run(repo: str, *args: str, env: dict[str, str] | None = None) -> str:
-    result = subprocess.run(args, cwd=repo, env=env, input="", capture_output=True, text=True, timeout=60)
+    result = run_text(args, cwd=repo, env=env, input="", capture_output=True, timeout=60)
     if result.returncode:
         raise SetupError(f"{args[0]} {args[1]} failed: {result.stderr.strip()[:1000] or result.returncode}")
     return result.stdout.strip()
