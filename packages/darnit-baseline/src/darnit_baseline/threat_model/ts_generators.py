@@ -34,6 +34,8 @@ from .discovery_models import (
     DiscoveredEntryPoint,
     DiscoveryResult,
     EntryPointKind,
+    GrpcServiceGroup,
+    MessageConsumerGroup,
     TrimmedOverflow,
 )
 from .models import StrideCategory
@@ -650,23 +652,99 @@ def _render_http_subsection(result: DiscoveryResult) -> list[str]:
     return md
 
 
+def _render_grpc_subsection(grpc_groups: list[GrpcServiceGroup]) -> list[str]:
+    """Render ``### gRPC Entry Points`` subsection when gRPC services are present."""
+    if not grpc_groups:
+        return []
+    md: list[str] = ["### gRPC Entry Points", ""]
+    for group in grpc_groups:
+        md.append(f"#### Service: {group.service_name}")
+        md.append("")
+        if group.package_name:
+            md.append(f"**Package**: `{group.package_name}`")
+        md.append(
+            f"**STRIDE categories**: {', '.join(group.stride_categories)}"
+        )
+        ic_label = ", ".join(group.interceptors) if group.interceptors else "none detected"
+        tls_label = "yes" if group.has_tls else "none detected"
+        md.append(f"**Interceptors**: {ic_label} | **TLS Creds**: {tls_label}")
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Registration | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            reg = member.route_path or member.name
+            md.append(
+                f"| `{reg}` | `{member.location.file}:{member.location.line}` |"
+            )
+        md.append("")
+        md.append(
+            "_Refinement notes: gRPC service boundaries and interceptor/TLS "
+            "checks are heuristic; verify authentication and authorization "
+            "at the server or gateway layer._"
+        )
+        md.append("")
+    return md
+
+
+def _render_message_consumer_subsection(
+    msg_groups: list[MessageConsumerGroup],
+) -> list[str]:
+    """Render ``### Message Consumer Entry Points`` subsection when present."""
+    if not msg_groups:
+        return []
+    md: list[str] = ["### Message Consumer Entry Points", ""]
+    for group in msg_groups:
+        md.append(
+            f"#### Consumer: {group.transport} — `{group.topic_or_subject}`"
+        )
+        md.append("")
+        md.append(
+            f"**STRIDE categories**: {', '.join(group.stride_categories)}"
+        )
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Handler / Call | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            md.append(
+                f"| `{member.name}` | `{member.location.file}:{member.location.line}` |"
+            )
+        md.append("")
+        md.append(
+            "_Refinement notes: Message consumer STRIDE categories are "
+            "heuristic; verify broker-level authentication, payload schema "
+            "validation, and idempotency controls._"
+        )
+        md.append("")
+    return md
+
+
 def _render_entry_points_section(
-    result: DiscoveryResult, cli_families: list[CommandFamily] | None
+    result: DiscoveryResult,
+    cli_families: list[CommandFamily] | None,
+    grpc_groups: list[GrpcServiceGroup] | None = None,
+    message_groups: list[MessageConsumerGroup] | None = None,
 ) -> list[str]:
     """Render the combined ``## Entry Points`` section per FR-014.
 
-    Emits ``## Entry Points`` with ``### HTTP Entry Points`` and/or
-    ``### CLI Entry Points`` underneath. Each subsection is included only
-    when its source data is non-empty; if both are empty, the whole
-    ``## Entry Points`` parent is omitted (no empty placeholder).
+    Emits ``## Entry Points`` with ``### HTTP Entry Points``,
+    ``### CLI Entry Points``, ``### gRPC Entry Points``, and/or
+    ``### Message Consumer Entry Points`` underneath. Each subsection is
+    included only when its source data is non-empty; if all are empty, the
+    whole ``## Entry Points`` parent is omitted (no empty placeholder).
     """
     http_block = _render_http_subsection(result)
     cli_block = _render_cli_subsection(cli_families or [])
-    if not http_block and not cli_block:
+    grpc_block = _render_grpc_subsection(grpc_groups or [])
+    msg_block = _render_message_consumer_subsection(message_groups or [])
+    if not http_block and not cli_block and not grpc_block and not msg_block:
         return []
     md: list[str] = ["## Entry Points", ""]
     md.extend(http_block)
     md.extend(cli_block)
+    md.extend(grpc_block)
+    md.extend(msg_block)
     return md
 
 
@@ -693,6 +771,8 @@ def generate_markdown_threat_model(
     cli_families: list[CommandFamily] | None = None,
     owner: str | None = None,
     repo: str | None = None,
+    grpc_groups: list[GrpcServiceGroup] | None = None,
+    message_groups: list[MessageConsumerGroup] | None = None,
 ) -> str:
     """Render the full Markdown draft from a DiscoveryResult.
 
@@ -707,13 +787,22 @@ def generate_markdown_threat_model(
             no empty placeholder).
         owner: Optional repository owner given by caller.
         repo: Optional repository name given by caller.
+        grpc_groups: Optional pre-grouped gRPC service boundaries.
+        message_groups: Optional pre-grouped message consumer boundaries.
     """
     options = options or GeneratorOptions()
     md: list[str] = ["# Threat Model Report", ""]
     md.extend(_render_executive_summary(repo_path, result, capped_findings, owner=owner, repo=repo))
     md.extend(_render_asset_inventory(result))
     md.extend(_render_dfd(result, options))
-    md.extend(_render_entry_points_section(result, cli_families))
+    md.extend(
+        _render_entry_points_section(
+            result,
+            cli_families,
+            grpc_groups=grpc_groups,
+            message_groups=message_groups,
+        )
+    )
     md.extend(_render_stride_threats(capped_findings))
     md.extend(_render_attack_chains(result))
     md.extend(_render_recommendations(capped_findings))
@@ -724,12 +813,17 @@ def generate_markdown_threat_model(
 
 #: Synthetic SARIF ruleId for cobra CLI command families.
 _CLI_FAMILY_RULE_ID = "cobra.cli_family"
+_GO_CLI_FAMILY_RULE_ID = "go.cli_family"
+_GRPC_SERVICE_RULE_ID = "go.grpc_service"
+_MESSAGE_CONSUMER_RULE_ID = "go.message_consumer"
 
 
 def generate_sarif_threat_model(
     result: DiscoveryResult,
     capped_findings: list[CandidateFinding],
     cli_families: list[CommandFamily] | None = None,
+    grpc_groups: list[GrpcServiceGroup] | None = None,
+    message_groups: list[MessageConsumerGroup] | None = None,
 ) -> str:
     """Produce a SARIF 2.1.0 document describing the capped findings.
 
@@ -813,18 +907,25 @@ def generate_sarif_threat_model(
     # SARIF level is always "note" — heuristic CLI findings should not trip
     # strict-mode consumers that gate on warning/error.
     for family in cli_families or []:
-        if _CLI_FAMILY_RULE_ID not in rules_index:
-            rules_index[_CLI_FAMILY_RULE_ID] = len(rules)
+        fw = family.members[0].framework or "cobra"
+        is_cobra = fw == "cobra"
+        rule_id = _CLI_FAMILY_RULE_ID if is_cobra else _GO_CLI_FAMILY_RULE_ID
+        if rule_id not in rules_index:
+            rules_index[rule_id] = len(rules)
             rules.append(
                 {
-                    "id": _CLI_FAMILY_RULE_ID,
-                    "name": _CLI_FAMILY_RULE_ID,
+                    "id": rule_id,
+                    "name": rule_id,
                     "shortDescription": {
-                        "text": "CLI command family (cobra)"
+                        "text": (
+                            "CLI command family (cobra)"
+                            if is_cobra
+                            else "CLI command family (Go)"
+                        )
                     },
                     "fullDescription": {
                         "text": (
-                            "A group of sibling cobra commands sharing a "
+                            "A group of sibling CLI commands sharing a "
                             "source-tree root. STRIDE categories are assigned "
                             "by an import-based heuristic; reviewers must "
                             "confirm or recategorise each family."
@@ -833,7 +934,7 @@ def generate_sarif_threat_model(
                     "defaultConfiguration": {"level": "note"},
                 }
             )
-        rule_idx = rules_index[_CLI_FAMILY_RULE_ID]
+        rule_idx = rules_index[rule_id]
 
         # Pick the primary location: the parent literal's file if a member
         # lives directly at the family's source_root, otherwise the first
@@ -860,7 +961,7 @@ def generate_sarif_threat_model(
             f"STRIDE: {', '.join(family.stride_categories) or '—'})"
         )
         entry = {
-            "ruleId": _CLI_FAMILY_RULE_ID,
+            "ruleId": rule_id,
             "ruleIndex": rule_idx,
             "level": "note",
             "message": {"text": message},
@@ -880,7 +981,130 @@ def generate_sarif_threat_model(
                 "stride_categories": list(family.stride_categories),
                 "import_signatures": sorted(family.import_signatures),
                 "needs_reviewer_attention": family.needs_reviewer_attention,
-                "source_query": "go.entry.cobra_command_literal",
+                "source_query": family.members[0].source_query,
+            },
+        }
+        if related:
+            entry["relatedLocations"] = [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": m.location.file},
+                        "region": {"startLine": m.location.line},
+                    }
+                }
+                for m in related
+            ]
+        results.append(entry)
+
+    # Issue #262 Phase 2: one SARIF result per gRPC service group (level: "note").
+    for grpc_group in grpc_groups or []:
+        if _GRPC_SERVICE_RULE_ID not in rules_index:
+            rules_index[_GRPC_SERVICE_RULE_ID] = len(rules)
+            rules.append(
+                {
+                    "id": _GRPC_SERVICE_RULE_ID,
+                    "name": _GRPC_SERVICE_RULE_ID,
+                    "shortDescription": {"text": "gRPC service registration"},
+                    "fullDescription": {
+                        "text": (
+                            "A gRPC service boundary registered on a server. "
+                            "STRIDE categories are heuristic; verify "
+                            "interceptors, TLS credentials, and RPC authorization."
+                        )
+                    },
+                    "defaultConfiguration": {"level": "note"},
+                }
+            )
+        rule_idx = rules_index[_GRPC_SERVICE_RULE_ID]
+        primary = grpc_group.members[0]
+        related = grpc_group.members[1:]
+        msg = (
+            f"gRPC service `{grpc_group.service_name}` "
+            f"(STRIDE: {', '.join(grpc_group.stride_categories) or '—'})"
+        )
+        entry = {
+            "ruleId": _GRPC_SERVICE_RULE_ID,
+            "ruleIndex": rule_idx,
+            "level": "note",
+            "message": {"text": msg},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": primary.location.file},
+                        "region": {"startLine": primary.location.line},
+                    }
+                }
+            ],
+            "properties": {
+                "kind": "grpc_service",
+                "service_name": grpc_group.service_name,
+                "package_name": grpc_group.package_name,
+                "has_auth_interceptor": grpc_group.has_auth_interceptor,
+                "has_tls": grpc_group.has_tls,
+                "interceptors": list(grpc_group.interceptors),
+                "stride_categories": list(grpc_group.stride_categories),
+                "needs_reviewer_attention": grpc_group.needs_reviewer_attention,
+                "source_query": primary.source_query,
+            },
+        }
+        if related:
+            entry["relatedLocations"] = [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": m.location.file},
+                        "region": {"startLine": m.location.line},
+                    }
+                }
+                for m in related
+            ]
+        results.append(entry)
+
+    # Issue #262 Phase 2: one SARIF result per message consumer group (level: "note").
+    for msg_group in message_groups or []:
+        if _MESSAGE_CONSUMER_RULE_ID not in rules_index:
+            rules_index[_MESSAGE_CONSUMER_RULE_ID] = len(rules)
+            rules.append(
+                {
+                    "id": _MESSAGE_CONSUMER_RULE_ID,
+                    "name": _MESSAGE_CONSUMER_RULE_ID,
+                    "shortDescription": {"text": "Message consumer handler"},
+                    "fullDescription": {
+                        "text": (
+                            "An asynchronous message consumer boundary. "
+                            "STRIDE categories are heuristic; verify broker "
+                            "authentication, payload validation, and replay protection."
+                        )
+                    },
+                    "defaultConfiguration": {"level": "note"},
+                }
+            )
+        rule_idx = rules_index[_MESSAGE_CONSUMER_RULE_ID]
+        primary = msg_group.members[0]
+        related = msg_group.members[1:]
+        msg = (
+            f"Message consumer `{msg_group.transport}` (`{msg_group.topic_or_subject}`, "
+            f"STRIDE: {', '.join(msg_group.stride_categories) or '—'})"
+        )
+        entry = {
+            "ruleId": _MESSAGE_CONSUMER_RULE_ID,
+            "ruleIndex": rule_idx,
+            "level": "note",
+            "message": {"text": msg},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": primary.location.file},
+                        "region": {"startLine": primary.location.line},
+                    }
+                }
+            ],
+            "properties": {
+                "kind": "message_handler",
+                "transport": msg_group.transport,
+                "topic_or_subject": msg_group.topic_or_subject,
+                "stride_categories": list(msg_group.stride_categories),
+                "needs_reviewer_attention": msg_group.needs_reviewer_attention,
+                "source_query": primary.source_query,
             },
         }
         if related:
@@ -933,6 +1157,8 @@ def generate_json_summary(
     capped_findings: list[CandidateFinding],
     overflow: TrimmedOverflow | None,
     cli_families: list[CommandFamily] | None = None,
+    grpc_groups: list[GrpcServiceGroup] | None = None,
+    message_groups: list[MessageConsumerGroup] | None = None,
 ) -> str:
     """Produce a JSON serialization of the full discovery result.
 
@@ -1023,6 +1249,51 @@ def generate_json_summary(
                 "source_query": "go.entry.cobra_command_literal",
             }
             for family in (cli_families or [])
+        ]
+        + [
+            {
+                "kind": "grpc_service",
+                "service_name": group.service_name,
+                "package_name": group.package_name,
+                "has_auth_interceptor": group.has_auth_interceptor,
+                "has_tls": group.has_tls,
+                "interceptors": list(group.interceptors),
+                "members": [
+                    {
+                        "name": m.name,
+                        "location": {
+                            "file": m.location.file,
+                            "line": m.location.line,
+                        },
+                    }
+                    for m in group.members
+                ],
+                "stride_categories": list(group.stride_categories),
+                "needs_reviewer_attention": group.needs_reviewer_attention,
+                "source_query": group.members[0].source_query,
+            }
+            for group in (grpc_groups or [])
+        ]
+        + [
+            {
+                "kind": "message_handler",
+                "transport": group.transport,
+                "topic_or_subject": group.topic_or_subject,
+                "members": [
+                    {
+                        "name": m.name,
+                        "location": {
+                            "file": m.location.file,
+                            "line": m.location.line,
+                        },
+                    }
+                    for m in group.members
+                ],
+                "stride_categories": list(group.stride_categories),
+                "needs_reviewer_attention": group.needs_reviewer_attention,
+                "source_query": group.members[0].source_query,
+            }
+            for group in (message_groups or [])
         ],
         "file_scan_stats": _stats_to_dict(result),
         "trimmed_overflow": (

@@ -381,6 +381,62 @@ def _render_cli_entry_points(
     return md
 
 
+def _render_grpc_entry_points(grpc_groups: list[Any]) -> list[str]:
+    """Render ``### gRPC Entry Points`` subsection for ``SUMMARY.md``."""
+    if not grpc_groups:
+        return []
+    md: list[str] = ["### gRPC Entry Points", ""]
+    for group in grpc_groups:
+        md.append(f"#### Service: {group.service_name}")
+        md.append("")
+        if group.package_name:
+            md.append(f"**Package**: `{group.package_name}`")
+        md.append(f"**STRIDE categories**: {', '.join(group.stride_categories)}")
+        ic_label = ", ".join(group.interceptors) if group.interceptors else "none detected"
+        tls_label = "yes" if group.has_tls else "none detected"
+        md.append(f"**Interceptors**: {ic_label} | **TLS Creds**: {tls_label}")
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Registration | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            reg = member.route_path or member.name
+            md.append(f"| `{reg}` | `{member.location.file}:{member.location.line}` |")
+        md.append("")
+        md.append(
+            "_Refinement notes: gRPC service boundaries and interceptor/TLS "
+            "checks are heuristic; verify authentication and authorization "
+            "at the server or gateway layer._"
+        )
+        md.append("")
+    return md
+
+
+def _render_message_consumer_entry_points(message_groups: list[Any]) -> list[str]:
+    """Render ``### Message Consumer Entry Points`` subsection for ``SUMMARY.md``."""
+    if not message_groups:
+        return []
+    md: list[str] = ["### Message Consumer Entry Points", ""]
+    for group in message_groups:
+        md.append(f"#### Consumer: {group.transport} — `{group.topic_or_subject}`")
+        md.append("")
+        md.append(f"**STRIDE categories**: {', '.join(group.stride_categories)}")
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Handler / Call | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            md.append(f"| `{member.name}` | `{member.location.file}:{member.location.line}` |")
+        md.append("")
+        md.append(
+            "_Refinement notes: Message consumer STRIDE categories are "
+            "heuristic; verify broker-level authentication, payload schema "
+            "validation, and idempotency controls._"
+        )
+        md.append("")
+    return md
+
+
 def render_summary(
     groups: list[FindingGroup],
     sidecar_matches: dict[str, Any],
@@ -391,6 +447,8 @@ def render_summary(
     cli_families: list[Any] | None = None,
     owner: str | None = None,
     repo: str | None = None,
+    grpc_groups: list[Any] | None = None,
+    message_groups: list[Any] | None = None,
 ) -> str:
     """Render the top-level ``SUMMARY.md`` for the multi-file threat model.
 
@@ -434,12 +492,20 @@ def render_summary(
     md.extend(_render_executive_summary(result, all_findings, repo_path, owner=owner, repo=repo))
     md.extend(_render_top_risks(groups, sidecar_matches, options, overflow_hint))
     md.extend(_render_unmitigated(groups, sidecar_matches))
-    md.extend(
-        _render_cli_entry_points(
-            cli_families or [],
-            command_metadata=getattr(result, "cobra_command_metadata", None),
-        )
+    cli_block = _render_cli_entry_points(
+        cli_families or [],
+        command_metadata=getattr(result, "cobra_command_metadata", None),
     )
+    grpc_block = _render_grpc_entry_points(grpc_groups or [])
+    msg_block = _render_message_consumer_entry_points(message_groups or [])
+    if cli_block:
+        md.extend(cli_block)
+        md.extend(grpc_block)
+        md.extend(msg_block)
+    elif grpc_block or msg_block:
+        md.extend(["## Entry Points", ""])
+        md.extend(grpc_block)
+        md.extend(msg_block)
     md.extend(_render_companion_links())
     md.extend(_render_recommendations(groups, sidecar_matches))
     md.extend(_render_verification_prompts(has_cli_families=bool(cli_families)))

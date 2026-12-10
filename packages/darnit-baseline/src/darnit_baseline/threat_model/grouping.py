@@ -12,6 +12,8 @@ from .discovery_models import (
     DiscoveredEntryPoint,
     EntryPointKind,
     FindingGroup,
+    GrpcServiceGroup,
+    MessageConsumerGroup,
 )
 from .renderers.common import query_id_to_slug
 
@@ -209,29 +211,32 @@ def group_by_cli_family(
     file_paths = [ep.location.file for ep in cli_entries]
     command_root = infer_command_root(file_paths)
 
-    buckets: dict[str, list[DiscoveredEntryPoint]] = defaultdict(list)
+    buckets: dict[tuple[str, str], list[DiscoveredEntryPoint]] = defaultdict(list)
+    keys_frameworks: dict[str, set[str]] = defaultdict(set)
     for ep in cli_entries:
         key = family_key_for_path(ep.location.file, command_root)
-        buckets[key].append(ep)
+        fw = ep.framework or "cli"
+        buckets[(key, fw)].append(ep)
+        keys_frameworks[key].add(fw)
 
     families: list[CommandFamily] = []
-    for family_key, members in buckets.items():
-        # source_root = command_root + "/" + family_key (relative to repo root).
+    for (raw_key, fw), members in buckets.items():
+        # Disambiguate family_key only when multiple CLI frameworks share the
+        # same directory bucket; preserves exact Feature 014 keys otherwise.
+        family_key = (
+            f"{raw_key}-{fw.replace('/', '-')}"
+            if len(keys_frameworks[raw_key]) > 1
+            else raw_key
+        )
+        # source_root = command_root + "/" + raw_key (relative to repo root).
         # When command_root is empty (single-file CLI), the source_root is just
-        # the family_key (typically the file's directory).
+        # the raw_key (typically the file's directory).
         if command_root:
-            source_root = f"{command_root.rstrip('/')}/{family_key}/"
+            source_root = f"{command_root.rstrip('/')}/{raw_key}/"
         else:
-            source_root = f"{family_key}/" if family_key != "root" else ""
+            source_root = f"{raw_key}/" if raw_key != "root" else ""
 
-        # T024: pick the display_name from the parent cobra.Command literal
-        # if one exists at the family's source_root level. A "parent" member
-        # is one whose file lives directly in source_root (not in a deeper
-        # subdirectory). Its name (the captured Use: text) is what shows up
-        # in the project's --help output. If multiple parents qualify, take
-        # the first by sort order for determinism; if none qualify, keep
-        # family_key as the display name.
-        display_name = _pick_display_name(members, source_root, family_key)
+        display_name = _pick_display_name(members, source_root, raw_key)
 
         family = CommandFamily(
             family_key=family_key,
@@ -282,3 +287,91 @@ def _pick_display_name(
     if name.startswith("(unnamed:"):
         return family_key
     return name
+
+
+# ---------------------------------------------------------------------------
+# gRPC service & message consumer grouping
+# ---------------------------------------------------------------------------
+
+
+def group_by_grpc_service(
+    entry_points: list[DiscoveredEntryPoint],
+    grpc_metadata: dict[str, dict[str, Any]] | None = None,
+) -> list[GrpcServiceGroup]:
+    """Group ``GRPC_SERVICE`` entry points by service boundary."""
+    grpc_entries = [
+        ep for ep in entry_points if ep.kind == EntryPointKind.GRPC_SERVICE
+    ]
+    if not grpc_entries:
+        return []
+
+    md_map = grpc_metadata or {}
+    buckets: dict[str, list[DiscoveredEntryPoint]] = defaultdict(list)
+    for ep in grpc_entries:
+        buckets[ep.name].append(ep)
+
+    groups: list[GrpcServiceGroup] = []
+    for service_name, members in buckets.items():
+        members_sorted = sorted(members, key=lambda m: (m.location.file, m.location.line))
+        interceptors: list[str] = []
+        has_tls = False
+        pkg = ""
+        for m in members_sorted:
+            if m.route_path and "." in m.route_path and not pkg:
+                pkg = m.route_path.split(".", 1)[0]
+            loc_key = f"{m.location.file}:{m.location.line}"
+            file_md = md_map.get(loc_key) or md_map.get(m.location.file)
+            if file_md:
+                for ic in file_md.get("interceptors", ()):
+                    if ic not in interceptors:
+                        interceptors.append(ic)
+                if file_md.get("has_tls"):
+                    has_tls = True
+        groups.append(
+            GrpcServiceGroup(
+                service_name=service_name,
+                package_name=pkg,
+                members=members_sorted,
+                has_auth_interceptor=bool(interceptors),
+                has_tls=has_tls,
+                interceptors=tuple(interceptors),
+                stride_categories=[],
+                needs_reviewer_attention=True,
+            )
+        )
+
+    groups.sort(key=lambda g: (-len(g.members), g.service_name))
+    return groups
+
+
+def group_by_message_consumer(
+    entry_points: list[DiscoveredEntryPoint],
+) -> list[MessageConsumerGroup]:
+    """Group ``MESSAGE_HANDLER`` entry points by transport and topic/subject."""
+    msg_entries = [
+        ep for ep in entry_points if ep.kind == EntryPointKind.MESSAGE_HANDLER
+    ]
+    if not msg_entries:
+        return []
+
+    buckets: dict[tuple[str, str], list[DiscoveredEntryPoint]] = defaultdict(list)
+    for ep in msg_entries:
+        transport = ep.framework or "unknown"
+        topic = ep.route_path or "(dynamic)"
+        buckets[(transport, topic)].append(ep)
+
+    groups: list[MessageConsumerGroup] = []
+    for (transport, topic), members in buckets.items():
+        members_sorted = sorted(members, key=lambda m: (m.location.file, m.location.line))
+        groups.append(
+            MessageConsumerGroup(
+                transport=transport,
+                topic_or_subject=topic,
+                members=members_sorted,
+                stride_categories=[],
+                needs_reviewer_attention=True,
+            )
+        )
+
+    groups.sort(key=lambda g: (-len(g.members), g.transport, g.topic_or_subject))
+    return groups
