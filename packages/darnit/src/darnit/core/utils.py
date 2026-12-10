@@ -6,9 +6,9 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Final, NamedTuple
 
 from darnit.core.error_class import ErrorClass
 from darnit.core.logging import get_logger
@@ -48,6 +48,41 @@ _gh_api_responder: GhApiResponder | None = None
 
 _GH_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _GH_METHODS = _GH_WRITE_METHODS | {"GET"}
+
+SUBPROCESS_TEXT_KWARGS: Final[dict[str, Any]] = {
+    "text": True,
+    "encoding": "utf-8",
+    "errors": "replace",
+}
+
+
+def run_text(
+    args: Sequence[str] | str,
+    *,
+    encoding: str = "utf-8",
+    errors: str = "replace",
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[str]:
+    """Run a subprocess in text mode with explicit UTF-8 decoding.
+
+    Using ``text=True`` without ``encoding`` makes Python decode child output
+    with the platform locale encoding (such as ``cp1252`` on Windows or
+    ``ANSI_X3.4-1968`` under ``LC_ALL=C``), which can raise
+    ``UnicodeDecodeError`` or corrupt UTF-8 tool output.
+
+    Defaults to ``encoding="utf-8"`` and ``errors="replace"``; callers that
+    need ``UnicodeDecodeError`` on invalid UTF-8 bytes can pass
+    ``errors="strict"``.
+    """
+    kwargs.pop("text", None)
+    kwargs.pop("universal_newlines", None)
+    return subprocess.run(  # noqa: S603
+        args,
+        text=True,
+        encoding=encoding,
+        errors=errors,
+        **kwargs,
+    )
 
 
 def set_gh_api_responder(responder: GhApiResponder | None) -> GhApiResponder | None:
@@ -201,7 +236,7 @@ def gh_api_with_status(
         args.append("--paginate")
     args.append(endpoint)
     try:
-        result = subprocess.run(args, capture_output=True, text=True)
+        result = run_text(args, capture_output=True)
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 
@@ -270,7 +305,7 @@ def gh_api_write(method: str, endpoint: str, payload: Mapping[str, Any] | list[A
         args += ["--input", "-"]
         stdin = json.dumps(payload)
     try:
-        result = subprocess.run(args, input=stdin, capture_output=True, text=True)
+        result = run_text(args, input=stdin, capture_output=True)
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 
@@ -369,9 +404,10 @@ def validate_local_path(
         dir_name = os.path.basename(abs_path)
         if dir_name.lower() != expected_repo.lower():
             try:
-                result = subprocess.run(
+                result = run_text(
                     ["git", "-C", abs_path, "remote", "get-url", "origin"],
-                    capture_output=True, text=True, timeout=5
+                    capture_output=True,
+                    timeout=5,
                 )
                 if result.returncode == 0:
                     remote_url = result.stdout.strip()
@@ -431,10 +467,9 @@ def validate_local_path(
 def _get_remote_url(remote_name: str, cwd: str) -> str | None:
     """Get the URL of a named git remote."""
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "remote", "get-url", remote_name],
             capture_output=True,
-            text=True,
             cwd=cwd,
             timeout=5,
         )
@@ -572,13 +607,12 @@ def detect_repo_from_git(
 def _gh_enrich(owner: str, repo: str, cwd: str) -> dict[str, Any]:
     """Fetch enriched metadata from gh CLI for a specific owner/repo."""
     try:
-        result = subprocess.run(
+        result = run_text(
             [
                 "gh", "repo", "view", f"{owner}/{repo}",
                 "--json", "url,isPrivate,defaultBranchRef",
             ],
             capture_output=True,
-            text=True,
             cwd=cwd,
             timeout=30,
         )
@@ -648,11 +682,10 @@ def read_file(local_path: str, filename: str) -> str | None:
 def get_git_commit(local_path: str) -> str | None:
     """Get the current git commit SHA."""
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "-C", local_path, "rev-parse", "HEAD"],
             capture_output=True,
-            text=True,
-            timeout=10
+            timeout=10,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -666,10 +699,9 @@ def get_git_commit(local_path: str) -> str | None:
 def detect_default_branch(repo_path: str | Path) -> str:
     """Read the full default branch name from origin/HEAD, falling back to main."""
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
             capture_output=True,
-            text=True,
             cwd=repo_path,
             timeout=5,
         )
@@ -687,22 +719,20 @@ def detect_default_branch(repo_path: str | Path) -> str:
 def get_git_ref(local_path: str) -> str | None:
     """Get the current git branch/ref."""
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "-C", local_path, "rev-parse", "--abbrev-ref", "HEAD"],
             capture_output=True,
-            text=True,
-            timeout=10
+            timeout=10,
         )
         if result.returncode == 0:
             ref = result.stdout.strip()
             if ref != "HEAD":
                 return ref
         # Try to get tag
-        result = subprocess.run(
+        result = run_text(
             ["git", "-C", local_path, "describe", "--tags", "--exact-match"],
             capture_output=True,
-            text=True,
-            timeout=10
+            timeout=10,
         )
         if result.returncode == 0:
             return result.stdout.strip()
