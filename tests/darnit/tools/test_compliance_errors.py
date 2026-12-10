@@ -20,6 +20,15 @@ def test_one_error_makes_level_non_compliant() -> None:
     assert calculate_compliance(results, level=1) == {1: False}
 
 
+def test_failed_lower_level_blocks_higher_levels() -> None:
+    results = [
+        _r("L1", "FAIL", 1),
+        _r("L2", "PASS", 2),
+        _r("L3", "PASS", 3),
+    ]
+    assert calculate_compliance(results, level=3) == {1: False, 2: False, 3: False}
+
+
 def test_error_only_affects_its_own_level() -> None:
     results = [
         _r("A", "PASS", 1),
