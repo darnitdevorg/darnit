@@ -815,6 +815,66 @@ def test_audit_with_an_unknown_profile_fails_before_running(tmp_path):
     assert main(["audit", "-f", "openssf-baseline", "--profile", "no-such-profile", "--no-fail", str(tmp_path)]) == 1
 
 
+def _path_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.message for r in caplog.records if r.levelname == "ERROR" and r.message.startswith("Repository path")]
+
+
+def test_audit_with_a_file_path_fails_without_a_traceback(tmp_path, caplog):
+    """#919: a file is not a repository; before, git raised NotADirectoryError."""
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(file_path)])
+
+    assert code == 1
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_plan_with_a_missing_path_fails(tmp_path, caplog):
+    """#919: plan used to print a plan for a path that does not exist."""
+    missing = tmp_path / "no-such-dir"
+
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(missing)], caplog)
+
+    assert code == 1
+    assert shown == set()
+    assert _path_errors(caplog) == [f"Repository path not found: {missing.resolve()}"]
+
+
+def test_plan_with_a_file_path_fails(tmp_path, caplog):
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(file_path)], caplog)
+
+    assert code == 1
+    assert shown == set()
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_audit_with_a_directory_path_still_runs(tmp_path, monkeypatch, caplog):
+    seen = {}
+
+    def fake_audit(**kwargs):
+        seen["local_path"] = kwargs["local_path"]
+        return [], {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(tmp_path)])
+
+    assert code == 0
+    assert seen["local_path"] == str(tmp_path.resolve())
+    assert _path_errors(caplog) == []
+
+
+def test_plan_with_a_directory_path_still_plans(tmp_path, caplog):
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(tmp_path)], caplog)
+
+    assert code == 0
+    assert shown == {c.control_id for c in _baseline_controls()}
+    assert _path_errors(caplog) == []
+
+
 class TestCreateParser:
     """Tests for CLI argument parsing."""
 

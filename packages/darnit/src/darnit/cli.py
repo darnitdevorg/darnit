@@ -332,6 +332,18 @@ def _describe_filters(args: argparse.Namespace) -> str:
     return ", ".join(f"{flag} {value}" for flag, value in flags if value)
 
 
+def _resolve_repo_path(raw: str) -> Path | None:
+    """Resolve the repository path argument, or log why it cannot be used and return None."""
+    repo_path = Path(raw).resolve()
+    if not repo_path.exists():
+        logger.error(f"Repository path not found: {repo_path}")
+        return None
+    if not repo_path.is_dir():
+        logger.error(f"Repository path is not a directory: {repo_path}")
+        return None
+    return repo_path
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -355,9 +367,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         "For full capabilities, use 'darnit serve' with an MCP client."
     )
 
-    repo_path = Path(args.repo_path).resolve()
-    if not repo_path.exists():
-        logger.error(f"Repository path not found: {repo_path}")
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
         return 1
 
     operator_config = _load_operator_config(args, repo_path)
@@ -505,7 +516,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
     from darnit.core.composition import CompositionError
     from darnit.filtering import matches_filters, parse_tags_arg
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
 
     # Load configuration
     try:
