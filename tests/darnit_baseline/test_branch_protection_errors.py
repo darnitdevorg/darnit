@@ -19,6 +19,7 @@ from darnit.tools.audit import calculate_compliance
 
 PROTECTION = "/repos/octo/hello/branches/main/protection"
 RULESETS = "/repos/octo/hello/rulesets"
+BRANCH = "/repos/octo/hello/branches/main"
 CONTROLS = ["OSPS-AC-03.01", "OSPS-AC-03.02", "OSPS-QA-03.01", "OSPS-QA-07.01"]
 
 
@@ -109,6 +110,38 @@ def test_no_protection_is_still_fail(platform, specs, control_id) -> None:
     result = _verify(specs[control_id])
     assert result.status == "FAIL"
     assert result.error is None
+
+
+NOT_FOUND = {"status": 404, "error": "gh: Not Found (HTTP 404)"}
+
+
+@pytest.mark.parametrize("control_id", CONTROLS)
+@pytest.mark.parametrize(
+    "branch_response",
+    [{"status": 200, "body": {"protected": True}}, NOT_FOUND],
+    ids=["branch-protected", "branch-unreadable"],
+)
+def test_classic_not_found_is_warn(platform, specs, control_id, branch_response) -> None:
+    """Without admin access GitHub answers "Not Found" even for a protected branch."""
+    platform({PROTECTION: NOT_FOUND, RULESETS: {"status": 200, "body": []}, BRANCH: branch_response})
+    result = _verify(specs[control_id])
+    assert result.status == "WARN"
+    assert result.error is None
+    assert result.evidence["source"] == "insufficient-access"
+
+
+@pytest.mark.parametrize("control_id", CONTROLS)
+def test_classic_not_found_on_unprotected_branch_is_fail(platform, specs, control_id) -> None:
+    """The branch endpoint says ``protected: false`` without admin access too."""
+    platform(
+        {
+            PROTECTION: NOT_FOUND,
+            RULESETS: {"status": 200, "body": []},
+            BRANCH: {"status": 200, "body": {"protected": False}},
+        }
+    )
+    result = _verify(specs[control_id])
+    assert result.status == "FAIL"
 
 
 def test_errored_level_is_not_compliant(platform, specs) -> None:

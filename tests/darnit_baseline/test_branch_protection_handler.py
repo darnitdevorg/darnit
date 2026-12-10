@@ -235,7 +235,7 @@ class TestRulesetPass:
 
     def test_ruleset_approvals_minimum_enforced(self, monkeypatch, ctx):
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "Skimpy", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", _ruleset_detail("pull_request", review_count=1), 200, ""),
         ])
@@ -295,7 +295,7 @@ class TestRefMatchingViaHandler:
             default_branch="main", control_id="TEST-01",
         )
         seq = _GhResponseSequencer([
-            ("/branches/develop/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/develop/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", _ruleset_detail("pull_request"), 200, ""),
         ])
@@ -310,7 +310,7 @@ class TestRefMatchingViaHandler:
         detail = _ruleset_detail("pull_request")
         detail["conditions"] = {"ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/main"]}}
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])
@@ -344,7 +344,7 @@ class TestRefMatchingViaHandler:
         detail = _ruleset_detail("pull_request")
         detail["conditions"] = {"ref_name": {"include": ["refs/heads/release/*"], "exclude": []}}
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])
@@ -363,7 +363,7 @@ class TestRefMatchingViaHandler:
 class TestFailPaths:
     def test_no_classic_no_rulesets_fails(self, monkeypatch, ctx):
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [], 200, ""),
         ])
         _install(monkeypatch, seq)
@@ -376,7 +376,7 @@ class TestFailPaths:
 
     def test_only_evaluate_mode_rulesets_fails(self, monkeypatch, ctx):
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "Dry run", "target": "branch", "enforcement": "evaluate"}], 200, ""),
         ])
         _install(monkeypatch, seq)
@@ -393,7 +393,7 @@ class TestFailPaths:
         detail["name"] = "Tags"
         detail["conditions"] = {"ref_name": {"include": ["~ALL"], "exclude": []}}
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "Tags", "target": "tag", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])
@@ -406,7 +406,7 @@ class TestFailPaths:
         detail = _ruleset_detail("pull_request")
         detail["conditions"] = {"ref_name": {"include": ["refs/heads/develop"], "exclude": []}}
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "Wrong branch", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])
@@ -423,7 +423,7 @@ class TestFailPaths:
         detail = _ruleset_detail("pull_request")
         detail["rules"] = []
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "Empty", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])
@@ -445,7 +445,7 @@ class TestFailPaths:
             return d
 
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [
                 {"id": 1, "name": "Wrong rule", "target": "branch", "enforcement": "active"},
                 {"id": 2, "name": "Wrong branch", "target": "branch", "enforcement": "active"},
@@ -484,7 +484,7 @@ class TestFailPaths:
             for i in range(1, 26)
         ]
         seq = _GhResponseSequencer(
-            [("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            [("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
              ("/rulesets", summaries, 200, "")]
             + details
         )

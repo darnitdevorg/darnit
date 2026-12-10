@@ -120,7 +120,7 @@ class TestNoProtectionReportsFail:
     @pytest.mark.parametrize("control_id", NAMED_CONTROLS)
     def test_control_resolves_fail_on_branch_not_protected(self, control_id, monkeypatch):
         _install_gh_mock(monkeypatch, [
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [], 200, ""),
         ])
 
