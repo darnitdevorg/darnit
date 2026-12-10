@@ -1166,6 +1166,8 @@ class FrameworkMetadata(BaseModel):
     @model_validator(mode="after")
     def validate_spec_fields(self) -> "FrameworkMetadata":
         """Validate consistency across structured spec metadata fields."""
+        import re
+
         if self.spec_name is not None:
             if not self.spec_name.strip():
                 raise ValueError("spec_name must not be empty when specified")
@@ -1173,10 +1175,16 @@ class FrameworkMetadata(BaseModel):
                 raise ValueError(
                     f"spec_version {self.spec_version!r} does not match spec_name {self.spec_name!r}"
                 )
-        if self.spec_url is not None and not (
-            self.spec_url.startswith("https://") or self.spec_url.startswith("http://")
-        ):
-            raise ValueError(f"spec_url must be an http(s) URL, got {self.spec_url!r}")
+        if self.spec_url is not None:
+            if not self.spec_url.startswith("https://"):
+                raise ValueError(f"spec_url must be an https:// URL, got {self.spec_url!r}")
+            if self.spec_version:
+                ver_match = re.search(r"(\d{4})\.(\d{2})\.(\d{2})", self.spec_version)
+                url_match = re.search(r"(\d{4})-(\d{2})-(\d{2})", self.spec_url)
+                if ver_match and url_match and ver_match.groups() != url_match.groups():
+                    raise ValueError(
+                        f"spec_url date {url_match.group(0)!r} does not match spec_version {self.spec_version!r}"
+                    )
         return self
 
 

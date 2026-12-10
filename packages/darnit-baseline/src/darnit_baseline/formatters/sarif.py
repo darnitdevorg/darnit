@@ -243,8 +243,6 @@ def generate_sarif_audit(
         "informationUri": prov.assessor_uri or TOOL_INFO_URI,
         "rules": rules,
     }
-    if prov.spec_version and prov.spec_version != "unknown":
-        driver["semanticVersion"] = prov.spec_version
 
     # Build the complete SARIF document
     sarif = {

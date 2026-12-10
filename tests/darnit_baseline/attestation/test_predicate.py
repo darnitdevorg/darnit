@@ -387,3 +387,20 @@ class TestBuildAssessmentPredicate:
         assert "error" in payload
         assert "incomplete provenance metadata" in payload["error"]
         assert "unsigned_statement" in payload
+
+    @pytest.mark.unit
+    def test_attestation_install_hint_matches_pyproject_extra(self):
+        """The extra named in ATTESTATION_INSTALL_HINT exists in darnit-core pyproject.toml."""
+        import tomllib
+        from pathlib import Path
+
+        from darnit_baseline.attestation.signing import (
+            ATTESTATION_DISTRIBUTION,
+            ATTESTATION_INSTALL_HINT,
+        )
+
+        pyproject = Path(__file__).resolve().parents[3] / "packages" / "darnit" / "pyproject.toml"
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        assert data["project"]["name"] == ATTESTATION_DISTRIBUTION
+        assert "attestation" in data["project"]["optional-dependencies"]
+        assert f"{ATTESTATION_DISTRIBUTION}[attestation]" in ATTESTATION_INSTALL_HINT

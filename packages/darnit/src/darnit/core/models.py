@@ -65,6 +65,9 @@ class ExecutionContext:
     stores: Any = None
 
 
+UNKNOWN_VALUE = "unknown"
+
+
 @dataclass
 class Provenance:
     """Audit provenance captured at audit time (issue #494).
@@ -82,18 +85,6 @@ class Provenance:
     core_version: str
     implementation_version: str
     generated_at: str = ""
-
-    def missing_for_signing(self) -> list[str]:
-        """Return field names that are empty or 'unknown' and unsafe to sign."""
-        required = {
-            "spec_version": self.spec_version,
-            "spec_url": self.spec_url,
-            "assessor_name": self.assessor_name,
-            "assessor_uri": self.assessor_uri,
-            "core_version": self.core_version,
-            "implementation_version": self.implementation_version,
-        }
-        return [k for k, v in required.items() if not v or v == "unknown"]
 
     def to_dict(self) -> dict[str, str]:
         """Serialize provenance to a JSON-safe dict."""

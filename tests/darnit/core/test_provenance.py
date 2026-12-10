@@ -32,12 +32,22 @@ def test_framework_metadata_validates_spec_fields():
             spec_version="NIST v1.0",
         )
 
-    with pytest.raises(ValueError, match="http\\(s\\) URL"):
+    with pytest.raises(ValueError, match="https:// URL"):
         FrameworkMetadata(
             name="openssf-baseline",
             display_name="OpenSSF Baseline",
             version="0.1.0",
-            spec_url="ftp://invalid.example.com",
+            spec_url="http://invalid.example.com",
+        )
+
+    with pytest.raises(ValueError, match="does not match spec_version"):
+        FrameworkMetadata(
+            name="openssf-baseline",
+            display_name="OpenSSF Baseline",
+            version="0.1.0",
+            spec_name="OSPS",
+            spec_version="OSPS v2026.02.19",
+            spec_url="https://baseline.openssf.org/versions/2025-10-10",
         )
 
 
@@ -92,7 +102,7 @@ def test_cross_format_provenance_consistency():
     )
 
     assert "**Spec Version:** OSPS v2026.02.19" in md
-    assert sarif["runs"][0]["tool"]["driver"]["semanticVersion"] == "OSPS v2026.02.19"
+    assert sarif["runs"][0]["properties"]["spec_version"] == "OSPS v2026.02.19"
     assert sarif["runs"][0]["properties"]["spec_url"] == prov.spec_url
     assert predicate["baseline"]["version"] == "2026.02.19"
     assert predicate["baseline"]["specification"] == prov.spec_url

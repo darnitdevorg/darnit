@@ -68,7 +68,7 @@ The subject identifies the repository state being attested:
     "assessor": {
       "name": "openssf-baseline",
       "version": "<semver>",
-      "uri": "<package Homepage Project-URL>",
+      "uri": "<package Repository/Homepage Project-URL>",
       "components": {
         "darnit-core": "<semver>",
         "darnit-baseline": "<semver>"

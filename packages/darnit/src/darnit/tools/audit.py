@@ -718,22 +718,27 @@ def judgment_audit(
 
 
 def package_version(dist_name: str) -> str:
-    """Return the installed version of *dist_name*, or ``'unknown'`` if unavailable."""
+    """Return the installed version of *dist_name*, or ``UNKNOWN_VALUE`` if unavailable."""
     from importlib.metadata import PackageNotFoundError
     from importlib.metadata import version as _pkg_version
 
+    from darnit.core.models import UNKNOWN_VALUE
+
     try:
-        return _pkg_version(dist_name) or "unknown"
+        return _pkg_version(dist_name) or UNKNOWN_VALUE
     except PackageNotFoundError:
-        return "unknown"
+        return UNKNOWN_VALUE
 
 
-def package_project_url(dist_name: str, label: str = "Homepage") -> str:
-    """Return a ``Project-URL`` entry from *dist_name*'s package metadata.
+def package_project_url(
+    dist_name: str,
+    labels: tuple[str, ...] = ("Repository", "Source", "Homepage"),
+) -> str:
+    """Return the first matching ``Project-URL`` entry from *dist_name*'s metadata.
 
-    Reads ``Project-URL`` headers (populated from ``[project.urls]`` in
-    ``pyproject.toml``) so no repository URI is hardcoded in Python code.
-    Returns ``""`` when the distribution or URL label is not found.
+    Checks *labels* in explicit priority order (``Repository``, ``Source``,
+    ``Homepage``) and never falls back to arbitrary labels like ``Issues`` or
+    ``Changelog``. Returns ``""`` when no matching URL is found.
     """
     from importlib.metadata import PackageNotFoundError
     from importlib.metadata import metadata as _pkg_metadata
@@ -743,19 +748,19 @@ def package_project_url(dist_name: str, label: str = "Homepage") -> str:
     except PackageNotFoundError:
         return ""
 
-    urls = pkg_meta.get_all("Project-URL") or []
-    target = label.lower()
-    fallback_url = ""
-    for entry in urls:
+    by_label: dict[str, str] = {}
+    for entry in pkg_meta.get_all("Project-URL") or []:
         if "," not in entry:
             continue
         name, url = entry.split(",", 1)
         url = url.strip()
-        if not fallback_url and url:
-            fallback_url = url
-        if name.strip().lower() == target and url:
-            return url
-    return fallback_url
+        if url:
+            by_label.setdefault(name.strip().lower(), url)
+
+    for label in labels:
+        if label.lower() in by_label:
+            return by_label[label.lower()]
+    return ""
 
 
 def _load_framework_toml_metadata(framework_name: str | None) -> dict[str, str]:
@@ -767,6 +772,9 @@ def _load_framework_toml_metadata(framework_name: str | None) -> dict[str, str]:
 
         path = _get_framework_config_path(framework_name)
         if not path or not path.is_file():
+            logger.warning(
+                f"Framework TOML not found for {framework_name!r}; provenance metadata will be incomplete"
+            )
             return {}
         cfg = load_framework_config(path)
         md = cfg.metadata
@@ -776,7 +784,8 @@ def _load_framework_toml_metadata(framework_name: str | None) -> dict[str, str]:
             "spec_url": getattr(md, "spec_url", None) or "",
             "url": getattr(md, "url", None) or "",
         }
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Failed to load framework TOML metadata for {framework_name!r}: {e}")
         return {}
 
 
