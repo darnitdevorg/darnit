@@ -132,6 +132,26 @@ class RemediationSettings(BaseModel):
     high_impact: RemediationMode = "prompt"
 
 
+ContainerExecutionMode = RemediationMode
+HostExecutionMode = Literal["prompt", "manual"]
+
+
+class ExecutionSettings(BaseModel):
+    """Policy for running the audited project's own code (#824; framework-design 16.2).
+
+    ``prompt`` runs a planned execution only after a person approves its
+    digest at a terminal; ``manual`` never runs it and reports the plan;
+    ``auto`` (containers only) runs it without asking and records that the
+    policy approved it. Host execution has no ``auto``: every host run needs
+    a person's approval of its own digest, so no batch ever covers one.
+    """
+
+    model_config = _FORBID
+
+    container: ContainerExecutionMode = "prompt"
+    host: HostExecutionMode = "prompt"
+
+
 class OperatorConfig(BaseModel):
     """Tool configuration owned by whoever runs darnit."""
 
@@ -149,3 +169,4 @@ class OperatorConfig(BaseModel):
     trust: TrustSettings = Field(default_factory=TrustSettings)
     policy: PolicySettings = Field(default_factory=PolicySettings)
     remediation: RemediationSettings = Field(default_factory=RemediationSettings)
+    execution: ExecutionSettings = Field(default_factory=ExecutionSettings)
