@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Tier 2 parity runner's `--dry-run` builds its canned summary from the MCP result, so it reaches the parser and the comparison instead of reporting every fixture as unparseable (fixes #1019).
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
