@@ -176,7 +176,7 @@ audit_openssf_baseline(
 If the audit reports missing project context, continue with:
 
 ```python
-get_pending_context(local_path="/absolute/path/to/your/repo")
+get_pending_data(local_path="/absolute/path/to/your/repo")
 ```
 
 Important path note: avoid `local_path="."` during MCP testing unless the
