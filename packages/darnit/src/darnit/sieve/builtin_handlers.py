@@ -900,6 +900,65 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
+_GLOB_META_CHARS = frozenset("*?[]/\\")
+
+
+def _extract_recursive_suffix(pattern: str) -> str | None:
+    """Return the literal suffix for a ``**/*<suffix>`` glob, or None."""
+    if not pattern.startswith("**/*"):
+        return None
+    suffix = pattern[4:]
+    if not suffix or any(ch in _GLOB_META_CHARS for ch in suffix):
+        return None
+    return suffix
+
+
+def _scan_recursive_suffixes(
+    root: str,
+    suffixes: tuple[str, ...],
+) -> dict[str, list[str]]:
+    """Collect paths matching any of ``suffixes`` in a single ``os.scandir`` walk.
+
+    Skips dot-entries (names starting with ``.``) and does not follow
+    directory symlinks, matching ``glob.glob(..., recursive=True)`` semantics.
+    Entries are visited in sorted name order for deterministic discovery order.
+    """
+    matches_by_suffix: dict[str, list[str]] = {s: [] for s in suffixes}
+    if not suffixes:
+        return matches_by_suffix
+
+    unique_suffixes = tuple(dict.fromkeys(suffixes))
+    stack: list[str] = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            continue
+
+        subdirs: list[str] = []
+        for entry in entries:
+            name = entry.name
+            # glob.glob(..., recursive=True) skips hidden (dot) entries
+            if name.startswith("."):
+                continue
+            for suffix in unique_suffixes:
+                if name.endswith(suffix):
+                    matches_by_suffix[suffix].append(entry.path)
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    subdirs.append(entry.path)
+            except OSError:
+                continue
+
+        # Push in reverse sorted order so DFS pops in sorted order
+        for subdir in reversed(subdirs):
+            stack.append(subdir)
+
+    return matches_by_suffix
+
+
 def _regex_exclude_evidence(
     exclude_globs: list[str],
     context: HandlerContext,
@@ -907,15 +966,26 @@ def _regex_exclude_evidence(
 ) -> HandlerResult:
     """Glob for excluded files and return evidence. CEL ``expr`` decides pass/fail.
 
-    When ``max_depth > 0``, plain filename patterns (no ``*``/``?``) are
-    resolved with a depth-bounded walk instead of only checking the root.
-    Glob patterns are always passed to ``glob.glob`` unchanged.
+    Simple recursive suffix globs (``**/*<suffix>``) are batched into a single
+    ``os.scandir`` walk. When ``max_depth > 0``, plain filename patterns (no
+    ``*``/``?``) are resolved with a depth-bounded walk instead of only checking
+    the root. Other glob patterns are passed to ``glob.glob`` unchanged.
     """
     import glob as globmod
 
+    parsed_patterns = [(pattern, _extract_recursive_suffix(pattern)) for pattern in exclude_globs]
+    batch_suffixes = tuple(suffix for _, suffix in parsed_patterns if suffix is not None)
+    batched_matches = (
+        _scan_recursive_suffixes(context.local_path, batch_suffixes)
+        if batch_suffixes
+        else {}
+    )
+
     found: list[str] = []
-    for pattern in exclude_globs:
-        if "*" in pattern or "?" in pattern:
+    for pattern, suffix in parsed_patterns:
+        if suffix is not None:
+            found.extend(batched_matches.get(suffix, ()))
+        elif "*" in pattern or "?" in pattern:
             matches = globmod.glob(
                 os.path.join(context.local_path, pattern),
                 recursive=True,
