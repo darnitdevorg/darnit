@@ -55,6 +55,13 @@ description = "Internal review sign-off"
 passes = [{ handler = "manual", steps = ["Check sign-off"] }]
 """
 
+NON_TABLE_CONTROLS = """extends = "openssf-baseline"
+controls = {value}
+
+[plugins]
+allowed = ["openssf-baseline"]
+"""
+
 CLAIM_IDS = {"OSPS-BR-02.01", "OSPS-VM-02.01", "OSPS-DO-01.01", "CUSTOM-01"}
 
 
@@ -284,6 +291,20 @@ class TestOperatorFragment:
         assert "# allow_unsigned = false" in result.operator_fragment
         assert "does not verify plugin signatures" in result.operator_fragment
 
+    @pytest.mark.parametrize("value", ['"everything"', "5", '["a"]', '""'])
+    def test_controls_that_is_not_a_table_is_not_migrated(self, tmp_path: Path, value: str) -> None:
+        """It is listed like any other unsupported setting, and the rest of the file still migrates (#986)."""
+        (tmp_path / ".baseline.toml").write_text(NON_TABLE_CONTROLS.format(value=value), encoding="utf-8")
+
+        result = migrate_baseline_toml(tmp_path)
+
+        assert result.not_migrated == ["extends", "controls"]
+        assert tomllib.loads(result.operator_fragment) == {"plugins": {"allowed": ["openssf-baseline"]}}
+        assert "# controls must be a table of control ids" in result.operator_fragment
+        assert f"# controls = {value}" in result.operator_fragment
+        assert result.written == []
+        assert not (tmp_path / ".project" / "darnit.yaml").exists()
+
     def test_claims_only_file_has_no_fragment(self, tmp_path: Path) -> None:
         (tmp_path / ".baseline.toml").write_text(
             '[controls."OSPS-BR-02.01"]\nstatus = "n/a"\nreason = "none"\n', encoding="utf-8"
@@ -328,6 +349,18 @@ class TestCommand:
 
         assert cli_main(["config", "migrate", str(repo), "--force"]) == 0
         assert _extension(repo)["controls"]["OSPS-BR-02.01"]["reason"] == "Pre-1.0 project with no releases yet"
+
+    def test_reports_controls_that_is_not_a_table(
+        self, tmp_path: Path, operator_file: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        (tmp_path / ".baseline.toml").write_text(NON_TABLE_CONTROLS.format(value='"everything"'), encoding="utf-8")
+
+        assert cli_main(["config", "migrate", str(tmp_path)]) == 0
+        captured = capsys.readouterr()
+
+        assert "Not migrated (no equivalent): extends, controls\n" in captured.out
+        assert "Traceback" not in captured.out + captured.err
+        assert not (tmp_path / ".project" / "darnit.yaml").exists()
 
     def test_missing_file_fails(self, tmp_path: Path) -> None:
         assert cli_main(["config", "migrate", str(tmp_path)]) == 1
