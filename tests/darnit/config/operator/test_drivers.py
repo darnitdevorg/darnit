@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from darnit.config.operator.loader import get_launch_options, load_operator_conf
 
 
 def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     path.chmod(0o600)
     return path
@@ -59,7 +60,8 @@ model = "claude-sonnet-5"
 
     assert str(cfg.resolve()) in out
     assert hashlib.sha256(cfg.read_bytes()).hexdigest() in out
-    assert "permission check: passed" in out
+    expected_permission_check = "not_checkable" if os.name == "nt" else "passed"
+    assert f"permission check: {expected_permission_check}" in out
     assert '"$SCANNER_TOKEN"' in out
     assert "[redacted]" in out
     assert "sk-not-a-reference" not in out
@@ -240,3 +242,70 @@ class TestHarnessLlmSettings:
 
         with pytest.raises(HarnessSetupError, match="OPENAI_API_KEY"):
             asyncio.new_event_loop().run_until_complete(run.run())
+
+    @pytest.mark.unit
+    def test_openai_base_url_from_operator_config(self, tmp_path: Path) -> None:
+        run = self._run(
+            tmp_path,
+            'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "http://127.0.0.1:11434/v1"',
+        )
+        run._apply_operator_llm_settings()
+
+        assert run.llm_base_url == "http://127.0.0.1:11434/v1"
+        assert getattr(run.llm_step, "base_url", None) == "http://127.0.0.1:11434/v1"
+
+    @pytest.mark.unit
+    def test_invalid_base_url_is_a_setup_error(self, tmp_path: Path) -> None:
+        from darnit.harness.driver import HarnessSetupError
+
+        run = self._run(
+            tmp_path,
+            'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "invalid-url"',
+        )
+        with pytest.raises(HarnessSetupError, match="must start with http:// or https://"):
+            run._apply_operator_llm_settings()
+
+    @pytest.mark.unit
+    def test_base_url_skips_api_key_check(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        run = self._run(
+            tmp_path,
+            'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "http://127.0.0.1:11434/v1"',
+        )
+        monkeypatch.setattr(run, "_check_endpoint_reachable", lambda url: None)
+        run._apply_operator_llm_settings()
+
+        assert run._check_credentials() is None
+
+    @pytest.mark.unit
+    def test_base_url_with_credentials_is_rejected(self, tmp_path: Path) -> None:
+        from darnit.config.operator.loader import OperatorConfigError
+        from darnit.harness.driver import HarnessSetupError
+
+        with pytest.raises((HarnessSetupError, OperatorConfigError, ValueError), match="must not contain credentials"):
+            self._run(
+                tmp_path,
+                'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "http://user:s3cret@127.0.0.1:18799/v1"',
+            )
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        ("bad_url", "expected_msg"),
+        [
+            ("http://", "must include a hostname"),
+            ("http://127.0.0.1:abc/v1", "is invalid"),
+            ("http://127.0.0.1:99999/v1", "is invalid"),
+        ],
+    )
+    def test_malformed_base_url_host_or_port_is_setup_error(
+        self, tmp_path: Path, bad_url: str, expected_msg: str
+    ) -> None:
+        from darnit.harness.driver import HarnessSetupError
+
+        run = self._run(
+            tmp_path,
+            f'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "{bad_url}"',
+        )
+        with pytest.raises(HarnessSetupError, match=expected_msg):
+            run._apply_operator_llm_settings()

@@ -23,6 +23,7 @@ def test_minimal_config_uses_documented_defaults() -> None:
     assert cfg.policy.confirmation_expiry_days == 180
     assert cfg.policy.strict_permissions is False
     assert cfg.operator.identity is None
+    assert cfg.cache.ttl_seconds == 3600
 
 
 @pytest.mark.unit
@@ -92,3 +93,24 @@ def test_full_example_parses() -> None:
 def test_expiry_must_be_positive(days: int) -> None:
     with pytest.raises(ValidationError):
         _cfg(policy={"confirmation_expiry_days": days})
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seconds", [1, 60, 3600, 86400])
+def test_cache_ttl_accepts_positive_integers(seconds: int) -> None:
+    assert _cfg(cache={"ttl_seconds": seconds}).cache.ttl_seconds == seconds
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seconds", [0, -1, True, False, 1.5, 60.0, "60", None])
+def test_cache_ttl_rejects_non_positive_or_non_integer_values(seconds) -> None:
+    with pytest.raises(ValidationError) as exc:
+        _cfg(cache={"ttl_seconds": seconds})
+    assert ("cache", "ttl_seconds") in [error["loc"] for error in exc.value.errors()]
+
+
+@pytest.mark.unit
+def test_cache_settings_reject_unknown_keys() -> None:
+    with pytest.raises(ValidationError) as exc:
+        _cfg(cache={"ttl": 60})
+    assert ("cache", "ttl") in [error["loc"] for error in exc.value.errors()]

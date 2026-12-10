@@ -57,8 +57,10 @@ uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit /pat
 `uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
 after 0.1.1, the first whose `darnit-mcp` provides the `darnit` command
 ([#621](https://github.com/darnitdevorg/darnit/issues/621)). See
-[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag, and
-[`docs/install/README.md`](docs/install/README.md) for the other channels.
+[`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag,
+[`docs/install/README.md`](docs/install/README.md) for the other channels and
+[runtime prerequisites](docs/install/README.md#runtime-prerequisites), and
+[`docs/USAGE_GUIDE.md`](docs/USAGE_GUIDE.md) for running audits and MCP integration.
 
 To set up from source with one command (it offers to install uv, sets darnit up, and audits a repository), see [One-command setup](docs/install/from-source.md#one-command-setup).
 
@@ -66,7 +68,7 @@ To set up from source with one command (it offers to install uv, sets darnit up,
 > Container, Homebrew, and standalone-binary channels are not published yet -
 > tracked in [#229](https://github.com/darnitdevorg/darnit/issues/229).
 
-To work on darnit itself:
+To work on darnit itself (see [Environment Setup](docs/getting-started/environment-setup.md)):
 
 ```bash
 git clone https://github.com/darnitdevorg/darnit
@@ -114,11 +116,16 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 | Go gRPC services (`google.golang.org/grpc`) | Moderate — `Register<Service>Server` and `grpc.NewServer` interceptor/TLS options discovered (generated `*.pb.go` / `*_grpc.pb.go` and `*_test.go` excluded); heuristic STRIDE (`needs reviewer attention`) |
 | Go message consumers (Kafka, NATS, AWS SQS, Google Pub/Sub) | Moderate — import-gated consumer/subscription registrations grouped by transport and topic/subject; heuristic STRIDE (`needs reviewer attention`); dynamic/reflection-based subscriptions remain unsupported |
 | YAML / GitHub Actions workflows | Some — overly-broad permissions and similar config issues |
+
+| Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/darnitdevorg/darnit/issues/264)) |
+| Other Go CLI frameworks (urfave/cli, kingpin) / message handlers / gRPC | Not modeled — out of scope for the cobra pass ([#262](https://github.com/darnitdevorg/darnit/issues/262)) |
 | Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/kusari-oss/darnit/issues/264)) |
 | Crypto/signing **client** libraries (sigstore-python, in-toto) | Out of scope — these call out rather than receive; entry-point queries don't fire |
 | Systems software, daemons, libraries, ML pipelines | Not modeled |
 
-If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/kusari-oss/darnit/issues?q=is%3Aissue+threat-model+coverage).
+If your project doesn't match a supported shape, the generator will still write a report — but it will likely show "Total findings: 0" because no entry points were discovered. That's a coverage gap on our side, not a clean bill of health. Expanding the query set is [tracked in our issue tracker](https://github.com/darnitdevorg/darnit/issues?q=is%3Aissue+threat-model+coverage).
+
+For details on the multi-file report layout, reviewing findings, and recording mitigation decisions in `.project/threatmodel/mitigations.yaml`, see the [Threat Model Review Guide](docs/threat-model-guide.md).
 
 ## How to Use Darnit
 
@@ -463,7 +470,29 @@ The MCP server respects these environment variables:
 |----------|-------------|---------|
 | `GITHUB_TOKEN` | GitHub API token for repo checks | From `gh auth` |
 | `DARNIT_LOG_LEVEL` | Logging level (DEBUG, INFO, WARN) | INFO |
-| `DARNIT_CACHE_TTL` | Cache time-to-live in seconds | 300 |
+
+### Audit Cache Lifetime
+
+Full-audit results expire after 3,600 seconds by default. To change this, set a
+positive integer in operator configuration (`~/.config/darnit/config.toml`, or
+the file named by `--operator-config`):
+
+```toml
+schema_version = 1
+
+[cache]
+ttl_seconds = 300
+```
+
+Use a shorter lifetime for checks of external state, such as GitHub settings,
+scan results or LLM evaluations; use a longer lifetime for static file and pattern
+checks. Version, framework, level, target, commit and dirty-state checks still
+apply. This setting applies across frameworks and is separate from
+`[stores.cache]`, which chooses where cached results are stored. Repository
+configuration and environment variables cannot override the lifetime; per-control
+overrides and disabling expiry are not supported.
+
+See [Audit cache](docs/audit-cache.md) for storage, invalidation and concurrency details.
 
 ## Security
 
@@ -496,6 +525,11 @@ A plugin left out of `allowed` is not loaded by `darnit audit`, `run`, `harness`
 For comprehensive security guidance, see [docs/SECURITY_GUIDE.md](docs/SECURITY_GUIDE.md).
 
 To report security vulnerabilities, see [SECURITY.md](SECURITY.md).
+
+## Audit cache
+
+See the [audit cache guide](docs/audit-cache.md) for cache locations, expiry,
+invalidation, configuration, and concurrency limits.
 
 ## Development
 

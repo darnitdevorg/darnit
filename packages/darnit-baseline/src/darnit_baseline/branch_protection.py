@@ -318,6 +318,9 @@ def _query_rulesets(
             continue
         if summary.get("enforcement") != "active":
             continue
+        # Only branch rulesets count: a tag ruleset's ~ALL means all tags.
+        if summary.get("target") != "branch":
+            continue
         ruleset_id = summary.get("id")
         if ruleset_id is None:
             continue

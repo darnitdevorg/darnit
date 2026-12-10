@@ -139,24 +139,22 @@ class TestFailures:
 
     def test_partial_write_lists_exactly_the_changed_field(self, simulated_gh) -> None:
         gh = simulated_gh(
-            _base(protection=_protection(allow_deletions=True)),
+            _base(protection=_protection(enforce_admins=False, allow_deletions=True)),
             reject=(f"PUT {PROTECTION}",),
         )
 
         [result] = apply(
             REPOSITORY,
-            [AC_03_02, PlatformRequirement(target="branch_protection", require={"require_approvals": 2})],
+            [AC_03_02, PlatformRequirement(target="branch_protection", require={"enforce_admins": True})],
             policy=policy(platform="auto"),
         )
 
         assert [(w.method, w.endpoint) for w in gh.writes] == [
-            ("PATCH", f"{PROTECTION}/required_pull_request_reviews"),
+            ("POST", f"{PROTECTION}/enforce_admins"),
             ("PUT", PROTECTION),
         ]
         assert result.kind == "error"
-        assert result.changed == [
-            FieldChange(field="required_pull_request_reviews.required_approving_review_count", before=1, after=2)
-        ]
+        assert result.changed == [FieldChange(field="enforce_admins", before=False, after=True)]
         assert "allow_deletions" not in {c.field for c in result.changed}
 
     def test_non_github_repository_is_manual_with_no_platform_call(self, simulated_gh) -> None:

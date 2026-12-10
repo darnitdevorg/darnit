@@ -79,7 +79,7 @@ cosign verify-attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
 
 - **Base**: `python:3.12-slim-bookworm`
 - **darnit**: installed from PyPI at the pinned version
-- **Bundled CLIs**: `git`, `gh` (the GitHub CLI — many controls invoke it)
+- **Bundled CLIs**: `git`, `gh` (satisfies [Runtime prerequisites](README.md#runtime-prerequisites))
 - **Runtime user**: non-root (`darnit`, uid 10001)
 - **Working directory**: `/repo` (so `-v "$PWD:/repo"` is the conventional mount)
 
@@ -95,11 +95,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run darnit audit
         run: |
+          mkdir -p .audit
           docker run --rm \
             -v "$PWD:/repo" \
-            -v "${{ github.workspace }}/.audit:/audit-out" \
             ghcr.io/darnitdevorg/darnit:v0.1.0 \
-            audit --output /audit-out/report.md
+            audit --output json > .audit/report.json
 ```
 
 ### GitLab CI
@@ -116,6 +116,7 @@ audit:
 - A container runtime: **Docker** ≥ 20.10 or **Podman** ≥ 4.0
 - Network access to `ghcr.io` (and PyPI, indirectly, for the build phase only — runtime doesn't fetch from PyPI)
 - For multi-arch pulls on a non-native architecture: **QEMU** (`docker run --platform`)
+- Python, `git`, and `gh` are already bundled in the image (see [Runtime prerequisites](README.md#runtime-prerequisites))
 
 ## Size budget
 

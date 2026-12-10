@@ -69,13 +69,15 @@ def _render_executive_summary(
     repo_path: str,
     result: DiscoveryResult,
     findings: list[CandidateFinding],
+    owner: str | None = None,
+    repo: str | None = None,
 ) -> list[str]:
     md: list[str] = ["## Executive Summary", ""]
 
     languages = ", ".join(sorted((result.file_scan_stats.by_language or {}).keys()))
     frameworks = ", ".join(sorted({ep.framework for ep in result.entry_points if ep.framework}))
     md.append(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    md.append(f"**Repository:** `{_repo_display_name(repo_path)}`")
+    md.append(f"**Repository:** `{_repo_display_name(repo_path, owner=owner, repo=repo)}`")
     md.append(f"**Languages scanned:** {languages or 'none'}")
     md.append(f"**Frameworks detected:** {frameworks or 'none'}")
     md.append("")
@@ -531,6 +533,11 @@ def _render_limitations(result: DiscoveryResult, overflow: TrimmedOverflow | Non
             f"- Skipped **{stats.excluded_dir_count}** vendor/build directories "
             f"and **{stats.unsupported_file_count}** files in unsupported languages."
         )
+        if stats.oversized_file_count:
+            md.append(
+                f"- Did not parse **{stats.oversized_file_count}** files larger than "
+                f"{stats.max_file_bytes:,} bytes; findings in them are not reported."
+            )
         if stats.shallow_mode:
             md.append(
                 f"- **Shallow analysis mode** was active because the in-scope "
@@ -762,6 +769,8 @@ def generate_markdown_threat_model(
     overflow: TrimmedOverflow | None,
     options: GeneratorOptions | None = None,
     cli_families: list[CommandFamily] | None = None,
+    owner: str | None = None,
+    repo: str | None = None,
     grpc_groups: list[GrpcServiceGroup] | None = None,
     message_groups: list[MessageConsumerGroup] | None = None,
 ) -> str:
@@ -776,12 +785,14 @@ def generate_markdown_threat_model(
             ``## Entry Points`` / ``### CLI Entry Points`` section.
             When ``None`` or empty, no CLI section is emitted (FR-014:
             no empty placeholder).
+        owner: Optional repository owner given by caller.
+        repo: Optional repository name given by caller.
         grpc_groups: Optional pre-grouped gRPC service boundaries.
         message_groups: Optional pre-grouped message consumer boundaries.
     """
     options = options or GeneratorOptions()
     md: list[str] = ["# Threat Model Report", ""]
-    md.extend(_render_executive_summary(repo_path, result, capped_findings))
+    md.extend(_render_executive_summary(repo_path, result, capped_findings, owner=owner, repo=repo))
     md.extend(_render_asset_inventory(result))
     md.extend(_render_dfd(result, options))
     md.extend(
@@ -1116,7 +1127,7 @@ def generate_sarif_threat_model(
                 "tool": {
                     "driver": {
                         "name": "darnit-baseline",
-                        "informationUri": "https://github.com/kusari-oss/darnit",
+                        "informationUri": "https://github.com/darnitdevorg/darnit",
                         "rules": rules,
                     }
                 },
@@ -1311,6 +1322,8 @@ def _stats_to_dict(result: DiscoveryResult) -> dict[str, Any]:
         "by_language": dict(stats.by_language),
         "shallow_mode": stats.shallow_mode,
         "shallow_threshold": stats.shallow_threshold,
+        "oversized_file_count": stats.oversized_file_count,
+        "max_file_bytes": stats.max_file_bytes,
     }
 
 

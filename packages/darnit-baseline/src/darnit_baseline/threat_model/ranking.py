@@ -167,7 +167,14 @@ def _apply_diversity_rebalance(
     leftover: list[CandidateFinding],
     threshold: float,
 ) -> list[CandidateFinding]:
-    """Swap dominated-category findings out in favor of underrepresented ones."""
+    """Swap dominated-category findings out in favor of underrepresented ones.
+
+    A finding is promoted only if its category stays at or under
+    ``threshold`` afterwards. Each swap then lowers the number of findings
+    above the threshold, so the loop ends; promoting into a category that
+    goes over the threshold could swap the same findings back and forth
+    forever (#855).
+    """
     if not emitted or not leftover:
         return emitted
 
@@ -178,16 +185,16 @@ def _apply_diversity_rebalance(
         return emitted  # already diverse enough
 
     # Find the lowest-ranked dominant-category findings we can demote, and the
-    # highest-ranked non-dominant findings we can promote from leftover.
+    # highest-ranked underrepresented findings we can promote from leftover.
     # We work copies to avoid mutating inputs.
     emitted = list(emitted)
     leftover = list(leftover)
 
-    while counts[dominant] / len(emitted) > threshold:
+    while counts[dominant] / n > threshold:
         # Next candidate to promote: highest-ranked finding in leftover whose
-        # category is NOT dominant.
+        # category still has room under the threshold.
         promote_idx = next(
-            (i for i, f in enumerate(leftover) if f.category != dominant),
+            (i for i, f in enumerate(leftover) if (counts[f.category] + 1) / n <= threshold),
             None,
         )
         if promote_idx is None:

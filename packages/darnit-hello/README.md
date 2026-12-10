@@ -2,7 +2,7 @@
 
 A **minimal worked example** of a third-party darnit compliance implementation. Not a real compliance framework — this package exists purely as a copy-paste starter for teams who want to build their own darnit plugins.
 
-For the step-by-step packaging guide, see [`docs/packaging-plugins.md`](https://github.com/kusari-oss/darnit/blob/main/docs/packaging-plugins.md) in the darnit repo.
+For the step-by-step packaging guide, see [`docs/packaging-plugins.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/packaging-plugins.md) in the darnit repo.
 
 ## What it contains
 
@@ -23,21 +23,25 @@ src/darnit_hello/
 
 ```bash
 # From a darnit checkout
-pip install -e packages/darnit-hello
+uv sync
 
 # Confirm darnit discovers it
-darnit list-controls --implementation hello
-# → HELLO-01.01 ReadmeExists
+uv run darnit plan --framework hello
+# → HELLO-01.01: ReadmeExists
 
 # Run the audit
-darnit audit --implementation hello
+uv run darnit audit --framework hello
 ```
+
+Use `uv` here rather than `pip install -e packages/darnit-hello`. Plain `pip` installs the released `darnit-core` from PyPI instead of the one in your checkout, and until 0.2.0 is out darnit then finds no implementation for `hello`. `uv sync` installs both from the checkout.
+
+The audit reports `FAIL` if the repository has no top-level README. If it finds one, it reports `WARN` so a reviewer can check the contents.
 
 ## Using as a starting point
 
 1. Copy `packages/darnit-hello/` to your own repo (or fork darnit and rename).
 2. Rename `darnit_hello` → `<your_package>` throughout (the package directory, `__init__.py`, `implementation.py`, and `pyproject.toml`'s `name` + entry-point keys).
-3. Replace `hello.toml` with your own framework + controls. The TOML schema is documented in [`docs/packaging-plugins.md`](https://github.com/kusari-oss/darnit/blob/main/docs/packaging-plugins.md).
+3. Replace `hello.toml` with your own framework + controls. The TOML schema is documented in [`docs/packaging-plugins.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/packaging-plugins.md).
 4. Publish to PyPI (or a private index), and darnit will discover it on any host where both are installed.
 
 ## Where to go next

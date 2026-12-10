@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.33
+> **Version**: 1.0.0-alpha.40
 > **Status**: Authoritative
-> **Last Updated**: 2026-11-28
+> **Last Updated**: 2026-12-07
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -239,7 +239,7 @@ Every step type registers a **ceiling**: the set of outcomes (`pass`, `fail`) it
 | `manual`, `manual_steps` | `{}` | -- |
 | remediation handlers (`file_create`, `platform_setting`, `project_update`, `yaml_inject`, and plugin remediation handlers such as `generate_threat_model`) | `{}` | -- |
 
-A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: a Sigstore-verified in-toto runtime-trace attestation for the audited commit can show that the build accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
+A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: the verified Witness attestation of a `darnit-amber run` of the audited commit can show that the run accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
 
 **Step fields** (on any `[[controls."ID".passes]]` entry; none are passed to the handler except `fail_on_miss` and `fail_on_status`):
 
@@ -280,10 +280,10 @@ The orchestrator computes the effective set from the registry at dispatch time a
 - **THEN** loading the framework configuration MUST fail with an error naming the framework, control, step index, and outcome
 
 #### Scenario: A runtime trace proves only network access
-- **WHEN** a `repro_witness_attestation` step verifies an attestation for the audited commit whose runtime-trace `monitorLog.network` records one or more events
+- **WHEN** a `repro_witness_attestation` step reads the verified Witness attestation of a `darnit-amber run` of the audited commit whose runtime-trace `monitorLog.network` records one or more events
 - **THEN** its FAIL MUST conclude the control
 - **AND** when the verified trace records no network events, the step MUST NOT report PASS; its result MUST be recorded as evidence and evaluation MUST continue
-- **AND** an attestation whose signing identity is not bound to the audited repository and the audited commit MUST NOT be used
+- **AND** an attestation of a run that does not verify, or whose statement does not name the audited commit, MUST NOT be used
 
 ### 3.0.2 Step Disposition Table
 
@@ -487,6 +487,8 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL.
 
+**No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
+
 **Undeclared exit codes**: an exit code in neither `pass_exit_codes` nor `fail_exit_codes` is not PASS or FAIL. Its class comes from the command's exit code and stderr, first match wins (#562, #752):
 
 | Evidence | Class |
@@ -624,10 +626,15 @@ confidence_threshold = 0.8
 | Field | Type | Description |
 |-------|------|-------------|
 | `handler` | `str` | MUST be `"llm_eval"` |
-| `prompt` | `str` | Inline prompt template |
+| `prompt` | `str` | Inline prompt template (default / automated generator prompt) |
+| `generated_marker` | `str` | Optional marker string; when present in any included file, `prompt` is used instead of `handwritten_prompt` (#651) |
+| `handwritten_prompt` | `str` | Optional alternative prompt used when `generated_marker` is not found in included file contents (#651) |
 | `files_to_include` | `list[str]` | Files to include in LLM context. Supports `$FOUND_FILE` to reference the file discovered by a preceding `file_exists` handler. |
 | `analysis_hints` | `list[str]` | Hints to guide analysis |
+| `handwritten_analysis_hints` | `list[str]` | Optional hints paired with `handwritten_prompt` (#651) |
 | `confidence_threshold` | `float` | Passed to the model with the consultation. Since feature 041 a judgment's confidence is recorded with it but is never a decision input: a judgment never concludes a control. |
+
+**Prompt variant selection**: When `handwritten_prompt` is defined, the handler selects `prompt` if `generated_marker` is defined and occurs anywhere in an included repository file's full content (scanned separately from the 10KB `file_contents` preview sent to the model, while still reading only files inside the repository); otherwise it selects `handwritten_prompt` (and `handwritten_analysis_hints` if defined). The selected variant is recorded in evidence under `llm_prompt_variant` (`default` or `handwritten`).
 
 **`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read (up to 10KB per file, max 5 files) and included as `file_contents` in the `consultation_request`. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
 
@@ -1158,7 +1165,7 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 
 1. `GET /repos/{o}/{r}` for the default branch; `GET .../branches/{b}`: a missing branch is ERROR; `protected = false` is the unprotected state; `protected = true` is followed by `GET .../protection`. Active rules come from `GET /repos/{o}/{r}/rules/branches/{b}`.
 2. Unprotected: one `PUT .../protection` that sets only the required settings; every other field is sent at its platform default, which equals the current, unprotected state.
-3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), when pull request reviews are already required; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular endpoints of a sub-protection answer 404 when that sub-protection is not enabled, so a requirement whose sub-protection is absent from the protection GET (no `required_pull_request_reviews`, or no `required_status_checks`), and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
+3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), including when reviews are not yet configured on the protected branch (`PATCH .../required_pull_request_reviews` enables review protection without re-sending the whole protection object; fixes #546), unless another requirement already needs a full `PUT`, in which case reviews fold into that `PUT` so only one write is sent; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular status-checks endpoints answer 404 when status checks are not enabled, so a requirement whose `required_status_checks` is absent from the protection GET, and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
 4. The translator is total over a known field list. A protection response containing a field it does not know makes the step ERROR, "cannot preserve unknown protection setting <field>", and nothing is planned.
 
 **Platform calls.** Writes go through `darnit.core.utils.gh_api_write(method, endpoint, payload) -> (body, status, error)`, which sends the JSON body with `gh api -X METHOD --input -` and reads the status. It uses the same responder seam as `gh_api_with_status` (section 3.8).
@@ -1172,10 +1179,14 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 - **AND** any full `PUT` body MUST preserve every other existing value
 - **AND** the read-back MUST show every pre-existing setting unchanged
 
-#### Scenario: Sub-protection not enabled
-- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` (or no `required_status_checks`) and a requirement needs it
-- **THEN** the change set MUST NOT use `PATCH .../required_pull_request_reviews` (or `PATCH .../required_status_checks`)
+#### Scenario: Status-checks sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_status_checks` and a requirement needs it
+- **THEN** the change set MUST NOT use `POST .../required_status_checks/contexts` (which answers 404)
 - **AND** it MUST add the setting through the translated full `PUT`, which preserves every other existing value
+
+#### Scenario: Review sub-protection not enabled
+- **WHEN** the branch is protected but its protection has no `required_pull_request_reviews` and a requirement needs it
+- **THEN** the change set MUST use `PATCH .../required_pull_request_reviews` to enable reviews without re-sending the entire protection object (or fold them into a single `PUT` when another requirement sends one)
 
 #### Scenario: Requirement already satisfied
 - **WHEN** the current settings, or an active ruleset, satisfy every requirement on the target
@@ -1287,6 +1298,8 @@ identity detector. This function prefers the `upstream` git remote over
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
+**Rendering** (#152): templates render with Jinja, `<< >>` for variables and `<% %>` for blocks. A name the template uses that does not exist fails the render: a misspelled top-level variable or namespace. A key of the `scan`, `project`, or `context` namespace that has no value is not an error: it means "not detected" or "not set" and renders as an empty, false value, so `<% if scan.x %>` and `| default(...)` work. A `context` key that needs confirmation still stops the remediation (section 7.11). A rendered file whose path ends in `.yml`, `.yaml`, or `.json` MUST parse as that format. A render that fails either way, or a template syntax error, stops the remediation while planning: the preview reports the template and the reason as an error, never as a remediation that would apply, and an apply writes nothing.
+
 #### Scenario: Template with inline content
 - **WHEN** a `[templates.foo]` entry has `content = "# Header\n..."`
 - **THEN** the executor SHALL use the inline string as the template body
@@ -1298,6 +1311,18 @@ calling `gh repo view`, etc.).
 #### Scenario: Variable substitution on file-sourced template
 - **WHEN** a template loaded from file contains `$OWNER` and `${context.maintainers}`
 - **THEN** the executor SHALL substitute variables identically to inline templates
+
+#### Scenario: Misspelled template variable
+- **WHEN** a template contains `<< REOP >>`
+- **THEN** the remediation SHALL fail naming the template and the undefined name, in the preview and in an apply, and SHALL write nothing
+
+#### Scenario: Nothing detected
+- **WHEN** a template contains `<% if scan.test_command %>` and the scanner detected no test command
+- **THEN** the condition SHALL be false and the template SHALL render
+
+#### Scenario: Rendered workflow that does not parse
+- **WHEN** a `file_create` step's `path` ends in `.yml` and the rendered content is not valid YAML
+- **THEN** the remediation SHALL fail and SHALL write nothing
 
 ---
 
@@ -1826,6 +1851,24 @@ Each context key has one canonical name and one vocabulary, taken from the frame
 
 The observable payloads of `get_pending_data` and `confirm_project_data` are defined in `specs/042-candidate-integrity/contracts/context-confirmation-tools.md`:
 
+- Baseline pending-data collection may omit a question when every control in its
+  selected `affects` mapping is PASS or N/A in a fresh full level-3 audit of
+  the same framework and repository trust target. Without such an audit,
+  questions remain available. FAIL, WARN, ERROR and pending results keep
+  the question available for verification or remediation. Stored unconfirmed
+  values remain available for review. Both pending and complete responses
+  include `skipped_questions`, with each omitted key, its `affects_controls`
+  list, and the reason. An empty list means no questions were omitted.
+  Context confirmations may retain unaffected audit results in a separate
+  question-collection snapshot with the original audit expiry. Results for
+  controls affected by the answered keys are removed. The snapshot is bound
+  to the commit, checkout contents, confirmed values and project claims, so
+  unrelated edits invalidate it. It is never used as a full audit or as
+  evidence for remediation. When a confirmation retains this snapshot, it
+  invalidates the full audit cache because the answers can change results.
+  The next audit or remediation therefore runs a fresh audit.
+  Ready remediations follow the preflight rules
+  in section 15.4, even when other context remains unconfirmed.
 - `get_pending_data` is read-only. Each question carries its candidate as data (`candidate: {value, origin, digest, label}`, where `digest` is the value digest (7.5) and `label` marks it unconfirmed); the candidate's value appears nowhere else in the response. `command_template` holds placeholders only (`<the person's answer>`, `<candidate digest if the person accepts it>`, `owner=..., repo=...`), never a candidate value or a configuration example. `answer_mapping.value_map["Yes"]` for a candidate is `{"accept_candidates": {"<key>": "<candidate.digest>"}}`, a placeholder the agent fills from the question's `candidate.digest` only after the person answered yes. Every question carries a selector (`ask_user`), so one batch is asked in one round of the client's question tool, which offers at most 4 options and adds a free-text "Other". Enum questions list every allowed value in `allowed_values`; when there are more than 4, the selector offers the first 4 and its question names them all, and any of them can be typed under Other (every allowed value stays reachable). A free-text question's selector offers "Skip for now" and "Answer in chat" and never a value; the answer is typed under Other. A yes/no question's options carry neutral descriptions, and its hint is part of the question. A selector header is at most 12 characters, cut at a word boundary. `examples` appear only as `format_hint`, never as an option. Every question in the batch is returned under `questions`. The response lists `stored_unconfirmed` values with their locations. It leaves out a question when every control it affects is excluded by its `when` clause under the usable values (for example `required_status_checks` once `ci_provider = "none"` is confirmed). The response also carries `procedure`: the ordered steps for collecting the data (show each candidate with its origin, labelled unconfirmed; ask every question, passing `ask_user_batch` verbatim in one round; per-question skip; one `confirm_project_data` call per batch, mapping each answer by `answer_mapping` (Yes/No on a yes/no question is a boolean; No on a candidate, or Other, is the value the person typed), with `accept_candidates` filled only after a yes; call `get_pending_data` again, with the caller's `control_ids`, until `complete`; review `stored_unconfirmed`; summarize). Its calls name only the `owner` and `repo` the caller passed, never ones detected from the checkout's remote (placeholders otherwise), and hold no candidate or detected value. `get_pending_data` takes no `host`, so its `confirm_project_data` call names `host` as a placeholder to fill when the repository is not on github.com (7.10). A `confirm_project_data` result that handled context values on a server with `get_pending_data` ends with the next `get_pending_data` call, named the same way.
 - `confirm_project_data` takes a parameter for every context key that the server's bound framework defines, and no other framework's keys (generated from the definitions; an enum parameter accepts only its `values`), plus `accept_candidates` (`{key: candidate digest}`: detection runs again and the current candidate, or a value concluded in this run, is confirmed only if its digest still matches, recording its value and origin as the basis; a mismatch, a key with no candidate, or a key given both an answer and a digest is refused and nothing is written for it), `confirm_stored` and `reject_stored` (review of stored values: a rejected `.project/darnit.yaml` value is deleted; a rejected `.project/project.yaml` value is reported with its file and field and the file is left unchanged), `expires_at` (`{key: date}`), and `owner`, `repo`, `host`, which are required and decide the record location (7.5). `confirm_stored` records a confirmation of the value currently stored for each key (basis: that value, origin `stored_unconfirmed` or `expired_confirmation`). Like a confirmation, a rejection writes to `.project/darnit.yaml` only when the operator trusts the named repository; otherwise it is refused and names the file and field for the person to edit. A value that is one of the free-text selector's labels ("Skip for now", "Answer in chat") or an `answer_mapping` marker (`"SKIP"`, `"ASK_USER_FOR_VALUE"`), alone or inside a list, is not an answer and is refused, since an agent may forward the label its question tool returned. The result names, per key, `confirmed (in-repository)` with the file written or `confirmed (operator-side)`, `rejected`, `edit required: <file>:<field>`, or `refused: <reason>`.
 - **Which server exposes it**: each server's `confirm_project_data` covers only the keys of the framework the server is bound to. The OpenSSF Baseline server defines its own (which also carries `confirm_not_applicable` and `confirm_pass_candidate`). Every other framework server that defines context keys and whose TOML does not define a tool named `confirm_project_data` gets a framework-neutral builtin `confirm_project_data` (a framework with no context keys gets none), registered by the factory the same way as `submit_judgment` and `confirm_pass_candidate` (5.4) and bound to that framework's context definitions. It records context values only: the per-key parameters, `accept_candidates`, `confirm_stored`, `reject_stored`, `expires_at`, `owner`, `repo`, `host`, and `local_path`. Claim confirmations and PASS candidates stay on their existing tools.
@@ -1989,6 +2032,8 @@ TOML, and the SARIF formatter reads it from there (Section 8.1).
 
 All code that runs sieve-based compliance audits MUST delegate to the canonical `run_sieve_audit()` function in `darnit.tools.audit`. No other module SHALL reimplement the sieve verification loop (iterating controls, constructing `CheckContext`, calling `SieveOrchestrator.verify()`).
 
+Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. They use `main` if Git cannot resolve the remote default branch.
+
 #### Requirement: Single audit pipeline
 - **WHEN** a developer (human or LLM) adds a new MCP tool or CLI command that runs compliance audits
 - **THEN** it MUST call `run_sieve_audit()` from `darnit.tools.audit`
@@ -2021,6 +2066,14 @@ All audit entry points that produce markdown output SHALL use `format_results_ma
 The canonical `run_sieve_audit()` function SHALL write audit results to a cache file after completing the sieve pipeline. The `remediate_audit_findings()` function SHALL check for cached results before running its own audit, using the cache to skip redundant audit passes.
 
 Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>/audit-cache.json`), keyed by a hash of the repository's absolute path. This avoids writing any files into the repository itself.
+
+#### Requirement: Operator-controlled cache lifetime (#192)
+- The operator MAY set `[cache] ttl_seconds` to a positive integer in operator configuration (section 14.1); the default SHALL remain 3600 seconds.
+- `read_full_audit_cache()` SHALL pass this value to `read_audit_cache()` for every framework, using the same resolved operator configuration that selects the cache store.
+- `question_audit()` SHALL use the same resolved operator configuration and TTL for its full-audit and retained pending-data reads. Retaining results SHALL preserve the original audit timestamp.
+- A cache SHALL expire when its age exceeds that TTL. The existing version, scope, commit and dirty-state checks SHALL still apply.
+- Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
+- Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
 
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
@@ -2130,6 +2183,7 @@ Implementation-registered sieve handlers (non-exhaustive):
 | `gittuf_verify_policy`, `gittuf_commits_signed` | `darnit-gittuf` | `{pass, fail}` (cryptographic verification) |
 | `repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit` | `darnit-amber` | `{fail}`: they decide from text and file-presence signals, so PASS needs a corpus-backed promotion (section 3.0.1) |
 | `repro_witness_attestation` | `darnit-amber` | `{fail}`: a verified runtime-trace attestation can show network access but, until monitor types are allowlisted, cannot show its absence (section 3.0.1, #553) |
+| `repro_run_verified` | `darnit-amber` | `{pass, fail}` (cryptographic verification of a `darnit-amber run` record of the audited commit; PASS only for a signer in its `trusted_keys` or `trusted_identities` setting) |
 | `csl_llm_if_present` | `darnit-csl` | `{fail}` |
 
 The reproducibility ceilings are part of that framework's own registration, not its package name, so they hold under a rename of the package.
@@ -2170,14 +2224,27 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
-- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. The API key comes only from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (evidence `llm_model`, with the provider's `llm_model_version` when it returns one). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
+- The `[cache]` section sets the lifetime of cached full-audit results with `ttl_seconds` (section 10.4), independently of the `[stores.cache]` backend selection.
+- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. `base_url` is an optional HTTP or HTTPS URL directing model calls to an OpenAI-compatible endpoint (e.g. a local server such as Ollama, LM Studio, or vLLM); it comes strictly from operator configuration, never from the repository or ambient environment. Credentials (username or password) in `base_url` are rejected as a setup error. To prevent ambient environment variables (`OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`) from redirecting requests away from what the evidence records, the provider is constructed explicitly every time with the configured `base_url` or the provider's hosted default; hosted OpenAI calls use the Responses API regardless of model name, while configured `base_url` OpenAI endpoints use Chat Completions. When `base_url` is configured, the provider API key in the environment is optional, and preflight verifies endpoint reachability (<2s) rather than checking credentials. When `base_url` is omitted, the API key comes from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (with `llm_model_version` when returned). Every model judgment result also records the endpoint host in evidence `llm_endpoint`, and whether the endpoint was hosted or local in `llm_endpoint_kind`. The provider and endpoint do not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
 #### Scenario: OpenAI provider
 - **WHEN** operator configuration has `[llm] provider = "openai"` and `model = "gpt-5"`, `OPENAI_API_KEY` is set and `ANTHROPIC_API_KEY` is not
 - **THEN** the harness starts, calls `openai:gpt-5` for model judgments, and records `openai:gpt-5` in the report and in each judgment's evidence
 
+#### Scenario: Local model via base_url
+- **WHEN** operator configuration has `[llm] provider = "openai"`, `model = "qwen2.5-coder:1.5b"`, and `base_url = "http://127.0.0.1:11434/v1"`, and neither `OPENAI_API_KEY` nor `ANTHROPIC_API_KEY` is set
+- **THEN** the harness verifies reachability of the endpoint, queries the local model without requiring an API key, and records the model, `llm_endpoint = "127.0.0.1:11434"`, and `llm_endpoint_kind = "local"` in each judgment's evidence
+
+#### Scenario: Credentials in base_url
+- **WHEN** operator configuration has `[llm] base_url = "http://user:s3cret@127.0.0.1:18799/v1"`
+- **THEN** the harness stops before the audit starts with a setup error stating that base_url must not contain credentials
+
+#### Scenario: Unreachable base_url
+- **WHEN** operator configuration has `[llm] base_url` set to an unreachable endpoint
+- **THEN** the harness stops before the audit starts with a setup error naming the unreachable base_url
+
 #### Scenario: Missing key for the configured provider
-- **WHEN** operator configuration has `[llm] provider = "openai"` and `OPENAI_API_KEY` is not set
+- **WHEN** operator configuration has `[llm] provider = "openai"` and `OPENAI_API_KEY` is not set and `base_url` is not set
 - **THEN** the harness stops before the audit with a setup error naming `OPENAI_API_KEY` and the provider, even if `ANTHROPIC_API_KEY` is set
 
 ### 14.2 Trusted repositories and CI
@@ -2341,6 +2408,12 @@ A plan item has `requires_individual_approval = True`, and runs in a batch apply
 An item that can change nothing (it is previewable and has no file change, no platform operation, and no command; for example a `manual` step or a `file_create` of a file that already exists) never requires individual approval.
 
 An item that needs individual approval and has none has outcome `needs_approval`, and nothing is written for it. Approval is per control: while any item of a control's remediation needs approval and lacks it, no step of that remediation runs. An item that needs approval only because of rule 3 is also approved by the digests of its change sets, or by a person at the terminal (15.2).
+
+An approval of an item's own digest (listed, or a person's yes at the terminal) also approves its change sets when the item's only actions are those change sets: it is previewable, writes no file, and runs no command (#547). The person saw exactly those change sets, and `PlanItem.digest` covers them, so they are not asked for again under `prompt`. A high-impact change set still needs its own digest. At apply each change set still writes only when its re-planned digest matches.
+
+#### Scenario: One approval for a platform-only step
+- **WHEN** a remediation with `safe = false` has one `platform_setting` step that is not high-impact, the policy is `prompt`, and a person approves the step at the terminal
+- **THEN** its change set MUST be applied without asking again
 
 #### Scenario: Unsafe remediation in a batch
 - **WHEN** a batch apply includes a remediation with `safe = false` and its `PlanItem.digest` was not approved
@@ -2692,6 +2765,14 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
+| 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
+| 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
+| 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
+| 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
+| 1.0.0-alpha.36 | 2026-12-06 | Baseline pending-data questions use a fresh matching full audit to omit questions whose affected controls all PASS or are N/A (Section 7.10; #649) |
+| 1.0.0-alpha.35 | 2026-12-06 | `llm_eval` step settings `generated_marker`, `handwritten_prompt`, and `handwritten_analysis_hints`: selects `prompt` when an included file contains `generated_marker`, and `handwritten_prompt` otherwise, recording `llm_prompt_variant` (Section 3.5; #651) |
+| 1.0.0-alpha.34 | 2026-12-04 | Branch protection remediation: review requirements use `PATCH .../required_pull_request_reviews` directly on protected branches even when reviews were not previously configured, folding into a full `PUT` only when another requirement already needs one (Section 4.5; #546) |
 | 1.0.0-alpha.33 | 2026-11-28 | A `platform_setting` `require` value accepts `${context.<key>}`, expanding list values, deferring when unconfirmed, and dropping when empty (Section 4.5; #663). `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (Section 7.10; #663) |
 | 1.0.0-alpha.32 | 2026-11-26 | One creation per path in a remediation run: a later control planning a path another control creates reports `created_by_other_control`, in preview and apply alike (Section 15.2; `FileChange` reasons) |
 | 1.0.0-alpha.31 | 2026-11-24 | `gh_api` step setting `auth_fields`: when an HTTP 2xx response omits any declared field, reports ERROR with error class `auth` naming the elevated permission requirement (Section 3.8; #753) |

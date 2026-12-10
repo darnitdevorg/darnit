@@ -47,8 +47,16 @@ class AmberImplementation:
         return path
 
     def register_handlers(self) -> None:
-        """Register the reproducibility-specific check handlers."""
+        """Register the reproducibility-specific check handlers, and the MCP tool handlers amber.toml names."""
+        from darnit.core.handlers import get_handler_registry
         from darnit.sieve.handler_registry import get_sieve_handler_registry
+        from darnit_amber import tools
+
+        # MCP tools ([mcp.tools] in amber.toml). Registering again replaces the same function: safe to repeat.
+        tool_registry = get_handler_registry()
+        tool_registry.set_plugin_context(self.name)
+        tool_registry.register_handler("verify_amber_run", tools.verify_amber_run)
+        tool_registry.set_plugin_context(None)
 
         registry = get_sieve_handler_registry()
         registry.set_plugin_context(self.name)
@@ -114,6 +122,17 @@ class AmberImplementation:
             description="Check for SOURCE_DATE_EPOCH and reprotest signals",
             ceiling={"fail"},
             settings=frozenset(),
+        )
+
+        # A recorded run (darnit-amber run) is checked cryptographically, so this step can conclude PASS:
+        # only when every run of the audited commit verifies and one is signed by a key the operator trusts.
+        registry.register(
+            "repro_run_verified",
+            phase="deterministic",
+            handler_fn=handlers.repro_run_verified_handler,
+            description="Verify the darnit-amber runs of the audited commit, signed by a trusted key",
+            ceiling={"pass", "fail"},
+            settings={"bundle", "trusted_keys", "trusted_identities"},
         )
 
         registry.set_plugin_context(None)
