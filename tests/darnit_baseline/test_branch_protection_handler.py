@@ -354,6 +354,20 @@ class TestFailPaths:
         # detail fetch, so they do not appear in considered_rulesets.
         assert result.evidence["considered_rulesets"] == []
 
+    def test_tag_ruleset_does_not_protect_a_branch(self, monkeypatch, ctx):
+        detail = _ruleset_detail("deletion")
+        detail["name"] = "Tags"
+        detail["conditions"] = {"ref_name": {"include": ["~ALL"], "exclude": []}}
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "Tags", "target": "tag", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", detail, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "prevent_deletion"}, ctx)
+        assert result.status == HandlerResultStatus.FAIL, result.message
+        assert result.evidence["considered_rulesets"] == []
+
     def test_rulesets_dont_cover_branch_fails(self, monkeypatch, ctx):
         detail = _ruleset_detail("pull_request")
         detail["conditions"] = {"ref_name": {"include": ["refs/heads/develop"], "exclude": []}}
