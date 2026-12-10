@@ -5,13 +5,12 @@ remediation system can be imported and called without import errors
 or immediate crashes.
 """
 
-import os
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from tests.conftest_helpers import snapshot
+from tests.conftest_helpers import git, snapshot
 
 
 class TestRemediationOrchestratorExecution:
@@ -42,12 +41,13 @@ class TestRemediationOrchestratorExecution:
         """Create a temporary directory that looks like a git repo."""
         with tempfile.TemporaryDirectory() as tmpdir:
             # Initialize as a git repo
-            os.system(f"cd {tmpdir} && git init -q")
-            os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-            os.system(f"cd {tmpdir} && git config user.name 'Test'")
+            git(tmpdir, "init", "-q")
+            git(tmpdir, "config", "user.email", "test@test.com")
+            git(tmpdir, "config", "user.name", "Test")
             # Create a dummy file and commit
             (Path(tmpdir) / "README.md").write_text("# Test")
-            os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+            git(tmpdir, "add", ".")
+            git(tmpdir, "commit", "-q", "-m", "init")
             yield tmpdir
 
     @pytest.mark.unit
