@@ -1361,3 +1361,76 @@ def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, t
 
     assert code == 1
     assert message in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+@pytest.mark.parametrize("missing", ["nope.toml", "sub/nope"])
+def test_missing_framework_file_is_reported_as_not_found(command, missing, tmp_path, caplog):
+    """A -f value that reads as a path but names no file is reported as missing (fixes #945)."""
+    import logging
+
+    framework = tmp_path / missing
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    errors = [record.message for record in caplog.records if record.levelno >= logging.ERROR]
+    assert code == 1
+    assert errors == [f"Framework file not found: {framework}"]
+    assert "not accepted here" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_existing_framework_file_outside_the_repo_still_loads(command, tmp_path, monkeypatch):
+    """A framework file given by path, outside the audited repository, is still loaded (#945)."""
+    import shutil
+
+    from darnit.config import resolve_framework_path
+
+    source = resolve_framework_path("openssf-baseline")
+    framework_dir = tmp_path / "fw"
+    framework_dir.mkdir()
+    shutil.copy(source, framework_dir / source.name)
+    shutil.copytree(source.parent / "templates", framework_dir / "templates")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    seen = {}
+
+    def fake_audit(**kwargs):
+        seen["controls"] = kwargs["controls"]
+        return [], {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+    argv = [command, "-f", str(framework_dir / source.name), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    assert main(argv) == 0
+    if command == "audit":
+        assert seen["controls"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_unknown_framework_name_is_still_reported_by_name(command, tmp_path, caplog):
+    """A plain unknown name keeps the registry lookup and its message (#945)."""
+    import logging
+
+    argv = [command, "-f", "no-such-framework", str(tmp_path)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "Framework 'no-such-framework' not found" in caplog.text
+    assert "Framework file not found" not in caplog.text

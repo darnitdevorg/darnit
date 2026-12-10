@@ -358,6 +358,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
     from darnit.filtering import filter_controls, parse_tags_arg
 
@@ -386,6 +387,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path, operator=operator)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 # Try as framework name
                 config = load_effective_config_by_name(args.framework, operator=operator)
@@ -513,6 +517,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
     from darnit.filtering import matches_filters, parse_tags_arg
 
@@ -527,6 +532,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 config = load_effective_config_by_name(args.framework)
         else:
