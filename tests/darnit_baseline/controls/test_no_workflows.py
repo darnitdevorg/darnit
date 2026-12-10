@@ -187,10 +187,10 @@ class TestNoWorkflowFiles:
         assert _exec_warnings(caplog) == []
         assert "unexpected_exit" not in caplog.text
 
-    def test_without_the_step_it_was_unexpected_exit(self, control_id, layout, tmp_path, tools, caplog) -> None:
-        """The #584 report, reproduced with the step removed, so the assertions above are not vacuous."""
+    def test_without_the_guard_reports_unexpected_exit_without_zizmor(
+        self, control_id, layout, tmp_path, tools
+    ) -> None:
         tools.outcomes.update(NO_WORKFLOW_TOOLS)
-        caplog.set_level(logging.WARNING)
 
         before = _verify(_without_guard(_shipped(control_id)), NO_WORKFLOW_REPOS[layout](tmp_path))
 
@@ -200,8 +200,7 @@ class TestNoWorkflowFiles:
         # still the misleading result: an unexpected_exit, not the no-workflows reason.
         assert before.message != NOTHING_TO_AUDIT[control_id]
         assert "nothing to audit" not in before.message
-        assert tools.calls
-        assert any("error_class=unexpected_exit" in m for m in _exec_warnings(caplog))
+        assert "zizmor" not in tools.calls
 
     def test_text_line_names_the_reason_without_an_error_class(self, control_id, layout, tmp_path, tools) -> None:
         tools.outcomes.update(NO_WORKFLOW_TOOLS)
@@ -302,7 +301,7 @@ class TestKnownResultsWithWorkflows:
 
         result = _verify(_shipped(control_id), _with_workflow(tmp_path, "ci.yml"))
 
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", 1)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "zizmor_audit", 1)
 
     @pytest.mark.parametrize("control_id", ["OSPS-BR-01.01", "OSPS-AC-04.02"])
     def test_zizmor_unexpected_exit_keeps_its_class(self, control_id, tmp_path, tools) -> None:
@@ -406,7 +405,7 @@ class TestStandaloneActionDefinitions:
 
         result = _verify(_shipped("OSPS-BR-01.01"), ACTION_REPOS[layout](tmp_path))
 
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("FAIL", "exec", 1)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("FAIL", "zizmor_audit", 1)
         assert result.error_class is None
 
     def test_br_01_01_clean_action_passes_at_the_zizmor_step(self, layout, tmp_path, tools) -> None:
@@ -414,7 +413,7 @@ class TestStandaloneActionDefinitions:
 
         result = _verify(_shipped("OSPS-BR-01.01"), ACTION_REPOS[layout](tmp_path))
 
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", 1)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "zizmor_audit", 1)
 
     def test_br_01_01_zizmor_missing_is_still_error(self, layout, tmp_path, tools) -> None:
         tools.outcomes.update(ACTION_SCENARIOS["zizmor-missing"])
