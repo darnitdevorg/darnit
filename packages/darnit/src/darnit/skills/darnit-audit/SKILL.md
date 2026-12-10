@@ -19,6 +19,9 @@ Register darnit's MCP server at user scope (`darnit install` does this by defaul
 
 Darnit's MCP server registers audit tools per implementation module. Look for available tools matching the pattern `audit_*` (e.g., `audit_openssf_baseline`, `audit_gittuf`). If the user specifies a framework by name, use that tool. If only one audit tool is available, use it. If multiple exist and the user didn't specify, list them and ask.
 
+If no `audit_*` MCP tool is available (the darnit MCP server is not registered or not reachable), **FAIL and stop immediately**. Do not fall back to running `darnit audit` on the CLI, parsing files manually, or guessing results. Tell the user that the `audit_*` MCP tool (e.g., `audit_openssf_baseline`) is not available because the darnit MCP server is not wired, and point them to:
+- `darnit install` (for Claude Code) or `darnit install --client <name>` (`codex`, `cursor`, `opencode`, `claude-desktop`).
+
 Common audit tools:
 - `audit_openssf_baseline` — OpenSSF Baseline (OSPS v2026.02.19)
 
@@ -65,4 +68,4 @@ Name the audited repository on every darnit call, the audit included: `owner` an
 
 ## Error handling
 
-If no audit tools are available, suggest checking that `darnit serve` is running and that an implementation package is installed (e.g., `pip install darnit-baseline`).
+If no darnit MCP tools are available, **FAIL and stop immediately** and point the user to `darnit install` (or `darnit install --client <name>` for `codex`, `cursor`, `opencode`, `claude-desktop`). If other darnit MCP tools are present but no `audit_*` tool is registered, tell the user that no implementation package is installed (e.g., `pip install darnit-baseline`) and stop.
