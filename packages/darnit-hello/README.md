@@ -23,15 +23,17 @@ src/darnit_hello/
 
 ```bash
 # From a darnit checkout
-pip install -e packages/darnit-hello
+uv sync
 
 # Confirm darnit discovers it
-darnit plan --framework hello
+uv run darnit plan --framework hello
 # → HELLO-01.01: ReadmeExists
 
 # Run the audit
-darnit audit --framework hello
+uv run darnit audit --framework hello
 ```
+
+Use `uv` here rather than `pip install -e packages/darnit-hello`. Plain `pip` installs the released `darnit-core` from PyPI instead of the one in your checkout, and until 0.2.0 is out darnit then finds no implementation for `hello`. `uv sync` installs both from the checkout.
 
 The audit reports `FAIL` if the repository has no top-level README. If it finds one, it reports `WARN` so a reviewer can check the contents.
 
