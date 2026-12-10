@@ -316,7 +316,7 @@ def assign_stride_for_cli_families(
             if file_imps:
                 union.update(file_imps)
         family.import_signatures = union
-        if family.members[0].framework == "argparse":
+        if family.members[0].framework in ("argparse", "click"):
             # Python discovery records top-level import names, so match whole modules.
             for modules, labels in _PYTHON_CLI_STRIDE:
                 if union.intersection(modules):

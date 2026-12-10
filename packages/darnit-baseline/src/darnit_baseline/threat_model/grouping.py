@@ -188,23 +188,31 @@ def family_key_for_path(file_path: str, command_root: str) -> str:
 def group_by_cli_family(
     entry_points: list[DiscoveredEntryPoint],
 ) -> list[CommandFamily]:
-    """Group argparse commands by declaring parser and Cobra commands by source layout."""
+    """Group Python commands by declaration and Cobra commands by source layout."""
     cobra_entries = []
-    argparse_groups: dict[tuple[Location, str], list[DiscoveredEntryPoint]] = defaultdict(list)
+    standalone = []
+    groups: dict[tuple[Location, str], list[DiscoveredEntryPoint]] = defaultdict(list)
     for ep in entry_points:
         if ep.kind != EntryPointKind.CLI_COMMAND:
             continue
-        if ep.cli_parent is None:
-            cobra_entries.append(ep)
+        if ep.cli_parent is not None:
+            groups[ep.cli_parent].append(ep)
+        elif ep.framework == "click":
+            standalone.append(ep)
         else:
-            argparse_groups[ep.cli_parent].append(ep)
+            cobra_entries.append(ep)
 
     families = _group_cobra_entries(cobra_entries)
-    for (parent, name), members in argparse_groups.items():
+    if standalone:
+        families.append(CommandFamily(
+            family_key="click:ungrouped", source_root="", display_name="ungrouped", members=standalone,
+        ))
+    for (parent, name), members in groups.items():
+        framework = members[0].framework
         path = Path(parent.file)
         directory = path.parent.as_posix()
         families.append(CommandFamily(
-            family_key=f"argparse:{quote(path.as_posix(), safe='')}:{parent.line}:{parent.column}",
+            family_key=f"{framework}:{quote(path.as_posix(), safe='')}:{parent.line}:{parent.column}",
             source_root="" if directory == "." else f"{directory}/",
             display_name=name, members=members,
         ))
