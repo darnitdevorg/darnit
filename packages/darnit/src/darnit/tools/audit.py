@@ -717,6 +717,113 @@ def judgment_audit(
     return results
 
 
+def package_version(dist_name: str) -> str:
+    """Return the installed version of *dist_name*, or ``'unknown'`` if unavailable."""
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _pkg_version
+
+    try:
+        return _pkg_version(dist_name) or "unknown"
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def package_project_url(dist_name: str, label: str = "Homepage") -> str:
+    """Return a ``Project-URL`` entry from *dist_name*'s package metadata.
+
+    Reads ``Project-URL`` headers (populated from ``[project.urls]`` in
+    ``pyproject.toml``) so no repository URI is hardcoded in Python code.
+    Returns ``""`` when the distribution or URL label is not found.
+    """
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import metadata as _pkg_metadata
+
+    try:
+        pkg_meta = _pkg_metadata(dist_name)
+    except PackageNotFoundError:
+        return ""
+
+    urls = pkg_meta.get_all("Project-URL") or []
+    target = label.lower()
+    fallback_url = ""
+    for entry in urls:
+        if "," not in entry:
+            continue
+        name, url = entry.split(",", 1)
+        url = url.strip()
+        if not fallback_url and url:
+            fallback_url = url
+        if name.strip().lower() == target and url:
+            return url
+    return fallback_url
+
+
+def _load_framework_toml_metadata(framework_name: str | None) -> dict[str, str]:
+    """Read structured spec metadata from the framework's TOML config, if available."""
+    if not framework_name:
+        return {}
+    try:
+        from darnit.config import load_framework_config
+
+        path = _get_framework_config_path(framework_name)
+        if not path or not path.is_file():
+            return {}
+        cfg = load_framework_config(path)
+        md = cfg.metadata
+        return {
+            "spec_name": getattr(md, "spec_name", None) or "",
+            "spec_version": getattr(md, "spec_version", None) or "",
+            "spec_url": getattr(md, "spec_url", None) or "",
+            "url": getattr(md, "url", None) or "",
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def build_provenance(
+    framework_name: str | None,
+    *,
+    implementation_package: str | None = None,
+) -> "Provenance":
+    """Build a :class:`~darnit.core.models.Provenance` from framework & package metadata.
+
+    Core never imports implementation packages directly; it discovers the
+    framework via :func:`framework_metadata` and reads distribution metadata
+    via ``importlib.metadata``.
+    """
+    from darnit.core.models import Provenance
+
+    meta = framework_metadata(framework_name)
+    toml_meta = _load_framework_toml_metadata(framework_name)
+
+    spec_name = toml_meta.get("spec_name") or meta.get("spec_name") or ""
+    spec_version = meta.get("spec_version") or toml_meta.get("spec_version") or "unknown"
+    spec_url = toml_meta.get("spec_url") or meta.get("spec_url") or ""
+
+    core_ver = package_version("darnit-core")
+    impl_ver = (
+        package_version(implementation_package)
+        if implementation_package
+        else (meta.get("version") or "unknown")
+    )
+    assessor_uri = ""
+    if implementation_package:
+        assessor_uri = package_project_url(implementation_package)
+    if not assessor_uri:
+        assessor_uri = package_project_url("darnit-core")
+
+    return Provenance(
+        spec_name=spec_name,
+        spec_version=spec_version,
+        spec_url=spec_url,
+        assessor_name=meta.get("name") or framework_name or "unknown",
+        assessor_uri=assessor_uri,
+        core_version=core_ver,
+        implementation_version=impl_ver,
+        generated_at=meta.get("generated_at") or "",
+    )
+
+
 def framework_metadata(framework_name: str | None) -> dict[str, str]:
     """Return the framework metadata block for the audit output header (issue #350).
 
@@ -737,6 +844,8 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
         - ``display_name``: human-readable name
         - ``version``: implementation version (e.g., "0.1.0")
         - ``spec_version``: upstream standard version (e.g., "OSPS v2026.02.19")
+        - ``spec_name``: optional upstream standard short name (e.g., "OSPS")
+        - ``spec_url``: optional canonical URL for this spec version
         - ``generated_at``: ISO-8601 UTC timestamp
     """
     from datetime import UTC, datetime
@@ -747,6 +856,8 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
         "display_name": "",
         "version": "",
         "spec_version": "",
+        "spec_name": "",
+        "spec_url": "",
         "generated_at": generated_at,
     }
     if not framework_name:
@@ -759,11 +870,14 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
         return fallback
     if impl is None:
         return fallback
+    toml_meta = _load_framework_toml_metadata(framework_name)
     return {
         "name": getattr(impl, "name", framework_name) or framework_name,
         "display_name": getattr(impl, "display_name", "") or "",
         "version": getattr(impl, "version", "") or "",
         "spec_version": getattr(impl, "spec_version", "") or "",
+        "spec_name": toml_meta.get("spec_name", ""),
+        "spec_url": toml_meta.get("spec_url", ""),
         "generated_at": generated_at,
     }
 
@@ -1337,6 +1451,7 @@ def format_results_markdown(
     framework_name: str | None = None,
     audit_metadata: dict[str, Any] | None = None,
     target: str | None = None,
+    provenance: Any | None = None,
 ) -> str:
     """Format audit results as Markdown.
 
@@ -1371,13 +1486,26 @@ def format_results_markdown(
     """
     meta = framework_metadata(framework_name)
     header_lines = [f"# {report_title}", ""]
-    if meta.get("display_name") or meta.get("name"):
+    fw_display = meta.get("display_name") or (
+        provenance.assessor_name if provenance is not None else meta.get("name")
+    )
+    fw_version = (
+        provenance.implementation_version
+        if provenance is not None and provenance.implementation_version
+        else meta.get("version", "")
+    )
+    spec_ver = (
+        provenance.spec_version
+        if provenance is not None and provenance.spec_version
+        else meta.get("spec_version", "")
+    )
+    if fw_display:
         header_lines.append(
-            f"**Framework:** {meta.get('display_name') or meta['name']}"
-            + (f" v{meta['version']}" if meta.get("version") else "")
+            f"**Framework:** {fw_display}"
+            + (f" v{fw_version}" if fw_version and fw_version != "unknown" else "")
         )
-    if meta.get("spec_version"):
-        header_lines.append(f"**Spec Version:** {meta['spec_version']}")
+    if spec_ver and spec_ver != "unknown":
+        header_lines.append(f"**Spec Version:** {spec_ver}")
     # No wall-clock time in the report: the same results must render to the
     # same bytes (#436). The JSON and SARIF metadata still carry generated_at.
     lines = [

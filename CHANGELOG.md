@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Add structured `spec_name` and `spec_url` metadata fields to `FrameworkMetadata` and `openssf-baseline.toml`, capture a single `Provenance` object at audit time on `AuditResult` for all output formatters (Markdown, SARIF, and attestation predicates), read `assessor.uri` from `importlib.metadata` `Project-URL`, record `assessor.components` (`darnit-core` and `darnit-baseline`), and refuse to sign attestations when provenance metadata is incomplete (Refs #494).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).

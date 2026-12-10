@@ -1155,11 +1155,29 @@ class FrameworkMetadata(BaseModel):
     display_name: str  # e.g., "OpenSSF Baseline"
     version: str  # e.g., "0.1.0"
     schema_version: str = "0.1.0-alpha"  # TOML config format version
-    spec_version: str | None = None  # e.g., "OSPS v2025.10.10"
+    spec_name: str | None = None  # e.g., "OSPS"
+    spec_version: str | None = None  # e.g., "OSPS v2026.02.19"
+    spec_url: str | None = None  # Canonical URL for this spec version
     description: str | None = None
     url: str | None = None  # Link to spec
 
     model_config = ConfigDict(extra="allow")
+
+    @model_validator(mode="after")
+    def validate_spec_fields(self) -> "FrameworkMetadata":
+        """Validate consistency across structured spec metadata fields."""
+        if self.spec_name is not None:
+            if not self.spec_name.strip():
+                raise ValueError("spec_name must not be empty when specified")
+            if self.spec_version and not self.spec_version.startswith(self.spec_name):
+                raise ValueError(
+                    f"spec_version {self.spec_version!r} does not match spec_name {self.spec_name!r}"
+                )
+        if self.spec_url is not None and not (
+            self.spec_url.startswith("https://") or self.spec_url.startswith("http://")
+        ):
+            raise ValueError(f"spec_url must be an http(s) URL, got {self.spec_url!r}")
+        return self
 
 
 # =============================================================================

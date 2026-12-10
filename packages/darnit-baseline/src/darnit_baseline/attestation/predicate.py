@@ -30,10 +30,24 @@ The summary and each level add ``pending``, ``pass_candidates``,
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Optional
 
-from darnit.tools.audit import calculate_compliance, framework_metadata
+from darnit.tools.audit import build_provenance, calculate_compliance
 
 if TYPE_CHECKING:
     from darnit.config.schema import ProjectConfig
+    from darnit.core.models import Provenance
+
+
+def _bare_spec_version(spec_version: str, spec_name: str = "") -> str:
+    """Extract the bare version number from a display spec_version string."""
+    v = spec_version
+    if spec_name and v.startswith(spec_name):
+        v = v[len(spec_name) :]
+    else:
+        v = v.replace("OSPS", "")
+    v = v.strip()
+    if v.startswith("v"):
+        v = v[1:].strip()
+    return v or "unknown"
 
 
 def build_assessment_predicate(
@@ -47,6 +61,7 @@ def build_assessment_predicate(
     adapters_used: list[str],
     trust: dict[str, Any] | None = None,
     repository_url: str | None = None,
+    provenance: Optional["Provenance"] = None,
 ) -> dict[str, Any]:
     """Build the assessment attestation predicate.
 
@@ -155,23 +170,26 @@ def build_assessment_predicate(
     if excluded:
         config_section["excluded_controls"] = excluded
 
-    meta = framework_metadata("openssf-baseline")
-    from importlib.metadata import version as _pkg_version
-
-    tool_version = _pkg_version("darnit-baseline")
-
-    spec_raw = meta.get("spec_version")
-    if not spec_raw:
+    prov = provenance or build_provenance(
+        "openssf-baseline", implementation_package="darnit-baseline"
+    )
+    if not prov.spec_version or prov.spec_version == "unknown":
         raise ValueError("Framework 'openssf-baseline' metadata missing spec_version")
-    baseline_version = spec_raw.replace("OSPS", "").replace("v", "").strip()
-    baseline_slug = baseline_version.replace(".", "-")
-    spec_url = f"https://baseline.openssf.org/versions/{baseline_slug}"
+    baseline_version = _bare_spec_version(prov.spec_version, prov.spec_name)
+    spec_url = prov.spec_url
+    if not spec_url:
+        baseline_slug = baseline_version.replace(".", "-")
+        spec_url = f"https://baseline.openssf.org/versions/{baseline_slug}"
 
     predicate = {
         "assessor": {
-            "name": meta["name"],
-            "version": tool_version,
-            "uri": "https://github.com/darnitdevorg/darnit",
+            "name": prov.assessor_name,
+            "version": prov.implementation_version or "unknown",
+            "uri": prov.assessor_uri,
+            "components": {
+                "darnit-core": prov.core_version or "unknown",
+                "darnit-baseline": prov.implementation_version or "unknown",
+            },
         },
         "timestamp": datetime.now(UTC).isoformat(),
         "baseline": {"version": baseline_version, "specification": spec_url},

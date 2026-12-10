@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from darnit.core.logging import get_logger
 
 from .predicate import build_assessment_predicate
-from .signing import ATTESTATION_AVAILABLE, sign_attestation
+from .signing import ATTESTATION_AVAILABLE, ATTESTATION_INSTALL_HINT, sign_attestation
 
 if TYPE_CHECKING:
     from darnit.core.models import AuditResult
@@ -84,6 +84,7 @@ def generate_attestation_from_results(
         repository_url = f"https://github.com/{audit_result.owner}/{audit_result.repo}"
 
     # Build the predicate
+    provenance = getattr(audit_result, "provenance", None)
     predicate = build_assessment_predicate(
         owner=audit_result.owner,
         repo=audit_result.repo,
@@ -95,18 +96,32 @@ def generate_attestation_from_results(
         adapters_used=["builtin"],
         trust=trust if isinstance(trust, dict) else None,
         repository_url=repository_url,
+        provenance=provenance,
     )
 
     predicate_type = BASELINE_PREDICATE_TYPE
     subject_name = f"git+{repository_url}"
 
     if sign:
+        missing_fields = _incomplete_signing_metadata(predicate)
+        if missing_fields:
+            unsigned = build_unsigned_statement(
+                subject_name, audit_result.commit, predicate_type, predicate
+            )
+            return json.dumps({
+                "error": (
+                    "Refusing to sign attestation with incomplete provenance metadata: "
+                    + ", ".join(missing_fields)
+                ),
+                "unsigned_statement": unsigned,
+            }, indent=2)
+
         if not ATTESTATION_AVAILABLE:
             unsigned = build_unsigned_statement(
                 subject_name, audit_result.commit, predicate_type, predicate
             )
             return json.dumps({
-                "error": "Signing requires optional dependencies. Install with: pip install darnit-core[attestation]",
+                "error": f"Signing requires optional dependencies. Install with: {ATTESTATION_INSTALL_HINT}",
                 "unsigned_statement": unsigned
             }, indent=2)
 
@@ -178,6 +193,23 @@ def generate_attestation_from_results(
             }, indent=2)
 
     return f"✅ Attestation saved to: {output_path}\n\n{output}"
+
+
+def _incomplete_signing_metadata(predicate: dict[str, Any]) -> list[str]:
+    """Return missing or placeholder provenance fields that must block signing."""
+    assessor = predicate.get("assessor") or {}
+    components = assessor.get("components") or {}
+    baseline = predicate.get("baseline") or {}
+    checks = {
+        "assessor.name": assessor.get("name"),
+        "assessor.version": assessor.get("version"),
+        "assessor.uri": assessor.get("uri"),
+        "assessor.components.darnit-core": components.get("darnit-core"),
+        "assessor.components.darnit-baseline": components.get("darnit-baseline"),
+        "baseline.version": baseline.get("version"),
+        "baseline.specification": baseline.get("specification"),
+    }
+    return [k for k, v in checks.items() if not v or v == "unknown"]
 
 
 __all__ = [

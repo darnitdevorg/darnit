@@ -42,11 +42,13 @@ def _load_framework_config():
 
 @lru_cache(maxsize=1)
 def _baseline_spec_url(spec_version: str | None = None) -> str:
-    """Derive specification URL from spec_version string."""
-    if not spec_version:
-        from darnit.tools.audit import framework_metadata
+    """Return canonical specification URL from framework metadata."""
+    from darnit.tools.audit import framework_metadata
 
-        meta = framework_metadata("openssf-baseline")
+    meta = framework_metadata("openssf-baseline")
+    if meta.get("spec_url"):
+        return meta["spec_url"]
+    if not spec_version:
         spec_version = meta.get("spec_version")
         if not spec_version:
             raise ValueError("Framework 'openssf-baseline' metadata missing spec_version")
@@ -169,10 +171,9 @@ def _tool_version() -> str:
     return _pkg_version("darnit-baseline")
 
 
-# Tool information
+# Tool information fallback
 TOOL_INFO_URI = "https://baseline.openssf.org/"
 TOOL_NAME = "openssf-baseline"
-TOOL_VERSION = _tool_version()
 
 
 # Status to SARIF level mapping
@@ -229,20 +230,21 @@ def generate_sarif_audit(
         )
         sarif_results.append(sarif_result)
 
-    # Issue #350: source spec_version from the framework implementation so
-    # the SARIF report carries provenance that a reader can diff against
-    # the standard version it was evaluated against.
-    from darnit.tools.audit import framework_metadata
+    # Issue #350 / #494: read from captured AuditResult.provenance when present,
+    # otherwise build provenance from framework and package metadata.
+    from darnit.tools.audit import build_provenance
 
-    meta = framework_metadata("openssf-baseline")
+    prov = getattr(audit_result, "provenance", None) or build_provenance(
+        "openssf-baseline", implementation_package="darnit-baseline"
+    )
     driver: dict[str, Any] = {
-        "name": meta["name"],
-        "version": _tool_version(),
-        "informationUri": TOOL_INFO_URI,
+        "name": prov.assessor_name or TOOL_NAME,
+        "version": prov.implementation_version or _tool_version(),
+        "informationUri": prov.assessor_uri or TOOL_INFO_URI,
         "rules": rules,
     }
-    if meta.get("spec_version"):
-        driver["semanticVersion"] = meta["spec_version"]
+    if prov.spec_version and prov.spec_version != "unknown":
+        driver["semanticVersion"] = prov.spec_version
 
     # Build the complete SARIF document
     sarif = {
@@ -261,10 +263,12 @@ def generate_sarif_audit(
                 "owner": audit_result.owner,
                 "repo": audit_result.repo,
                 "level": audit_result.level,
-                "framework": meta.get("name", ""),
-                "framework_version": meta.get("version", ""),
-                "spec_version": meta.get("spec_version", ""),
-                "generated_at": meta.get("generated_at", ""),
+                "framework": prov.assessor_name,
+                "framework_version": prov.implementation_version,
+                "core_version": prov.core_version,
+                "spec_version": prov.spec_version,
+                "spec_url": prov.spec_url,
+                "generated_at": prov.generated_at,
                 "compliance": {
                     f"level{lvl}": compliant
                     for lvl, compliant in (audit_result.level_compliance or {}).items()
