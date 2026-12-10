@@ -234,6 +234,35 @@ class TestGhCliGracefulDegradation:
         assert "working directory" in result.message.lower()
 
     @patch("subprocess.run")
+    def test_exec_handler_does_not_blame_valid_working_directory_for_command_error(
+        self, mock_run, tmp_path
+    ):
+        """A command error with a usable working directory is command-focused."""
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        command = ["not-executable"]
+        mock_run.side_effect = PermissionError(13, "Permission denied")
+        ctx = HandlerContext(
+            local_path=str(tmp_path),
+            owner="testorg",
+            repo="testrepo",
+            default_branch="main",
+            control_id="TEST-GH-05",
+        )
+        config = {
+            "handler": "exec",
+            "command": command,
+        }
+
+        result = exec_handler(config, ctx)
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert result.evidence == {"command": command}
+        assert "not-executable" in result.message
+        assert "working directory" not in result.message.lower()
+
+    @patch("subprocess.run")
     def test_exec_handler_returns_error_on_nonzero_exit(self, mock_run):
         """When `gh` returns non-zero (not authenticated), handler handles it."""
         from darnit.sieve.builtin_handlers import exec_handler
