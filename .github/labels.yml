@@ -65,6 +65,17 @@
   color: "#008672"
   description: "Extra attention is needed"
 
+# Contribution ladder (#941): scripts/assign_check.py reads these on `/assign`.
+- name: "difficulty: easy"
+  color: "#c2e0c6"
+  description: "Open to everyone"
+- name: "difficulty: medium"
+  color: "#fbca04"
+  description: "Suggested after 5 completed easy issues"
+- name: "difficulty: hard"
+  color: "#d93f0b"
+  description: "Suggested after 10 completed medium issues"
+
 # Dependency updates (applied by .github/dependabot.yml)
 - name: "dependencies"
   color: "#0366d6"
