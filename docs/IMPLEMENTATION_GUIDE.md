@@ -212,7 +212,7 @@ version = "0.1.0"
 description = "My Compliance Standard checks for darnit"
 requires-python = ">=3.11"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 [project.entry-points."darnit.implementations"]
