@@ -243,7 +243,7 @@ class TestMultiFrameworkCliGroupingAndSarif:
 
 class TestMixedPhase2Rendering:
     def test_markdown_json_and_sarif_include_all_shapes(self) -> None:
-        root = FIXTURES / "go_mixed_phase2"
+        root = FIXTURES / "go_mixed"
         result = discover_all(root)
         ranked = rank_findings(result.findings)
         emitted, overflow = apply_cap(ranked, max_findings=50)
