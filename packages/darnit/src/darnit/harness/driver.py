@@ -630,7 +630,9 @@ class HarnessRun:
         try:
             from darnit.config.context_storage import get_pending_context
 
-            return list(get_pending_context(self.local_path, target=self.target))
+            return list(
+                get_pending_context(self.local_path, target=self.target, framework_name=self.framework_name)
+            )
         except Exception as exc:
             logger.debug("get_pending_context failed: %s", exc)
             return []
