@@ -31,6 +31,13 @@ def _run(stdout: str = "", stderr: str = "", returncode: int = 0):
 
 
 class TestInvocation:
+    def test_uses_utf8_with_replacement_for_subprocess_output(self) -> None:
+        with _run(_included("HTTP/2.0 200 OK", "{}")) as run:
+            gh_api_write("PUT", ENDPOINT, {})
+
+        assert run.call_args.kwargs["encoding"] == "utf-8"
+        assert run.call_args.kwargs["errors"] == "replace"
+
     def test_sends_json_on_stdin(self) -> None:
         payload = {
             "enforce_admins": True,
