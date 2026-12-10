@@ -2160,7 +2160,7 @@ The darnit framework package SHALL NOT contain code, modules, or string literals
 
 ### 10.6 Conformance Contract
 
-Every consumer of darnit audit results (the MCP audit tool, the harness, and a coding agent running a darnit skill) SHALL report each control in the shape defined by `darnit.conformance.ControlResult`. The conformance suite in `tests/darnit/conformance/` checks a consumer against that shape and against a reference path, and records the run as a `darnit.conformance.ConformanceReport`.
+The MCP audit tool and the harness SHALL report each control in the shape defined by `darnit.conformance.ControlResult`. A coding agent running a darnit skill reports a Markdown summary instead; Tier 2 checks the control IDs, statuses and counts in that summary (see below). The conformance suite in `tests/darnit/conformance/` checks a consumer against that shape and against a reference path, and records the run as a `darnit.conformance.ConformanceReport`.
 
 #### Requirement: Per-control results follow the contract
 - **WHEN** a consumer reports an audit
