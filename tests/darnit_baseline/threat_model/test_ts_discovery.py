@@ -721,6 +721,49 @@ class TestOpengrepEnrichment:
 
 
 class TestDiscoverAllOrchestrator:
+    @pytest.mark.parametrize("form", ["relative", "absolute", "relative_posix", "absolute_posix", "dot_relative"])
+    def test_opengrep_matches_scanned_path(self, tmp_path, monkeypatch, form):
+        from darnit_baseline.threat_model import ts_discovery
+
+        relative = Path("web app") / "routes.py"
+        path = tmp_path / relative
+        path.parent.mkdir()
+        path.write_text("from flask import Flask\napp = Flask(__name__)\n@app.get('/')\ndef home(): return 'ok'\n")
+        reported = {
+            "relative": str(relative),
+            "absolute": str(path),
+            "relative_posix": relative.as_posix(),
+            "absolute_posix": path.as_posix(),
+            "dot_relative": "./" + relative.as_posix(),
+        }[form]
+        record = {"check_id": "test.route", "path": reported, "start": {"line": 3, "col": 1}}
+        monkeypatch.setattr(
+            ts_discovery, "_run_opengrep_enrichment", lambda root: OpengrepResult(available=True, findings=[record])
+        )
+
+        result = discover_all(tmp_path)
+        assert len(result.entry_points) == 1
+        (finding,) = result.findings
+        assert finding.query_id == "test.route"
+        assert finding.primary_location.file == "web app/routes.py"
+        assert "@app.get('/')" in finding.code_snippet.lines
+
+    @pytest.mark.skipif(Path("a\\b").as_posix() != "a\\b", reason="Requires literal backslashes in filenames")
+    def test_opengrep_preserves_literal_backslashes(self, tmp_path, monkeypatch):
+        from darnit_baseline.threat_model import ts_discovery
+
+        (tmp_path / "a").mkdir()
+        (tmp_path / "a/b.py").write_text("nested = True\n")
+        (tmp_path / r"a\b.py").write_text("literal = True\n")
+        record = {"check_id": "test.path", "path": r"./a\b.py"}
+        monkeypatch.setattr(
+            ts_discovery, "_run_opengrep_enrichment", lambda root: OpengrepResult(available=True, findings=[record])
+        )
+
+        (finding,) = discover_all(tmp_path).findings
+        assert finding.primary_location.file == r"a\b.py"
+        assert "literal = True" in finding.code_snippet.lines
+
     def test_reports_file_scan_stats(self, tmp_path: Path) -> None:
         (tmp_path / "a.py").write_text("pass\n")
         (tmp_path / "b.md").write_text("# readme\n")
