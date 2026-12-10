@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,8 @@ model = "claude-sonnet-5"
 
     assert str(cfg.resolve()) in out
     assert hashlib.sha256(cfg.read_bytes()).hexdigest() in out
-    assert "permission check: passed" in out
+    expected_permission_check = "not_checkable" if os.name == "nt" else "passed"
+    assert f"permission check: {expected_permission_check}" in out
     assert '"$SCANNER_TOKEN"' in out
     assert "[redacted]" in out
     assert "sk-not-a-reference" not in out
