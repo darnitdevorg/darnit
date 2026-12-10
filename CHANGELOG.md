@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
+  experiment's command under Witness in a clean clone of its commit and records a signed run in
+  `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock
+  (dpkg, Python and pip package versions, from Witness's trace). Runs are signed keyless with
+  Sigstore by default (the certificate names the signer's email and is logged in Rekor), or with
+  `--key`, always with an RFC 3161 timestamp. `verify` checks a run against its Witness attestation
+  and the signer the verifier names (`--pubkey`, or `--identity` and `--issuer`; required, never
+  taken from the bundle), and is also the read-only MCP tool `verify_amber_run`. `rerun` verifies a
+  run, asks before running, rebuilds its environment as a Docker image (Debian and Ubuntu runs) or
+  uses `--host-environment`, runs the command again, and grades `drift` when an output or the exit
+  code changed. New control RE-02.03 (`repro_run_verified`) passes when a run of the audited commit
+  verifies and was signed by a trusted key or identity; RE-02.01 reads network evidence from
+  verified runs.
 - `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
 - Operator configuration supports `[llm] base_url` to direct model judgments to local or custom OpenAI-compatible endpoints (Ollama, LM Studio, vLLM) via OpenAI Chat Completions (while hosted OpenAI continues using the Responses API). When configured, the provider API key is optional, preflight checks endpoint reachability fast (<2s), ambient environment base URL variables are ignored, and every judgment records `llm_endpoint` and `llm_endpoint_kind` in its evidence (fixes #764).
 

@@ -1,0 +1,95 @@
+"""The environment lock (packages, unresolved files) and the Dockerfile it renders."""
+
+from __future__ import annotations
+
+import pytest
+from darnit_amber import environment
+from darnit_amber.utils import RunError
+
+
+def test_a_lock_names_packages_and_keeps_only_unknown_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(environment, "_dpkg_query", lambda *a: [])  # no system packages
+    venv = tmp_path.resolve() / "venv"
+    site = venv / "lib/python3.12/site-packages"
+    (site / "foo-1.0.dist-info").mkdir(parents=True)
+    (site / "foo-1.0.dist-info/METADATA").write_text("Name: foo\nVersion: 1.0\n")
+    (site / "foo-1.0.dist-info/RECORD").write_text("foo/__init__.py,,\n")
+    (venv / "pyvenv.cfg").write_text("home = /opt/py/bin\nversion_info = 3.12.4\n")
+
+    opened = [str(venv / "pyvenv.cfg"), str(site / "foo/__init__.py"), "/usr/share/zoneinfo/UTC"]
+    trace = {"processes": [{"openedfiles": {path: {"sha256": "x"} for path in opened}}]}
+    lock = environment.build_lock(trace, tmp_path / "checkout", set(), {})
+
+    assert [(s["resolver"], s["name"], s["version"]) for s in lock["sources"]] == [
+        ("python", "python", "3.12.4"),
+        ("pypi", "foo", "1.0"),
+    ]
+    assert list(lock["unresolved"]) == ["/usr/share/zoneinfo/UTC"]
+
+
+def test_a_dockerfile_installs_the_locked_versions():
+    lock = {
+        "platform": {"os": "linux", "arch": "amd64"},
+        "os_release": {"id": "debian", "version_id": "12"},
+        "env": {},
+        "sources": [
+            {"resolver": "dpkg", "name": "libc6", "version": "2.36"},
+            {"resolver": "python", "name": "python", "version": "3.12.4", "venv": "/v", "system": False},
+            {"resolver": "pypi", "name": "numpy", "version": "1.26.4", "site": "/v/lib/python3.12/site-packages"},
+        ],
+    }
+    text = environment.dockerfile(lock)
+    assert "FROM docker.io/library/debian:12" in text
+    assert "libc6=2.36" in text and "-p 3.12.4" in text and "numpy==1.26.4" in text
+
+
+def _plain_lock(**changes):
+    lock = {
+        "platform": {"os": "linux", "arch": "amd64"},
+        "os_release": {"id": "debian", "version_id": "12"},
+        "env": {"TZ": "UTC"},
+        "sources": [{"resolver": "dpkg", "name": "libc6", "version": "2.36"}],
+    }
+    for path, value in changes.items():
+        *parents, last = path.split(".")
+        target = lock
+        for part in parents:
+            target = target[int(part)] if isinstance(target, list) else target[part]
+        target[last] = value
+    return lock
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"os_release.id": "debian:12\nRUN echo injected\n#"},
+        {"os_release.version_id": "12\nRUN echo injected"},
+        {"platform.arch": "amd64\nRUN echo injected"},
+        {"env": {"TZ\nRUN echo injected\nENV X": "1"}},
+        {"sources": [{"resolver": "dpkg", "name": "libc6\nRUN echo injected", "version": "2.36"}]},
+        {"sources": [{"resolver": "dpkg", "name": "libc6", "version": "2.36'\nRUN echo injected"}]},
+        {"sources": [{"resolver": "pypi", "name": "numpy", "version": "1\nRUN x", "site": "/v/site-packages"}]},
+        {"sources": [{"resolver": "python", "name": "python", "version": "3.12", "venv": "/v\nRUN x"}]},
+    ],
+)
+def test_a_lock_that_would_add_dockerfile_instructions_is_refused(change):
+    """Statement values reach the Dockerfile only if they are plain (review of 2026-11-27)."""
+    environment.dockerfile(_plain_lock())  # the plain lock renders
+    with pytest.raises(RunError, match="is not one the image can be built from"):
+        environment.dockerfile(_plain_lock(**change))
+
+
+def test_env_values_stay_on_their_line():
+    text = environment.dockerfile(_plain_lock(env={"MSG": "a\nRUN echo injected"}))
+    assert "RUN echo injected" not in text.splitlines()
+
+
+@pytest.mark.parametrize("distribution", ["rhel", "fedora", "alpine"])
+def test_a_distribution_no_resolver_covers_is_refused(distribution):
+    """Only dpkg packages are resolved, so only Debian and Ubuntu rebuild as an image (review of 2026-12-08)."""
+    lock = _plain_lock(**{"os_release.id": distribution, "os_release.version_id": "10.3"})
+    with pytest.raises(RunError, match="--host-environment"):
+        environment.dockerfile(lock)
+    assert "FROM docker.io/library/ubuntu:24.04" in environment.dockerfile(
+        _plain_lock(**{"os_release.id": "ubuntu", "os_release.version_id": "24.04"})
+    )
