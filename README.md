@@ -23,7 +23,7 @@ This repository includes an MCP (Model Context Protocol) server for AI assistant
 - **Attestation Generation**: Create cryptographically signed in-toto attestations
 - **STRIDE Threat Modeling**: (Alpha) Built-in security threat analysis — works best on Python web services (Flask, FastAPI, Django, MCP servers); Go/JavaScript and CLI tools have limited coverage today. See [Coverage scope](#threat-model-coverage-scope) below. To be used for basic drafting only.
 - **CEL Expressions**: Flexible pass logic using Common Expression Language
-- **Plugin Verification**: Sigstore-based plugin signing and verification
+- **Plugin Allow-List**: Operator configuration chooses which installed plugins darnit loads
 
 ## Included Implementation: OpenSSF Baseline
 
