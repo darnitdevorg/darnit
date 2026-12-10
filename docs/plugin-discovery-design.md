@@ -380,7 +380,7 @@ name = "darnit-plugins"
 version = "0.1.0"
 description = "Common adapters for darnit compliance frameworks"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 [project.entry-points."darnit.check_adapters"]
