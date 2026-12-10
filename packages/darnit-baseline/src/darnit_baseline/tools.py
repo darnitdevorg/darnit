@@ -37,6 +37,7 @@ OSPS_REMEDIATION_MAP: dict = {
     "bulk_description": "Auto-fix multiple compliance issues at once",
     "branch_name": "fix/openssf-baseline",
     "framework_name": "OpenSSF Baseline",
+    "pending_data_tool": "get_pending_data",
 }
 
 
@@ -1901,6 +1902,7 @@ def audit_org(
         summary=summary,
         compliance=compliance,
         level=level,
+        remediation_map=OSPS_REMEDIATION_MAP,
         framework_name="openssf-baseline",
         audit_metadata={
             k: result[k]
