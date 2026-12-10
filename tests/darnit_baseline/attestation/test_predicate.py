@@ -131,9 +131,14 @@ class TestBuildAssessmentPredicate:
         )
 
         levels = predicate["levels"]
-        # Level 1 has 1 fail, so not compliant
+        # Level 1 has 1 fail, so not compliant. Level 2's own control passed;
+        # it stays non-compliant because level 1 did (#960).
         assert levels["1"]["compliant"] is False
         assert levels["1"]["failed"] == 1
+        assert levels["2"]["compliant"] is False
+        assert levels["2"]["passed"] == 1
+        assert levels["3"]["compliant"] is False
+        assert predicate["summary"]["level_achieved"] == 0
 
     @pytest.mark.unit
     def test_controls_list(self, sample_results):
