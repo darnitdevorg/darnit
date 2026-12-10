@@ -272,6 +272,42 @@ def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monk
     assert data["mcp"]["servers"]["darnit"]["type"] == "local"
 
 
+@pytest.mark.parametrize(("client", "filename"), [("claude-code", ".claude.json"), ("cursor", ".cursor/mcp.json")])
+@pytest.mark.parametrize("has_backup", [False, True])
+@pytest.mark.parametrize("response", ["n", "", "y", None], ids=["decline", "default", "accept", "force"])
+def test_install_overwrite_backup(tmp_path, monkeypatch, client, filename, has_backup, response):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    settings = tmp_path / filename
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    original = '{"mcpServers": {"darnit": {"command": "old"}}}\n'
+    settings.write_text(original)
+    backup = settings.with_suffix(settings.suffix + ".bak")
+    previous_backup = '{"mcpServers": {}}\n'
+    if has_backup:
+        backup.write_text(previous_backup)
+
+    def answer(_prompt):
+        assert response is not None, "--force must not prompt"
+        return response
+
+    monkeypatch.setattr("builtins.input", answer)
+    args = ["install", "--client", client, "--mcp-only"]
+    if response is None:
+        args.append("--force")
+    exit_code = main(args)
+
+    if response in ("n", ""):
+        assert exit_code == 1
+        assert settings.read_text() == original
+        assert backup.exists() == has_backup
+        if has_backup:
+            assert backup.read_text() == previous_backup
+    else:
+        assert exit_code == 0
+        assert backup.read_text() == original
+        assert json.loads(settings.read_text())["mcpServers"]["darnit"]["command"] == "uvx"
+
+
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
 

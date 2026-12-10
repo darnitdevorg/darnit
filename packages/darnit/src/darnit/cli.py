@@ -1129,9 +1129,6 @@ def cmd_install(args: argparse.Namespace) -> int:
                 logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
                 return 1
 
-            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
-            shutil.copy2(settings_path, backup_path)
-
         mcp_servers = config.setdefault("mcpServers", {})
 
         if "darnit" in mcp_servers and not args.force:
@@ -1139,6 +1136,10 @@ def cmd_install(args: argparse.Namespace) -> int:
             if response not in {"y", "yes"}:
                 logger.info("Install cancelled.")
                 return 1
+
+        if settings_path.exists():
+            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+            shutil.copy2(settings_path, backup_path)
 
         mcp_servers["darnit"] = darnit_entry
 

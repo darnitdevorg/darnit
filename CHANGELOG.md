@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
 - `remediate_community_spec` adds the CSL-06.01 governance links to an existing `README.adoc` (in AsciiDoc link syntax) or bare `README` instead of planning a new `README.md` beside it, so the remediation edits every README the check reads (fixes #957).
 - The threat model works with `tree-sitter-language-pack` 1.8.1 and 2.x, not only 1.5 to 1.6.2: it takes only grammars from the pack and parses with py-tree-sitter's own `Parser`, so the pack's new binding (a `root_node` method, nodes without `type` or `text`, no `get_parser` in 2.x) does not reach the pipeline, and source is always parsed as bytes so node offsets index the file. The dependency is now `>=1.5,!=1.6.3,!=1.8.0,!=1.9.*,<3`; 1.8.0 and 1.9.x return a grammar py-tree-sitter cannot use and are refused with an explicit error. CI runs the threat model tests on 1.8.1 and 2.1.0 (fixes #268).
