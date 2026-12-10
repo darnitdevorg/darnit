@@ -856,6 +856,22 @@ class TestRegexHandler:
             if outside_file.exists():
                 outside_file.unlink()
 
+    def test_regex_results_use_posix_separators(self, tmp_path, ctx):
+        """results[].file uses POSIX '/' separators even for nested globs."""
+        template_dir = tmp_path / ".github" / "ISSUE_TEMPLATE"
+        template_dir.mkdir(parents=True)
+        (template_dir / "bug_report.md").write_text("name: Bug Report\n")
+
+        res = regex_handler(
+            {"files": [".github/ISSUE_TEMPLATE/*.md"], "pattern": "Bug Report"},
+            ctx,
+        )
+        assert res.status == HandlerResultStatus.PASS
+        results = res.evidence["results"]
+        assert results
+        assert all("\\" not in r["file"] for r in results)
+        assert any(r["file"].endswith(".github/ISSUE_TEMPLATE/bug_report.md") for r in results)
+
 
 # =============================================================================
 # regex_handler — depth-limited file discovery

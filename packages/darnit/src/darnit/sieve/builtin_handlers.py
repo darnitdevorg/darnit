@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import subprocess
+from pathlib import Path
 from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
@@ -1157,6 +1158,7 @@ def _regex_match_files(
         except OSError:
             continue
 
+        normalized_fpath = Path(fpath).as_posix()
         for pname, pregex in patterns.items():
             matches = re.findall(pregex, content, re.MULTILINE | re.IGNORECASE)
             match_count = len(matches)
@@ -1164,7 +1166,7 @@ def _regex_match_files(
 
             all_results.append(
                 {
-                    "file": fpath,
+                    "file": normalized_fpath,
                     "pattern_name": pname,
                     "pattern": pregex,
                     "match_count": match_count,
