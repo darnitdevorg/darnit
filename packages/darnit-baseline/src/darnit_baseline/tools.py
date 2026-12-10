@@ -198,6 +198,8 @@ def audit_openssf_baseline(
     from darnit.tools.audit import (
         audit_report_metadata,
         calculate_compliance,
+        count_controls_per_level,
+        describe_audit_filter,
         format_results_markdown,
         run_sieve_audit,
     )
@@ -231,6 +233,7 @@ def audit_openssf_baseline(
     # Load controls filtered by level
     controls = load_controls_from_effective(config)
     controls = [c for c in controls if c.level <= level]
+    controls_per_level = count_controls_per_level(controls)
 
     # Apply profile filtering if specified
     if profile:
@@ -262,6 +265,14 @@ def audit_openssf_baseline(
             tags_list = [tags]
         else:
             tags_list = list(tags)
+
+    # Issue #981: a filtered audit assesses no level, so it cannot be attested.
+    audit_filter = describe_audit_filter(tags_list, profile)
+    if attest and audit_filter:
+        return (
+            f"❌ Error: attest=True needs an unfiltered audit; this audit is filtered by {audit_filter}. "
+            "A filtered audit assesses no level. Run the audit without tags or profile to attest."
+        )
 
     default_branch = _detect_default_branch(repo_path)
 
@@ -326,14 +337,14 @@ def audit_openssf_baseline(
     elif output_format == "sarif":
         from darnit_baseline.formatters.sarif import generate_sarif_audit
 
-        compliance = calculate_compliance(results, level)
+        compliance = calculate_compliance(results, level, filtered=audit_filter is not None)
         audit_result = _build_audit_result(
             owner or "", repo or "", repo_path, level,
             default_branch, results, summary, compliance,
         )
         output = json.dumps(generate_sarif_audit(audit_result), indent=2)
     else:
-        compliance = calculate_compliance(results, level)
+        compliance = calculate_compliance(results, level, filtered=audit_filter is not None)
         output = format_results_markdown(
             owner=owner,
             repo=repo,
@@ -347,6 +358,8 @@ def audit_openssf_baseline(
             framework_name="openssf-baseline",
             audit_metadata=metadata,
             target=target,
+            audit_filter=audit_filter,
+            controls_per_level=controls_per_level,
         )
 
     if attest:
