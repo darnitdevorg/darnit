@@ -68,15 +68,6 @@ cosign verify ghcr.io/darnitdevorg/darnit:v0.1.0 \
 
 The `:edge` rolling build is **not** signed — it's for development only.
 
-## SBOM
-
-Each signed image has an SPDX-JSON SBOM attached via cosign attestation:
-
-```bash
-cosign download attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
-  | jq -r '.payload' | base64 -d | jq '.predicate' > darnit-sbom.spdx.json
-```
-
 ## Size
 
 Compressed-size target: 300 MB (soft). The release workflow records the size in each release's notes and emits a workflow warning if growth exceeds 15% vs. the previous release.

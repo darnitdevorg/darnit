@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Disable the deferred `binary_smoke`, `homebrew_smoke`, `plugin_structural_smoke`, and `plugin_behavioral_smoke` jobs and container `cosign verify-attestation` SBOM step in `.github/workflows/release-smoke.yml` until `release.yml` produces those artifacts, and remove the premature container SBOM attestation instructions from `docs/install/container.md` and `packaging/container/README.md` (#593).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
