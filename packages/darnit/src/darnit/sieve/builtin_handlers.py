@@ -30,7 +30,7 @@ from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
-from darnit.core.utils import get_file_identity, resolve_case_exact_path
+from darnit.core.utils import get_file_identity, resolve_case_exact_path, run_text
 
 from .handler_registry import (
     HandlerContext,
@@ -476,10 +476,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     _drop_empty_github_tokens(env)
 
     try:
-        proc = subprocess.run(
+        proc = run_text(
             resolved_cmd,
             capture_output=True,
-            text=True,
             timeout=timeout,
             cwd=cwd,
             env=env,
