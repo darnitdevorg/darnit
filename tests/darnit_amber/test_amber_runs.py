@@ -850,3 +850,24 @@ def test_rerun_archive_matches_and_refuses_mismatch_or_missing_source(amber, tmp
         amber_rerun.rerun(
             bundle, first["id"], lambda c, r: True, pubkey=amber["pub"], source=str(zip_v2), host_environment=True
         )
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["run", "--", "sh", "-c", "echo hi && echo bye"], "echo hi && echo bye"),
+        (["run", "--", "sh", "-c", "echo $1", "arg0", "arg1"], "sh -c 'echo $1' arg0 arg1"),
+        (["run", "--", "python", "run.py", "--flag"], "python run.py --flag"),
+    ],
+)
+def test_run_unwraps_bare_sh_c_command(monkeypatch, tmp_path, argv, expected):
+    """`darnit-amber run -- sh -c 'cmd'` unwraps the redundant `sh -c` wrapper while preserving positional args."""
+    recorded: list[str] = []
+
+    def fake_run(source, key, command, bundle, **kwargs):
+        recorded.append(command)
+        return {"id": "0" * 64, "statement": {"predicate": {"outputs": {}}}}
+
+    monkeypatch.setattr(cli, "run", fake_run)
+    assert cli.main([*argv[:1], "--output", str(tmp_path / ".amber"), *argv[1:]]) == 0
+    assert recorded == [expected]
