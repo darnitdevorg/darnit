@@ -5,7 +5,9 @@ primitive defined in feature 013-plugin-composition. A composite implementation
 declares ``[[compose]]`` blocks, ``[overrides."ID"]`` blocks, and an optional
 ``allow_conflicts`` flag in its TOML; this module resolves all of that into a
 flat ``FrameworkConfig.controls`` dict that the rest of the framework can
-consume without knowing composition exists.
+consume without knowing composition exists. The ``[templates]`` and
+``[context]`` definitions of the contributing sources are merged in by name,
+because controls refer to them by name.
 
 Canonical references:
 
@@ -31,13 +33,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from darnit.config.framework_schema import (
         ComposeBlock,
+        ContextDefinitionConfig,
         ControlConfig,
         FrameworkConfig,
+        TemplateConfig,
     )
 
 log = logging.getLogger("darnit.core.composition")
@@ -101,6 +106,27 @@ class CompositionConflictError(CompositionError):
             f"(later compose block wins by TOML file order; INFO log emitted), "
             f'or (b) adding an explicit `[overrides."{control_id}"]` block '
             f"(overrides always win and resolve conflicts in any mode)."
+        )
+
+
+class CompositionDefinitionConflictError(CompositionError):
+    """Two sources define the same template or context key differently.
+
+    Attributes:
+        name: The TOML table, e.g. ``templates.security_policy``.
+        sources: ``(earlier_source, later_source)`` in TOML file order.
+    """
+
+    def __init__(self, name: str, sources: tuple[str, str]) -> None:
+        self.name = name
+        self.sources = sources
+        earlier, later = sources
+        super().__init__(
+            f"Composition conflict on [{name}]: {earlier!r} and {later!r} "
+            f"define it differently. Resolve explicitly by either (a) declaring "
+            f"[{name}] in the composite (the composite's own entry wins), or "
+            f"(b) adding `allow_conflicts = true` at the composition root "
+            f"(later compose block wins by TOML file order)."
         )
 
 
@@ -184,6 +210,7 @@ __all__ = [
     "CompositionError",
     "CompositionMissingSourceError",
     "CompositionConflictError",
+    "CompositionDefinitionConflictError",
     "CompositionOrphanOverrideError",
     "CompositionUnknownFieldError",
     "CompositionCycleError",
@@ -323,6 +350,90 @@ def _clone_with_provenance(
         _TAG_ORIGINAL_CONTROL_ID: original_id,
     }
     return ctrl.model_copy(update={"tags": new_tags})
+
+
+# Context fields that only word the question. Sources may differ on these.
+_CONTEXT_WORDING = {"affects", "hint", "no_detect_hint", "presentation_hint", "examples"}
+
+
+def _inherit_definitions(
+    composite: FrameworkConfig,
+    sources: list[tuple[str, FrameworkConfig]],
+) -> tuple[dict[str, TemplateConfig], dict[str, ContextDefinitionConfig]]:
+    """Merge the contributing sources' templates and context keys by name.
+
+    Controls refer to both by name, so a composite that inherits a control
+    needs them too. The composite's own entry wins. Two sources that define
+    a name differently conflict, like control IDs (FR-009 / FR-010). A
+    context key's ``affects`` list is the union of every definition's list
+    and never conflicts.
+    """
+    templates: dict[str, TemplateConfig] = {}
+    keys: dict[str, ContextDefinitionConfig] = {}
+    owner: dict[str, str] = {}
+
+    def claim(name: str, source: str, differs: bool) -> None:
+        if differs:
+            if not composite.allow_conflicts:
+                raise CompositionDefinitionConflictError(name, (owner[name], source))
+            log.warning(
+                "Composition conflict on [%s]: %s overrides %s (allow_conflicts=true)",
+                name,
+                source,
+                owner[name],
+            )
+        owner[name] = source
+
+    def replaced(name: str, source: str) -> None:
+        log.info("The composite's own [%s] replaces the one from %s", name, source)
+
+    for slug, source in sources:
+        for name, template in source.templates.items():
+            if name in composite.templates:
+                replaced(f"templates.{name}", slug)
+                continue
+            template = _inline_template_file(slug, name, template, source)
+            earlier = templates.get(name)
+            differs = earlier is not None and (earlier.content, earlier.file) != (template.content, template.file)
+            claim(f"templates.{name}", slug, differs)
+            templates[name] = template
+
+        for name, defn in source.context.definitions.items():
+            own = composite.context.definitions.get(name)
+            earlier = keys.get(name)
+            if own is not None:
+                replaced(f"context.{name}", slug)
+            else:
+                differs = earlier is not None and earlier.model_dump(exclude=_CONTEXT_WORDING) != defn.model_dump(
+                    exclude=_CONTEXT_WORDING
+                )
+                claim(f"context.{name}", slug, differs)
+            seen = earlier or own
+            affects = [*(seen.affects if seen else []), *defn.affects]
+            keys[name] = (own or defn).model_copy(update={"affects": list(dict.fromkeys(affects))})
+
+    return {**templates, **composite.templates}, {**composite.context.definitions, **keys}
+
+
+def _inline_template_file(slug: str, name: str, template: TemplateConfig, source: FrameworkConfig) -> TemplateConfig:
+    """Read a source's ``file =`` template from the source's own folder.
+
+    Downstream readers resolve ``file`` against the composite's folder, so
+    the composite carries the content instead.
+    """
+    if not template.file or source._source_path is None:
+        return template
+
+    from darnit.config.merger import resolve_template_file
+
+    try:
+        path = resolve_template_file(name, template.file, Path(source._source_path))
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        raise CompositionError(
+            f"Source {slug!r}: [templates.{name}] file {template.file!r} cannot be read: {err}"
+        ) from err
+    return template.model_copy(update={"content": content, "file": None})
 
 
 def _default_source_loader(slug: str) -> FrameworkConfig | None:
@@ -591,6 +702,7 @@ def resolve_composition(
     # -------------------------------------------------------------------------
     resolved: dict[str, ControlConfig] = {}
     contributor: dict[str, str] = {}
+    sources: list[tuple[str, FrameworkConfig]] = []
     for cid, ctrl in composite.controls.items():
         resolved[cid] = _clone_with_provenance(
             ctrl,
@@ -629,8 +741,11 @@ def resolve_composition(
         # Apply this block's filters against the source's RESOLVED control
         # set (per FR-018 — composing on effective behavior, not raw config).
         selected_ids = _select_controls(block, source_config.controls)
+        sources.append((block.source, source_config))
 
-        for cid in selected_ids:
+        # Source file order, not set order: remediation runs in control order,
+        # so it decides which control creates a file two of them share.
+        for cid in (c for c in source_config.controls if c in selected_ids):
             src_ctrl = source_config.controls[cid]
             # Preserve ultimate-source provenance across recursion (R-006 /
             # FR-018): if the source's control is already stamped, those
@@ -720,6 +835,13 @@ def resolve_composition(
         resolved[override_id] = _apply_override(override_id, resolved[override_id], override)
         override_count += 1
 
+    # Stage 4: the templates and context keys of every source that has at
+    # least one control in the resolved set.
+    contributing = set(contributor.values())
+    templates, definitions = _inherit_definitions(
+        composite, [(slug, config) for slug, config in sources if slug in contributing]
+    )
+
     log.debug(
         "Resolved composite %s: %d controls (%d inline + %d composed, %d overrides applied)",
         composite_slug,
@@ -732,6 +854,8 @@ def resolve_composition(
     return composite.model_copy(
         update={
             "controls": resolved,
+            "templates": templates,
+            "context": composite.context.model_copy(update={"definitions": definitions}),
             "compose": [],
             "overrides": {},
         }

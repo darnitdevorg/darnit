@@ -215,6 +215,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (entry or depth limit) or meets an unrecognized file, the check runs as
   before (fixes #308).
 - On Windows, `git` no longer hangs when `darnit serve` starts it: child processes get the null device as stdin instead of the MCP input pipe.
+- A composite framework now gets the `[templates]` and `[context]` definitions of its sources, not only their controls: remediation of a composed control writes its files and confirmed answers are read. Sources that define a name differently are refused unless `allow_conflicts` is set, and composed controls keep their source's order. A composite that loads today can now be refused for such a clash, and its audit results can change (for example FAIL to N/A once a confirmed answer is read) (fixes #902).
 - `darnit run` reports a composition error, such as a control ID clash, as a one-line error with exit 1, as `darnit audit` does, instead of printing a stack trace.
 - Branch protection controls no longer PASS because of a tag ruleset: only rulesets that target branches count (fixes #922).
 

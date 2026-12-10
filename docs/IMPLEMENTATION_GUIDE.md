@@ -1812,6 +1812,24 @@ conflict in one of three ways:
 | `allow_conflicts = true` at the composition root | Later `[[compose]]` block in TOML file order wins; INFO log emitted naming both sources | Use sparingly. The log line is your audit trail. |
 | `[overrides."ID"]` block | Override fields layer onto the **earliest** compose block's contribution; mode-independent (works in strict AND under `allow_conflicts`) | When you've made an explicit decision about which source's behavior wins. The override block IS your per-control acknowledgement. |
 
+### Templates and context keys come with the controls
+
+Controls refer to `[templates]` and `[context]` entries by name, so a composite
+also gets every template and context key of each source that has at least one
+control in the resolved set.
+
+- The composite's own `[templates.X]` or `[context.X]` replaces the source's.
+- Two sources that define the same name differently are refused, like a control
+  ID conflict. Declare the name in the composite, or set `allow_conflicts = true`
+  (later compose block wins, for every control that uses the name). An
+  `[overrides."ID"]` block does not settle a definition conflict.
+- A context key's `affects` lists are combined. Sources may also word a question
+  differently (`hint`, `no_detect_hint`, `presentation_hint`, `examples`); the
+  later compose block's wording is used.
+- The composite's own definition also applies to the inherited controls that use
+  the name, not only to the composite's own controls.
+- A source's `file =` template is read from the source's folder.
+
 ### Provenance traces to the originating implementation
 
 Every control in a composite's resolved set carries two
