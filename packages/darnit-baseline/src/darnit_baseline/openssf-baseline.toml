@@ -952,7 +952,7 @@ handler = "pattern"
 files = [".gitignore"]
 
 [controls."OSPS-BR-07.01".passes.pattern.patterns]
-env_files = '\\.env'
+env_files = '\.env'
 key_files = '\*\.key|\*\.pem'
 credential_files = '(?i)(credentials|secrets?)\.json|\.secret'
 
