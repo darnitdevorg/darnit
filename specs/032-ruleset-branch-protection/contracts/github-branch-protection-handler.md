@@ -42,8 +42,10 @@ timeout = 30
 | Classic surface 200 AND carries the required signal | PASS | `classic` |
 | Classic 404 AND rulesets list 200 AND at least one active ruleset targets branch AND satisfies requirement | PASS | `ruleset` |
 | Classic 200 without required signal AND rulesets list 200 AND at least one active ruleset targets branch AND satisfies requirement | PASS | `ruleset` |
-| Classic 404 AND rulesets list 200 empty | FAIL | `neither-surface-provided-protection` |
-| Classic 404 AND rulesets list 200 non-empty AND no active ruleset targets branch | FAIL | `neither-surface-provided-protection` |
+| Classic 404 `Branch not protected` AND rulesets list 200 empty | FAIL | `neither-surface-provided-protection` |
+| Classic 404 `Branch not protected` AND rulesets list 200 non-empty AND no active ruleset targets branch | FAIL | `neither-surface-provided-protection` |
+| Classic 404 with any other message (e.g. `Not Found` without admin access) AND no active ruleset satisfies requirement AND `GET /repos/{owner}/{repo}/branches/{branch}` reports `protected: false` | FAIL | `neither-surface-provided-protection` |
+| Same, but the branch reports `protected: true` or cannot be read | INCONCLUSIVE (WARN) | `insufficient-access` |
 | Classic 200 without required signal AND rulesets list 200 AND no active ruleset satisfies requirement | FAIL | `neither-surface-provided-protection` |
 | Classic 401/403 | INCONCLUSIVE (WARN) | `insufficient-access` |
 | Rulesets list 401/403 (classic was 404 or lacking-signal) | INCONCLUSIVE (WARN) | `insufficient-access` |
@@ -86,7 +88,8 @@ Every distinguishable failure and the resulting control status:
 
 | Failure | Control status | Evidence `source` | Message shape |
 |---------|----------------|-------------------|---------------|
-| Classic 404, no rulesets targeting branch | FAIL | `neither-surface-provided-protection` | `no branch protection found via classic API or repository rulesets` |
+| Classic 404 `Branch not protected`, no rulesets targeting branch | FAIL | `neither-surface-provided-protection` | `no branch protection found via classic API or repository rulesets` |
+| Any other classic 404, no ruleset satisfies, branch not reported `protected: false` | WARN | `insufficient-access` | `cannot tell whether branch <branch> provides <requirement>: ... (that needs admin access)` |
 | Classic 200, missing signal; rulesets do not carry it either | FAIL | `neither-surface-provided-protection` | `neither classic branch protection nor any active ruleset requires <requirement>` |
 | Classic 401/403 | WARN | `insufficient-access` | `insufficient permissions to read classic branch protection (HTTP 403)` |
 | Rulesets 401/403 (classic was inconclusive) | WARN | `insufficient-access` | `insufficient permissions to read repository rulesets (HTTP 403)` |
