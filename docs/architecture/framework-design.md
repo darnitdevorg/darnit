@@ -1901,17 +1901,30 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 
 ### 7.12 OpenSSF Security Insights
 
-An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` from it:
+An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` and `maintainers` from it. For `security_contact`:
 
 - schema 1.x: the primary `security-contacts` entry of type `email` or `url`, else the first such entry, else `vulnerability-reporting.email-contact`;
 - schema 2.x: `project.vulnerability-reporting.contact.email`;
 - any other schema version, an unreadable file, or a contact with no email or URL proposes nothing.
 
-The value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
+For `maintainers`, stored as GitHub handles (`@user`):
+
+- schema 1.x: the entries of `project-lifecycle.core-maintainers`;
+- schema 2.x: the `social` link of each `repository.core-team` member (`project.administrators` is not read);
+- an entry is read only when it names a GitHub account unambiguously, as `https://github.com/<user>` or `github:<user>`; a name, an email address, a bare `@handle`, or any other link is left out, and handles are deduplicated case-insensitively in file order;
+- no entry naming a GitHub account, any other schema version, or an unreadable file proposes nothing.
+
+The maintainers signal has confidence 0.9, below `MAINTAINERS` files. When several files propose the same list in a different order, the origin method names each of them.
+
+Each value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
 
 #### Scenario: Security Insights contact is proposed
 - **WHEN** a repository has no stored `security_contact` and `.github/security-insights.yml` (schema 2.0.0) names `project.vulnerability-reporting.contact.email: security@foobar.dev`
 - **THEN** `get_pending_data` offers `security@foobar.dev` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from .github/security-insights.yml`, and `security_contact` is absent from the usable mapping
+
+#### Scenario: Security Insights maintainers are proposed
+- **WHEN** a repository has no stored `maintainers` and `security-insights.yml` (schema 2.2.0) lists `repository.core-team` members with `social: https://github.com/alicewhite` and `social: https://bsky.com/bobblack`
+- **THEN** `get_pending_data` offers `["@alicewhite"]` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from security-insights.yml`, and `maintainers` is absent from the usable mapping
 
 #### Scenario: Stored value is kept
 - **WHEN** `.project/project.yaml` has `security.contact` and the repository also has a Security Insights file naming a different contact
