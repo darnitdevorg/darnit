@@ -122,6 +122,8 @@ class DiscoveredEntryPoint:
     has_auth_decorator: bool
     source_query: str
     id: str = ""  # derived in __post_init__
+    # The declaring parser's location and command path identify argparse siblings.
+    cli_parent: tuple[Location, str] | None = None
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -353,6 +355,11 @@ class DiscoveryResult:
     # (FR-007). Keys: go_files_scanned, cobra_files, cobra_files_unmatched,
     # unmatched_examples (list of relpaths, capped at 5).
     cobra_stats: dict[str, Any] = field(default_factory=dict)
+    argparse_file_imports: dict[str, set[str]] = field(default_factory=dict)
+
+    @property
+    def cli_file_imports(self) -> dict[str, set[str]]:
+        return self.cobra_file_imports | self.argparse_file_imports
 
 
 # ---------------------------------------------------------------------------
@@ -459,6 +466,13 @@ class CommandFamily:
     import_signatures: set[str] = field(default_factory=set)
     stride_categories: list[str] = field(default_factory=list)
     needs_reviewer_attention: bool = True
+
+    @property
+    def source_query(self) -> str:
+        # Older consumers use this family-level ID even for Cobra's constructor fallback.
+        if self.members[0].framework == "cobra":
+            return "go.entry.cobra_command_literal"
+        return self.members[0].source_query
 
     def __post_init__(self) -> None:
         if "/" in self.family_key or "\\" in self.family_key:

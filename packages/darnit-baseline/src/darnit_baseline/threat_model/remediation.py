@@ -144,7 +144,7 @@ def _run_ts_pipeline(
     # import-based heuristic. Empty list for non-cobra projects.
     cli_families = group_by_cli_family(result.entry_points)
     if cli_families:
-        assign_stride_for_cli_families(cli_families, result.cobra_file_imports)
+        assign_stride_for_cli_families(cli_families, result.cli_file_imports)
         evidence["cli_family_count"] = len(cli_families)
 
     return _TsRunOutput(
@@ -593,6 +593,7 @@ def generate_threat_model_handler(
             posixpath.join(output_dir, "data-flow.md"): render_data_flow(result=result, options=options),
             posixpath.join(output_dir, "raw-findings.json"): render_raw_json(
                 result=result,
+                cli_families=ts_output.cli_families,
                 all_findings=ranked,
                 sidecar_matches=sidecar_matches,
                 repo_path=local_path,
