@@ -67,6 +67,13 @@ def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
     return {"pubkey": a.pubkey}
 
 
+def _command_string(argv: list[str]) -> str:
+    """Format the command after `--` for `experiment_argv`, unwrapping a bare `sh -c <cmd>`."""
+    if len(argv) == 3 and argv[0] == "sh" and argv[1] == "-c":
+        return argv[2]
+    return shlex.join(argv)
+
+
 def main(argv: list[str] | None = None) -> int:
     # Define CLI arguments and options for commands and subcommand
     p = argparse.ArgumentParser(prog="darnit-amber", description="record, verify and rerun experiments")
@@ -134,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             recorded = run(
                 a.source,
                 a.key,
-                shlex.join(command),
+                _command_string(command),
                 bundle,
                 results=a.results,
                 tsa=tsa,
