@@ -303,7 +303,7 @@ class TestDiscoverProjectName:
         result = discover_project_name(str(temp_dir))
 
         assert result == os.path.basename(str(temp_dir))
-        
+
     def test_reads_module_name_from_go_mod(self, temp_dir):
         (temp_dir / "go.mod").write_text("module github.com/example/my-go-app\n\ngo 1.21\n")
 
