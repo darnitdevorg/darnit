@@ -4,7 +4,6 @@ Tests the generic context confirmation pattern that checks requirements
 before running remediations.
 """
 
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +17,7 @@ from darnit.remediation.context_validator import (
     check_context_requirements,
     format_context_prompt,
 )
+from tests.conftest_helpers import git
 
 
 @pytest.fixture
@@ -25,11 +25,12 @@ def temp_repo():
     """Create a temporary directory for testing."""
     with tempfile.TemporaryDirectory() as tmpdir:
         # Initialize basic git repo structure
-        os.system(f"cd {tmpdir} && git init -q")
-        os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-        os.system(f"cd {tmpdir} && git config user.name 'Test'")
+        git(tmpdir, "init", "-q")
+        git(tmpdir, "config", "user.email", "test@test.com")
+        git(tmpdir, "config", "user.name", "Test")
         (Path(tmpdir) / "README.md").write_text("# Test Project")
-        os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+        git(tmpdir, "add", ".")
+        git(tmpdir, "commit", "-q", "-m", "init")
         yield tmpdir
 
 
