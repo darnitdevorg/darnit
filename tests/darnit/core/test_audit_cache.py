@@ -60,6 +60,12 @@ class TestGitHelpers:
         dirty = _is_working_tree_dirty(str(temp_git_repo))
         assert dirty is True
 
+    @pytest.mark.unit
+    @pytest.mark.parametrize("error", [subprocess.TimeoutExpired("git", 10), OSError("unavailable")])
+    def test_is_working_tree_dirty_unknown_on_error(self, temp_git_repo: Path, error):
+        with patch("darnit.core.audit_cache.subprocess.run", side_effect=error):
+            assert _is_working_tree_dirty(str(temp_git_repo)) is None
+
 
 class TestCacheDir:
     """Tests for _get_cache_dir."""
@@ -190,6 +196,30 @@ class TestStalenessDetection:
         )
 
         # Cache is stale: both commit AND dirty state changed
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_cache_miss_when_git_status_fails(self, temp_git_repo: Path, sample_results, sample_summary):
+        (temp_git_repo / "dirty.txt").write_text("changed")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        (temp_git_repo / ".git" / "index").write_bytes(b"invalid index")
+        assert _get_head_commit(str(temp_git_repo)) is not None
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_cache_written_with_unknown_state_stays_a_miss(
+        self, temp_git_repo: Path, sample_results, sample_summary,
+    ):
+        (temp_git_repo / "dirty.txt").write_text("changed")
+        index = temp_git_repo / ".git" / "index"
+        original = index.read_bytes()
+        index.write_bytes(b"invalid index")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+
+        index.write_bytes(original)
+        assert _is_working_tree_dirty(str(temp_git_repo)) is True
         assert read_audit_cache(str(temp_git_repo)) is None
 
 
