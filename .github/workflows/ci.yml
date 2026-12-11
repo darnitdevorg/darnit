@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        language-pack: ["1.8.1", "2.1.0"]
+        language-pack: ["1.8.1", "2.0.0"]
     env:
       LANGUAGE_PACK: ${{ matrix.language-pack }}
     steps:
