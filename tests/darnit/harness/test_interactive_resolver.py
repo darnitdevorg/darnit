@@ -62,19 +62,23 @@ class TestIR6FailsFastWhenTtyUnavailable:
     def test_open_devtty_failure_raises_setup_error(
         self, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """IR-6: /dev/tty unavailable -> HarnessSetupError."""
+        """IR-6: controlling terminal unavailable -> HarnessSetupError."""
         import builtins
+        import re
+
+        from darnit.core.terminal import default_tty_label, default_tty_paths
 
         real_open = builtins.open
+        tty_paths = set(default_tty_paths())
 
         def _fail_open(path: Any, *args: Any, **kwargs: Any) -> Any:
-            if path == "/dev/tty":
+            if path in tty_paths:
                 raise OSError("no tty in test env")
             return real_open(path, *args, **kwargs)
 
         monkeypatch.setattr(builtins, "open", _fail_open)
         r = InteractiveTerminalResolver()
-        with pytest.raises(HarnessSetupError, match="/dev/tty not openable"):
+        with pytest.raises(HarnessSetupError, match=re.escape(f"{default_tty_label()} not openable")):
             _run(r.resolve(_Question()))
 
 

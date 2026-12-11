@@ -1454,7 +1454,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
-        from darnit.core.terminal import open_tty_streams
+        from darnit.core.terminal import default_tty_label, open_tty_streams
 
         try:
             with open_tty_streams():
@@ -1462,7 +1462,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
         except OSError as exc:
             _emit_exit_summary(
                 "setup_error, interactive channel unavailable "
-                f"(/dev/tty not openable: {exc.strerror or type(exc).__name__})",
+                f"({default_tty_label()} not openable: {exc.strerror or type(exc).__name__})",
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
