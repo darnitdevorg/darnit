@@ -1810,10 +1810,19 @@ def test_audit_output_sarif_delegates_to_baseline_with_test_marker(tmp_path, cap
 
 
 @pytest.mark.unit
-def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path):
-    """Generic SARIF includes locations only when evidence identifies a real file."""
+@pytest.mark.parametrize(
+    ("key", "path", "expected_uri"),
+    [
+        ("found_file", "SECURITY.md", "SECURITY.md"),
+        ("found_file", "docs/build #1.md", "docs/build%20%231.md"),
+        ("relative_path", "docs/构建%20.md", "docs/%E6%9E%84%E5%BB%BA%2520.md"),
+    ],
+)
+def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path, key, path, expected_uri):
+    """Generic SARIF encodes repository-relative URIs only for results with file evidence."""
     from darnit.tools.audit import format_results_sarif
 
+    evidence_path = str(tmp_path / path) if key == "found_file" else path
     results = [
         {"id": "NO-FILE", "status": "FAIL", "details": "missing branch rule", "level": 1},
         {
@@ -1821,7 +1830,7 @@ def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path):
             "status": "WARN",
             "details": "needs review",
             "level": 1,
-            "evidence": {"found_file": str(tmp_path / "SECURITY.md")},
+            "evidence": {key: evidence_path},
         },
     ]
     sarif_doc = json.loads(
@@ -1837,7 +1846,9 @@ def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path):
     )
     by_id = {entry["ruleId"]: entry for entry in sarif_doc["runs"][0]["results"]}
     assert "locations" not in by_id["NO-FILE"]
-    assert by_id["HAS-FILE"]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "SECURITY.md"
+    artifact = by_id["HAS-FILE"]["locations"][0]["physicalLocation"]["artifactLocation"]
+    assert artifact["uri"] == expected_uri
+    assert artifact["uriBaseId"] == "%SRCROOT%"
 
 
 @pytest.mark.unit

@@ -13,6 +13,7 @@ from collections.abc import Collection
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from darnit.core.executables import distrust_repository
 from darnit.core.logging import get_logger
@@ -2031,7 +2032,7 @@ def _generic_sarif_document(
                 {
                     "physicalLocation": {
                         "artifactLocation": {
-                            "uri": file_uri,
+                            "uri": quote(file_uri, safe="/"),
                             "uriBaseId": "%SRCROOT%",
                         }
                     }
