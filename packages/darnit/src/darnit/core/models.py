@@ -65,6 +65,55 @@ class ExecutionContext:
     stores: Any = None
 
 
+UNKNOWN_VALUE = "unknown"
+
+
+@dataclass
+class Provenance:
+    """Audit provenance captured at audit time (issue #494).
+
+    Stored on ``AuditResult`` so every output formatter (Markdown, JSON,
+    SARIF, and in-toto attestations) reads from the same source of truth,
+    even when rendering cached results.
+    """
+
+    spec_name: str
+    spec_version: str
+    spec_url: str
+    assessor_name: str
+    assessor_uri: str
+    core_version: str
+    implementation_version: str
+    generated_at: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        """Serialize provenance to a JSON-safe dict."""
+        return {
+            "spec_name": self.spec_name,
+            "spec_version": self.spec_version,
+            "spec_url": self.spec_url,
+            "assessor_name": self.assessor_name,
+            "assessor_uri": self.assessor_uri,
+            "core_version": self.core_version,
+            "implementation_version": self.implementation_version,
+            "generated_at": self.generated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Provenance":
+        """Deserialize provenance from a dict."""
+        return cls(
+            spec_name=str(data.get("spec_name") or ""),
+            spec_version=str(data.get("spec_version") or ""),
+            spec_url=str(data.get("spec_url") or ""),
+            assessor_name=str(data.get("assessor_name") or ""),
+            assessor_uri=str(data.get("assessor_uri") or ""),
+            core_version=str(data.get("core_version") or ""),
+            implementation_version=str(data.get("implementation_version") or ""),
+            generated_at=str(data.get("generated_at") or ""),
+        )
+
+
 @dataclass
 class AuditResult:
     """Complete result structure for baseline audit."""
@@ -89,3 +138,4 @@ class AuditResult:
     # The URL naming the audited repository (host and full namespace), for
     # attestations; None means the github.com form of owner/repo (#155).
     repository_url: str | None = None
+    provenance: Provenance | None = None

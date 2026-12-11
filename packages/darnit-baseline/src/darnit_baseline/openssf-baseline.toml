@@ -9,7 +9,9 @@ name = "openssf-baseline"
 display_name = "OpenSSF Baseline"
 version = "0.1.0"
 schema_version = "0.1.0-alpha"  # TOML config format version - expect breaking changes
+spec_name = "OSPS"
 spec_version = "OSPS v2026.02.19"
+spec_url = "https://baseline.openssf.org/versions/2026-02-19"
 description = "OpenSSF Baseline security controls for open source projects"
 url = "https://baseline.openssf.org/"
 
