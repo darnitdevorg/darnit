@@ -1,5 +1,6 @@
 """File and configuration discovery for darnit framework."""
 
+import ast
 import glob as glob_module
 import json
 import os
@@ -140,9 +141,15 @@ def discover_ci_config(local_path: str) -> CIConfig | None:
 
 
 def _unquote_go_module(token: str) -> str:
-    """Strip one matching pair of double quotes or backticks from a Go token."""
-    if len(token) >= 2 and token[0] == token[-1] and token[0] in ('"', "`"):
-        return token[1:-1]
+    """Strip quotes from a Go string token. Decode escapes in "..." only."""
+    if len(token) >= 2 and token[0] == token[-1]:
+        if token[0] == "`":  # raw string: no escapes
+            return token[1:-1]
+        if token[0] == '"':  # interpreted string
+            try:
+                return str(ast.literal_eval(token))
+            except (ValueError, SyntaxError):
+                return token[1:-1]
     return token
 
 

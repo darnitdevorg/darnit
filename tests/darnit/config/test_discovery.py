@@ -270,6 +270,7 @@ class TestDiscoverProjectName:
             pytest.param('module "example.com/acme/widget"\n', id="quoted-path"),
             pytest.param("module example.com/acme/widget // inline comment\n", id="inline-comment"),
             pytest.param("module (\n\texample.com/acme/widget\n)\n", id="module-block"),
+            pytest.param('module "example.com/acme/\\x77idget"\n', id="escaped-quoted-path"),
         ],
     )
     def test_reads_valid_go_mod_declarations(self, temp_dir, content):
