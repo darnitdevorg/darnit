@@ -18,6 +18,8 @@ import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
+from darnit.core.utils import run_text
+
 TRAILER_KEY = "Darnit-Remediation-Run"
 
 _IN_PROGRESS = (
@@ -37,11 +39,10 @@ class GitStateError(RuntimeError):
 
 
 def run_git(repo: str | Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return run_text(
         ["git", "--no-optional-locks", *args],
         cwd=repo,
         capture_output=True,
-        text=True,
         input=stdin,
     )
 

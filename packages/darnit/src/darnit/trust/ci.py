@@ -182,12 +182,13 @@ def detect_ci_run(env: Mapping[str, str] | None = None, case_insensitive_hosts: 
 
 def checkout_head(checkout: str | Path) -> str | None:
     """The commit checked out at ``checkout``, or None when it cannot be read."""
+    from darnit.core.utils import run_text
+
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "rev-parse", "HEAD"],
             cwd=checkout,
             capture_output=True,
-            text=True,
             timeout=10,
         )
     except (OSError, subprocess.SubprocessError):

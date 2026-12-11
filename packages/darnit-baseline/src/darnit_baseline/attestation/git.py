@@ -7,6 +7,7 @@ needed for building attestation subjects and predicates.
 import subprocess
 
 from darnit.core.logging import get_logger
+from darnit.core.utils import run_text
 
 logger = get_logger("attestation.git")
 
@@ -21,11 +22,10 @@ def get_git_commit(local_path: str) -> str | None:
         The full commit SHA or None if not a git repository
     """
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "rev-parse", "HEAD"],
             cwd=local_path,
             capture_output=True,
-            text=True
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -45,11 +45,10 @@ def get_git_ref(local_path: str) -> str | None:
     """
     try:
         # Try to get branch name
-        result = subprocess.run(
+        result = run_text(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=local_path,
             capture_output=True,
-            text=True
         )
         if result.returncode == 0:
             ref = result.stdout.strip()
@@ -57,11 +56,10 @@ def get_git_ref(local_path: str) -> str | None:
                 return ref
 
         # Try to get tag if in detached HEAD
-        result = subprocess.run(
+        result = run_text(
             ["git", "describe", "--tags", "--exact-match"],
             cwd=local_path,
             capture_output=True,
-            text=True
         )
         if result.returncode == 0:
             return result.stdout.strip()

@@ -7,7 +7,7 @@ controls, useful for testing and learning.
 import os
 import subprocess
 
-from darnit.core.utils import validate_local_path
+from darnit.core.utils import run_text, validate_local_path
 
 
 def create_test_repository_impl(
@@ -130,10 +130,9 @@ node_modules/
             else:
                 # Get org if not specified
                 if not github_org:
-                    result = subprocess.run(
+                    result = run_text(
                         ["gh", "api", "user", "--jq", ".login"],
                         capture_output=True,
-                        text=True
                     )
                     github_org = result.stdout.strip()
 
