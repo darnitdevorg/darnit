@@ -397,9 +397,16 @@ def _platform_results(details: Any) -> list[dict[str, Any]]:
 def _load_framework_config(framework_name: str | None):
     """Load FrameworkConfig for the given framework name."""
     try:
-        from darnit.config.merger import load_framework_config, resolve_framework_path
+        from darnit.config.merger import (
+            list_available_frameworks,
+            load_framework_config,
+            resolve_framework_path,
+            select_default_framework,
+        )
 
-        name = framework_name or "openssf-baseline"
+        name = framework_name or select_default_framework(list_available_frameworks())
+        if not name:
+            return None
         path = resolve_framework_path(name)
         if path and path.exists():
             return load_framework_config(path)
@@ -411,9 +418,15 @@ def _load_framework_config(framework_name: str | None):
 def _get_framework_path(framework_name: str | None) -> str | None:
     """Return the absolute path to the framework TOML file, or None."""
     try:
-        from darnit.config.merger import resolve_framework_path
+        from darnit.config.merger import (
+            list_available_frameworks,
+            resolve_framework_path,
+            select_default_framework,
+        )
 
-        name = framework_name or "openssf-baseline"
+        name = framework_name or select_default_framework(list_available_frameworks())
+        if not name:
+            return None
         path = resolve_framework_path(name)
         if path and path.exists():
             return str(path)
