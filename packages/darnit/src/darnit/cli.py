@@ -1584,16 +1584,14 @@ DEFAULT_FRAMEWORK = "openssf-baseline"
 def _default_framework(frameworks: list[str]) -> str | None:
     """Pick the framework `darnit serve` uses when none is named.
 
-    The same default as `darnit audit` (``load_effective_config_auto``):
-    OpenSSF Baseline when it is installed. Otherwise the only installed
-    framework. With several installed and no baseline there is no safe guess,
-    so the caller has to ask for ``--framework``.
+    Delegates to :func:`darnit.config.merger.select_default_framework` so
+    ``serve``, ``audit``, ``plan``, and ``run`` share one default rule:
+    OpenSSF Baseline when installed, otherwise the sole installed framework,
+    and ``None`` when several non-baseline frameworks are installed.
     """
-    if DEFAULT_FRAMEWORK in frameworks:
-        return DEFAULT_FRAMEWORK
-    if len(frameworks) == 1:
-        return frameworks[0]
-    return None
+    from darnit.config.merger import select_default_framework
+
+    return select_default_framework(frameworks)
 
 
 def cmd_serve(args: argparse.Namespace) -> int:

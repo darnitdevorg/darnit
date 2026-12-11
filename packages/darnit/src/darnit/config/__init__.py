@@ -71,6 +71,7 @@ from .loader import (
     save_project_config,
 )
 from .merger import (
+    DEFAULT_FRAMEWORK,
     EffectiveConfig,
     EffectiveControl,
     FrameworkSelectionError,
@@ -86,6 +87,7 @@ from .merger import (
     require_framework_name,
     require_registered_framework,
     resolve_framework_path,
+    select_default_framework,
     validate_framework_config,
 )
 from .schema import (
@@ -206,6 +208,7 @@ __all__ = [
     "ContextDefinitionConfig",
     "FrameworkContextConfig",
     # Configuration merger
+    "DEFAULT_FRAMEWORK",
     "EffectiveConfig",
     "EffectiveControl",
     "merge_configs",
@@ -216,6 +219,7 @@ __all__ = [
     "load_effective_config_auto",
     "load_framework_by_name",
     "resolve_framework_path",
+    "select_default_framework",
     "FrameworkSelectionError",
     "require_framework_name",
     "require_registered_framework",
