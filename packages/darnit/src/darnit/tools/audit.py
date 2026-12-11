@@ -1241,14 +1241,11 @@ def run_sieve_audit(
 def calculate_compliance(results: list[dict[str, Any]], level: int = 3) -> dict[int, bool]:
     """Calculate level compliance from check results.
 
-    A level is compliant only when every applicable control at that level
-    has explicitly PASSED.  Controls that are WARN (needs verification),
-    FAIL, ERROR, or PENDING (including a PASS candidate awaiting
-    confirmation) are all treated as non-compliant because
-    we cannot confirm the control is satisfied.  Only N/A controls are
-    excluded from the calculation; a not-applicable claim is N/A only when
-    honored.  A level with a pending claim is not compliant until the claim
-    is confirmed (feature 040); a contradicted claim has no effect.
+    Level N is compliant only when every level from 1 through N is. A level's
+    own controls count when every applicable one has PASSED. WARN, FAIL,
+    ERROR, and PENDING (including a PASS candidate) are non-compliant. N/A
+    is excluded; a not-applicable claim is N/A only when honored. A pending
+    claim blocks its level (feature 040); a contradicted claim has no effect.
 
     Args:
         results: List of check results
@@ -1264,7 +1261,8 @@ def calculate_compliance(results: list[dict[str, Any]], level: int = 3) -> dict[
         pending = any((r.get("assertion") or {}).get("outcome") == "pending" for r in at_level)
         level_results = [r for r in at_level if r.get("status") != "N/A"]
         all_pass = all(r.get("status") == "PASS" for r in level_results)
-        compliance[lvl] = all_pass and len(level_results) > 0 and not pending
+        own_level = all_pass and len(level_results) > 0 and not pending
+        compliance[lvl] = own_level and (lvl == 1 or compliance[lvl - 1])
 
     return compliance
 
