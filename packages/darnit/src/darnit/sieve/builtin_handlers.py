@@ -218,6 +218,8 @@ def _unknown_repository(
 # =============================================================================
 
 
+DEFAULT_FILE_DISCOVERY_MAX_DEPTH = 5
+
 _FILE_DISCOVERY_PRUNE_DIRS = frozenset(
     {
         # VCS
@@ -235,6 +237,13 @@ _FILE_DISCOVERY_PRUNE_DIRS = frozenset(
         "site-packages",
         # JS/TS
         "node_modules",
+        ".next",
+        ".nuxt",
+        # Go
+        "vendor",
+        # .NET
+        "bin",
+        "obj",
         # Rust / Go / Java build outputs
         "target",
         "build",
@@ -303,9 +312,8 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
     Config fields:
         files: list[str] - File paths/patterns to check (any match = pass)
         use_locator: bool - If true, files are populated from locator.discover at load time
-        max_depth: int - When > 0, search subdirectories up to this many levels
-            deep for any non-glob pattern in ``files``. Default 0 (root only,
-            backward-compatible). Glob patterns containing ``*`` are NOT
+        max_depth: int - Maximum subdirectory levels to search (default 5; 0 = root only)
+            deep for any non-glob pattern in ``files``. Default 5 (0 = root only). Glob patterns containing ``*`` are NOT
             depth-walked — they're still evaluated by ``glob.glob`` exactly as
             before. Well-known noise directories (``.git``, ``node_modules``,
             ``__pycache__``, build outputs, etc.) are pruned during the walk
@@ -318,7 +326,8 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             message="No files specified for existence check",
         )
 
-    max_depth = int(config.get("max_depth", 0) or 0)
+    raw_depth = config.get("max_depth")
+    max_depth = DEFAULT_FILE_DISCOVERY_MAX_DEPTH if raw_depth is None else int(raw_depth)
     skipped: list[str] = []
 
     for pattern in files:
@@ -855,10 +864,9 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
 
     Common fields:
         min_matches: int - Minimum matches per pattern per file (default: 1)
-        max_depth: int - When > 0, walk subdirectories up to this many levels
+        max_depth: int - Maximum subdirectory levels to walk (default 5; 0 = root only)
             deep when resolving non-glob ``files`` entries or ``exclude_files``
-            patterns that contain no wildcards. Default 0 (root only,
-            backward-compatible). Glob patterns containing ``*`` are still
+            patterns that contain no wildcards. Default 5 (0 = root only). Glob patterns containing ``*`` are still
             evaluated by ``glob.glob`` exactly as before. Well-known noise
             directories (``.git``, ``node_modules``, ``__pycache__``, build
             outputs, etc.) are pruned during the walk so monorepo performance
@@ -877,7 +885,8 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
         found_files: list[str] - (exclude mode) matched file paths
     """
     # --- Exclude mode: glob files and return evidence (CEL does pass/fail) ---
-    max_depth = int(config.get("max_depth", 0) or 0)
+    raw_depth = config.get("max_depth")
+    max_depth = DEFAULT_FILE_DISCOVERY_MAX_DEPTH if raw_depth is None else int(raw_depth)
     exclude_files = config.get("exclude_files", [])
     if exclude_files:
         return _regex_exclude_evidence(exclude_files, context, max_depth)
@@ -919,7 +928,7 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
 def _regex_exclude_evidence(
     exclude_globs: list[str],
     context: HandlerContext,
-    max_depth: int = 0,
+    max_depth: int = DEFAULT_FILE_DISCOVERY_MAX_DEPTH,
 ) -> HandlerResult:
     """Glob for excluded files and return evidence. CEL ``expr`` decides pass/fail.
 
@@ -1000,7 +1009,7 @@ def _regex_exclude_evidence(
 def _resolve_regex_files(
     config: dict[str, Any],
     context: HandlerContext,
-    max_depth: int = 0,
+    max_depth: int = DEFAULT_FILE_DISCOVERY_MAX_DEPTH,
 ) -> list[str] | None:
     """Resolve the list of absolute file paths to search.
 
