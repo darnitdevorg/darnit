@@ -494,9 +494,14 @@ class DotProjectReader:
             # Format 2: CNCF teams-based format
             # {project_id, org, teams: [{name, members: [{handle, ...}]}]}
             if "teams" in data:
-                config.maintainer_project_id = str(data.get("project_id", ""))
-                config.maintainer_org = str(data.get("org", ""))
-                teams = self._parse_maintainer_teams(data["teams"])
+                config.maintainer_project_id = str(data.get("project_id") or "")
+                config.maintainer_org = str(data.get("org") or "")
+                raw_teams = data.get("teams")
+                teams = (
+                    self._parse_maintainer_teams(raw_teams)
+                    if isinstance(raw_teams, list)
+                    else []
+                )
                 config.maintainer_teams = teams
                 # Also flatten to handles list for backward compat
                 all_handles = []
@@ -582,14 +587,16 @@ class DotProjectReader:
                 continue
             known = {"name", "members"}
             members: list[MaintainerEntry] = []
-            for member_data in team_data.get("members", []):
-                if isinstance(member_data, dict):
-                    members.append(self._parse_maintainer_entry(member_data))
-                elif isinstance(member_data, str):
-                    handle = self._normalize_handle(member_data)
-                    members.append(MaintainerEntry(handle=handle))
+            raw_members = team_data.get("members")
+            if isinstance(raw_members, list):
+                for member_data in raw_members:
+                    if isinstance(member_data, dict):
+                        members.append(self._parse_maintainer_entry(member_data))
+                    elif isinstance(member_data, str):
+                        handle = self._normalize_handle(member_data)
+                        members.append(MaintainerEntry(handle=handle))
             team = MaintainerTeam(
-                name=team_data.get("name", ""),
+                name=team_data.get("name") or "",
                 members=members,
             )
             for key, value in team_data.items():
@@ -713,45 +720,58 @@ class DotProjectReader:
             )
             if url
         ]
-        config.mailing_lists = data.get("mailing_lists", [])
-        config.social = data.get("social", {})
-        config.package_managers = {
-            registry: self._coerce_scalar_or_list(value)
-            for registry, value in (data.get("package_managers") or {}).items()
-        }
+        raw_mailing_lists = data.get("mailing_lists")
+        config.mailing_lists = raw_mailing_lists if isinstance(raw_mailing_lists, list) else []
+        raw_social = data.get("social")
+        config.social = raw_social if isinstance(raw_social, dict) else {}
+        raw_pkg_managers = data.get("package_managers")
+        config.package_managers = (
+            {
+                registry: self._coerce_scalar_or_list(value)
+                for registry, value in raw_pkg_managers.items()
+            }
+            if isinstance(raw_pkg_managers, dict)
+            else {}
+        )
 
         # Parse adopters file reference
         if "adopters" in data:
             config.adopters = self._parse_file_reference(data["adopters"])
 
         # Parse maturity log
-        if "maturity_log" in data:
+        if isinstance(data.get("maturity_log"), list):
             config.maturity_log = [
-                self._parse_maturity_entry(entry) for entry in data["maturity_log"]
+                self._parse_maturity_entry(entry)
+                for entry in data["maturity_log"]
+                if isinstance(entry, dict)
             ]
 
         # Parse audits
-        if "audits" in data:
-            config.audits = [self._parse_audit(entry) for entry in data["audits"]]
+        if isinstance(data.get("audits"), list):
+            config.audits = [
+                self._parse_audit(entry)
+                for entry in data["audits"]
+                if isinstance(entry, dict)
+            ]
 
-        # Parse structured sections
-        if "security" in data:
+        # Parse structured sections (empty YAML keys parse as None; skip gracefully)
+        if isinstance(data.get("security"), dict):
             config.security = self._parse_security(data["security"])
 
-        if "governance" in data:
+        if isinstance(data.get("governance"), dict):
             config.governance = self._parse_governance(data["governance"])
 
-        if "legal" in data:
+        if isinstance(data.get("legal"), dict):
             config.legal = self._parse_legal(data["legal"])
 
-        if "documentation" in data:
+        if isinstance(data.get("documentation"), dict):
             config.documentation = self._parse_documentation(data["documentation"])
 
-        if "landscape" in data:
+        if isinstance(data.get("landscape"), dict):
             config.landscape = self._parse_landscape(data["landscape"])
 
         # Parse extensions
-        if "extensions" in data:
+        if isinstance(data.get("extensions"), dict):
             config.extensions = self._parse_extensions(data["extensions"])
 
         # Preserve unknown fields
@@ -896,9 +916,11 @@ class DotProjectReader:
         extensions = {}
         for name, ext_data in data.items():
             if isinstance(ext_data, dict):
+                raw_meta = ext_data.get("metadata")
+                raw_cfg = ext_data.get("config")
                 extensions[name] = ExtensionConfig(
-                    metadata=ext_data.get("metadata", {}),
-                    config=ext_data.get("config", {}),
+                    metadata=raw_meta if isinstance(raw_meta, dict) else {},
+                    config=raw_cfg if isinstance(raw_cfg, dict) else {},
                 )
         return extensions
 
@@ -918,11 +940,12 @@ class DotProjectReader:
     def _parse_maintainer_lifecycle(self, data: dict[str, Any]) -> MaintainerLifecycle:
         """Parse maintainer lifecycle nested struct."""
         known = {"onboarding_doc", "progression_ladder", "offboarding_policy", "mentoring_program"}
+        raw_mentoring = data.get("mentoring_program")
         lifecycle = MaintainerLifecycle(
             onboarding_doc=self._parse_file_reference(data.get("onboarding_doc")),
             progression_ladder=self._parse_file_reference(data.get("progression_ladder")),
             offboarding_policy=self._parse_file_reference(data.get("offboarding_policy")),
-            mentoring_program=data.get("mentoring_program", []),
+            mentoring_program=raw_mentoring if isinstance(raw_mentoring, list) else [],
         )
         for key, value in data.items():
             if key not in known:
