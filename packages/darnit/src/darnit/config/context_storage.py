@@ -14,6 +14,7 @@ from darnit.config.context_schema import (
     ContextPromptRequest,
     ContextSource,
     ContextValue,
+    Standing,
 )
 from darnit.core.logging import get_logger
 
@@ -142,7 +143,7 @@ def get_pending_context(
     *,
     target: str | None = None,
 ) -> list[ContextPromptRequest]:
-    """Context keys that are candidates or unknown and affect a loaded control.
+    """Context keys that are unconfirmed (candidates, concluded, or unknown) and affect a loaded control.
 
     Pure: nothing is written (feature 042, FR-001). Each request carries the
     key's candidate, if any, with its origin; a candidate is shown to a
@@ -172,7 +173,8 @@ def get_pending_context(
         repo = repo or detected_repo or None
 
     resolved = resolve_context(local_path, definitions, target=target, owner=owner, repo=repo)
-    applicable_controls = _applicable_controls_for_pending(resolved.usable())
+    confirmed = {k: v.value for k, v in resolved.values.items() if v.standing is Standing.CONFIRMED}
+    applicable_controls = _applicable_controls_for_pending(confirmed)
 
     pending: list[ContextPromptRequest] = []
     for candidate in resolved.pending(control_ids):

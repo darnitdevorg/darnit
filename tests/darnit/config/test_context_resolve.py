@@ -398,6 +398,7 @@ class TestViews:
         assert pending == {
             "maintainers": Standing.CANDIDATE,
             "security_contact": Standing.CANDIDATE,
+            "has_releases": Standing.CONCLUDED,
             "ci_provider": Standing.UNKNOWN,
         }
 
