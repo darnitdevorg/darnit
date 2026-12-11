@@ -17,6 +17,7 @@ import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
@@ -511,15 +512,19 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
 
 
 def _extract_hostname(url: str) -> str | None:
-    """Extract hostname from a git remote URL (HTTPS or SSH)."""
-    # HTTPS: https://github.com/owner/repo.git
-    https_match = re.match(r"https?://([^/]+)", url)
-    if https_match:
-        return https_match.group(1).lower()
+    """Extract the hostname from a git remote URL.
 
-    # SSH: git@github.com:owner/repo.git
-    ssh_match = re.match(r"[^@]+@([^:]+):", url)
-    if ssh_match:
-        return ssh_match.group(1).lower()
+    Accepts URLs with a scheme (``https://``, ``ssh://``, ``git://``) and the
+    scp-like form (``[user@]host:path``).
+    """
+    if "://" in url:
+        try:
+            return urlsplit(url).hostname or None
+        except ValueError:
+            return None
+
+    scp_match = re.match(r"(?:[^@/\s]+@)?([^:/\s]+):", url)
+    if scp_match:
+        return scp_match.group(1).lower()
 
     return None
