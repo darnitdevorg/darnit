@@ -5,11 +5,20 @@ from __future__ import annotations
 import builtins
 import io
 import os
+import sys
 from typing import Any
 
 import pytest
 
-from darnit.core.terminal import TtyStreams, open_tty_streams
+from darnit.core.terminal import (
+    DEFAULT_TTY_PATH,
+    WINDOWS_TTY_INPUT_PATH,
+    WINDOWS_TTY_OUTPUT_PATH,
+    TtyStreams,
+    default_tty_label,
+    default_tty_paths,
+    open_tty_streams,
+)
 
 
 @pytest.mark.unit
@@ -91,3 +100,80 @@ class TestTtyStreams:
         finally:
             os.close(slave_fd)
             os.close(master_fd)
+
+    def test_default_tty_paths_and_label_for_posix_and_windows(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+        assert default_tty_paths() == (DEFAULT_TTY_PATH, DEFAULT_TTY_PATH)
+        assert default_tty_label() == "/dev/tty"
+
+        monkeypatch.setattr(sys, "platform", "win32")
+        assert default_tty_paths() == (WINDOWS_TTY_INPUT_PATH, WINDOWS_TTY_OUTPUT_PATH)
+        assert default_tty_label() == "CONIN$/CONOUT$"
+
+    def test_open_tty_streams_uses_windows_console_devices_by_default(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        opened: list[tuple[Any, str, dict[str, Any]]] = []
+        in_stream = io.StringIO("y\n")
+        out_stream = io.StringIO()
+
+        def _fake_open(path: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            opened.append((path, mode, dict(kwargs)))
+            if path == WINDOWS_TTY_INPUT_PATH and mode == "r":
+                return in_stream
+            if path == WINDOWS_TTY_OUTPUT_PATH and mode == "w":
+                return out_stream
+            raise AssertionError(f"unexpected open({path!r}, {mode!r})")
+
+        monkeypatch.setattr(builtins, "open", _fake_open)
+
+        with open_tty_streams() as streams:
+            assert streams.input is in_stream
+            assert streams.output is out_stream
+
+        assert opened == [
+            (WINDOWS_TTY_INPUT_PATH, "r", {"encoding": "utf-8"}),
+            (WINDOWS_TTY_OUTPUT_PATH, "w", {"buffering": 1, "encoding": "utf-8"}),
+        ]
+
+    def test_open_tty_streams_closes_conin_when_conout_fails(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        opened_in = io.StringIO()
+
+        def _fake_open(path: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            if path == WINDOWS_TTY_INPUT_PATH and mode == "r":
+                return opened_in
+            if path == WINDOWS_TTY_OUTPUT_PATH and mode == "w":
+                raise OSError("cannot open console output")
+            raise AssertionError(f"unexpected open({path!r}, {mode!r})")
+
+        monkeypatch.setattr(builtins, "open", _fake_open)
+
+        with pytest.raises(OSError, match="cannot open console output"):
+            open_tty_streams()
+
+        assert opened_in.closed
+
+    def test_open_tty_streams_explicit_path_overrides_windows_defaults(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(sys, "platform", "win32")
+        opened: list[tuple[Any, str]] = []
+        in_stream = io.StringIO()
+        out_stream = io.StringIO()
+
+        def _fake_open(path: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            opened.append((path, mode))
+            return in_stream if mode == "r" else out_stream
+
+        monkeypatch.setattr(builtins, "open", _fake_open)
+
+        with open_tty_streams("/custom/tty"):
+            pass
+
+        assert opened == [("/custom/tty", "r"), ("/custom/tty", "w")]

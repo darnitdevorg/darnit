@@ -364,15 +364,18 @@ class TestInteractiveFlag:
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """SC-005 variant: stdin is a TTY but /dev/tty is not openable."""
+        """SC-005 variant: stdin is a TTY but the controlling terminal is not openable."""
         import builtins
         import sys
 
+        from darnit.core.terminal import default_tty_label, default_tty_paths
+
         monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
         real_open = builtins.open
+        tty_paths = set(default_tty_paths())
 
         def _fail_open(path: object, *args: object, **kwargs: object) -> object:
-            if path == "/dev/tty":
+            if path in tty_paths:
                 raise OSError("no tty in test env")
             return real_open(path, *args, **kwargs)  # type: ignore[arg-type]
 
@@ -388,7 +391,7 @@ class TestInteractiveFlag:
 
         summary_msgs = [r.getMessage() for r in records if "setup_error" in r.getMessage()]
         assert len(summary_msgs) >= 1
-        assert any("/dev/tty not openable" in m for m in summary_msgs)
+        assert any(f"{default_tty_label()} not openable" in m for m in summary_msgs)
 
     def test_interactive_probe_succeeds_with_real_pty(
         self,
@@ -421,7 +424,7 @@ class TestInteractiveFlag:
                 mock_llm=mock_llm_step,
             )
             assert exit_code != int(HarnessExitCode.SETUP_ERROR)
-            assert not any("/dev/tty not openable" in r.getMessage() for r in records)
+            assert not any("not openable" in r.getMessage() for r in records)
         finally:
             os.close(slave_fd)
             os.close(master_fd)
