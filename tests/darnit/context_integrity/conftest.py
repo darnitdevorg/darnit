@@ -15,14 +15,13 @@ Every repository has an ``origin`` of ``https://github.com/example-org/<name>``.
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from tests.conftest_helpers import assert_unchanged, snapshot
+from tests.conftest_helpers import assert_unchanged, link_offline_gh, snapshot
 
 __all__ = ["assert_unchanged", "snapshot", "write_operator_config"]
 
@@ -75,10 +74,8 @@ def _no_ci_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(scope="session")
 def _offline_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    # A link to the system `false` rather than a new script: some platforms
-    # scan a freshly written executable on first run, which takes seconds.
     bin_dir = tmp_path_factory.mktemp("offline-bin")
-    (bin_dir / "gh").symlink_to(shutil.which("false"))
+    link_offline_gh(bin_dir)
     return bin_dir
 
 

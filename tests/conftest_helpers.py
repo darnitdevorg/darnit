@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
+import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    import pytest
+import pytest
 
 
 def snapshot(root: Path) -> dict[str, str | None]:
@@ -65,3 +65,16 @@ def stand_in_tool(
     tool = write_stand_in_tool(bin_dir, name, stdout=stdout, exit_code=exit_code, script=script)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     return tool
+
+
+def link_offline_gh(bin_dir: Path) -> None:
+    """Make ``bin_dir/gh`` a link to the system ``false``: a ``gh`` that always fails.
+
+    A link rather than a new script: some platforms scan a freshly written
+    executable on first run, which takes seconds. Skips on Windows (#1016):
+    ``subprocess.run(["gh", ...])`` looks only for ``gh.exe`` there, so an
+    extensionless ``gh`` is never run and an installed ``gh`` runs instead.
+    """
+    if sys.platform == "win32":
+        pytest.skip("no offline gh stand-in on Windows: subprocess finds only gh.exe, so a real gh would run (#1016)")
+    (bin_dir / "gh").symlink_to(shutil.which("false"))

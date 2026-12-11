@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -26,6 +25,7 @@ from darnit.config.context_schema import (
     Standing,
 )
 from darnit_baseline.tools import _build_context_question, _context_key_order, get_pending_data
+from tests.conftest_helpers import link_offline_gh
 
 MAINTAINERS = ["@alice", "@bob"]
 CONTACT = "security@realcorp.io"
@@ -218,7 +218,7 @@ class TestOrder:
 def offline_gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bin_dir = tmp_path / "offline-bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").symlink_to(shutil.which("false"))
+    link_offline_gh(bin_dir)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
