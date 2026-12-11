@@ -37,6 +37,7 @@ async def builtin_list_controls(
         load_controls_from_effective,
         load_effective_config_by_name,
     )
+    from darnit.sieve.registry import get_control_registry
 
     if not _framework_name:
         return "Error: No framework name configured for this tool."
@@ -53,7 +54,15 @@ async def builtin_list_controls(
     except Exception as e:
         return f"Error loading controls: {e}"
 
-    all_controls = sorted(toml_controls, key=lambda c: c.control_id)
+    registry = get_control_registry()
+    toml_ids = {c.control_id for c in toml_controls}
+    python_controls = [
+        spec for spec in registry.get_all_specs()
+        if spec.control_id not in toml_ids
+    ]
+
+    all_controls = toml_controls + python_controls
+    all_controls.sort(key=lambda c: c.control_id)
 
     # Group by level
     by_level: dict[int, list[dict]] = {}
