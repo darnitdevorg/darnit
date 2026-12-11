@@ -1,0 +1,6 @@
+[fixture]
+description = "Testing instructions in lowercase docs/contributing.rst (#702)"
+
+[labels."OSPS-QA-06.02"]
+expected = "PASS"
+why = "docs/contributing.rst explains how to run the test suite locally and when CI runs it."
