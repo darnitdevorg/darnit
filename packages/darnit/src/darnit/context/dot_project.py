@@ -494,9 +494,9 @@ class DotProjectReader:
             # Format 2: CNCF teams-based format
             # {project_id, org, teams: [{name, members: [{handle, ...}]}]}
             if "teams" in data:
-                config.maintainer_project_id = str(data.get("project_id", ""))
-                config.maintainer_org = str(data.get("org", ""))
-                teams = self._parse_maintainer_teams(data["teams"])
+                config.maintainer_project_id = str(data.get("project_id") or "")
+                config.maintainer_org = str(data.get("org") or "")
+                teams = self._parse_maintainer_teams(data["teams"] or [])
                 config.maintainer_teams = teams
                 # Also flatten to handles list for backward compat
                 all_handles = []
@@ -576,13 +576,15 @@ class DotProjectReader:
 
     def _parse_maintainer_teams(self, data: list) -> list[MaintainerTeam]:
         """Parse teams array from CNCF teams-based maintainers format."""
+        if not isinstance(data, list):
+            return []
         teams: list[MaintainerTeam] = []
         for team_data in data:
             if not isinstance(team_data, dict):
                 continue
             known = {"name", "members"}
             members: list[MaintainerEntry] = []
-            for member_data in team_data.get("members", []):
+            for member_data in team_data.get("members") or []:
                 if isinstance(member_data, dict):
                     members.append(self._parse_maintainer_entry(member_data))
                 elif isinstance(member_data, str):
@@ -713,8 +715,8 @@ class DotProjectReader:
             )
             if url
         ]
-        config.mailing_lists = data.get("mailing_lists", [])
-        config.social = data.get("social", {})
+        config.mailing_lists = data.get("mailing_lists") or []
+        config.social = data.get("social") or {}
         config.package_managers = {
             registry: self._coerce_scalar_or_list(value)
             for registry, value in (data.get("package_managers") or {}).items()
@@ -725,33 +727,39 @@ class DotProjectReader:
             config.adopters = self._parse_file_reference(data["adopters"])
 
         # Parse maturity log
-        if "maturity_log" in data:
+        if isinstance(data.get("maturity_log"), list):
             config.maturity_log = [
-                self._parse_maturity_entry(entry) for entry in data["maturity_log"]
+                self._parse_maturity_entry(entry)
+                for entry in data["maturity_log"]
+                if isinstance(entry, dict)
             ]
 
         # Parse audits
-        if "audits" in data:
-            config.audits = [self._parse_audit(entry) for entry in data["audits"]]
+        if isinstance(data.get("audits"), list):
+            config.audits = [
+                self._parse_audit(entry)
+                for entry in data["audits"]
+                if isinstance(entry, dict)
+            ]
 
         # Parse structured sections
-        if "security" in data:
+        if isinstance(data.get("security"), dict):
             config.security = self._parse_security(data["security"])
 
-        if "governance" in data:
+        if isinstance(data.get("governance"), dict):
             config.governance = self._parse_governance(data["governance"])
 
-        if "legal" in data:
+        if isinstance(data.get("legal"), dict):
             config.legal = self._parse_legal(data["legal"])
 
-        if "documentation" in data:
+        if isinstance(data.get("documentation"), dict):
             config.documentation = self._parse_documentation(data["documentation"])
 
-        if "landscape" in data:
+        if isinstance(data.get("landscape"), dict):
             config.landscape = self._parse_landscape(data["landscape"])
 
         # Parse extensions
-        if "extensions" in data:
+        if isinstance(data.get("extensions"), dict):
             config.extensions = self._parse_extensions(data["extensions"])
 
         # Preserve unknown fields
@@ -897,8 +905,8 @@ class DotProjectReader:
         for name, ext_data in data.items():
             if isinstance(ext_data, dict):
                 extensions[name] = ExtensionConfig(
-                    metadata=ext_data.get("metadata", {}),
-                    config=ext_data.get("config", {}),
+                    metadata=ext_data.get("metadata") or {},
+                    config=ext_data.get("config") or {},
                 )
         return extensions
 
@@ -922,7 +930,7 @@ class DotProjectReader:
             onboarding_doc=self._parse_file_reference(data.get("onboarding_doc")),
             progression_ladder=self._parse_file_reference(data.get("progression_ladder")),
             offboarding_policy=self._parse_file_reference(data.get("offboarding_policy")),
-            mentoring_program=data.get("mentoring_program", []),
+            mentoring_program=data.get("mentoring_program") or [],
         )
         for key, value in data.items():
             if key not in known:
