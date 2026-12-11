@@ -140,14 +140,14 @@ class TestPreflightPrompt:
 @pytest.mark.integration
 def test_preflight_on_a_repository_with_detected_maintainers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import os
-    import shutil
     import subprocess
 
     from darnit_baseline.remediation.orchestrator import _format_preflight_prompt, _preflight_context_check
+    from tests.conftest_helpers import link_offline_gh
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").symlink_to(shutil.which("false"))
+    link_offline_gh(bin_dir)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     repo = tmp_path / "repo"
     repo.mkdir()
