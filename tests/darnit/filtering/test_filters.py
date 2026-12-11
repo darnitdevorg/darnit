@@ -726,3 +726,160 @@ class TestTagsDictFiltering:
 
         assert len(result) == 1
         assert result[0].control_id == "TEST-01"
+
+
+class TestBareTagTruthinessAndLookup:
+    """Bare-tag filters check truthiness on dict tags and fall back to control.tags."""
+
+    @pytest.mark.parametrize("falsy_value", [False, 0, "", None])
+    def test_falsy_dict_tag_does_not_match_bare_tag(self, falsy_value):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"tags": {"security": falsy_value}},
+        )
+        assert matches_filters(control, parse_tags_arg(["security"])) is False
+        assert matches_filters(control, parse_tags_arg(["tags!=security"])) is True
+
+    @pytest.mark.parametrize("truthy_value", [True, 1, "yes"])
+    def test_truthy_dict_tag_matches_bare_tag(self, truthy_value):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"tags": {"security": truthy_value}},
+        )
+        assert matches_filters(control, parse_tags_arg(["security"])) is True
+        assert matches_filters(control, parse_tags_arg(["tags!=security"])) is False
+
+    def test_control_spec_tags_dict_used_when_metadata_has_no_tags_key(self):
+        from darnit.sieve.models import ControlSpec
+
+        enabled = ControlSpec(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            domain="AC",
+            name="Enabled",
+            description="desc",
+            tags={"security": True},
+            metadata={"other": 1},
+        )
+        disabled = ControlSpec(
+            control_id="OSPS-AC-01.02",
+            level=1,
+            domain="AC",
+            name="Disabled",
+            description="desc",
+            tags={"security": False},
+            metadata={"other": 1},
+        )
+        assert matches_filters(enabled, parse_tags_arg(["security"])) is True
+        assert matches_filters(disabled, parse_tags_arg(["security"])) is False
+        assert matches_filters(disabled, parse_tags_arg(["tags!=security"])) is True
+
+
+class TestSameFieldRangeAndNegationLogic:
+    """Range bounds (<, <=, >, >=) and negations (!=) on the same field use AND logic."""
+
+    def test_severity_closed_range_uses_and(self):
+        controls = [
+            MockControl("C-LOW", level=1, metadata={"security_severity": 4.9}),
+            MockControl("C-MIN", level=1, metadata={"security_severity": 5.0}),
+            MockControl("C-MID", level=1, metadata={"security_severity": 7.0}),
+            MockControl("C-MAX", level=1, metadata={"security_severity": 8.0}),
+            MockControl("C-HIGH", level=1, metadata={"security_severity": 10.0}),
+        ]
+        filters = parse_tags_arg(["severity>=5.0,severity<=8.0"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-MIN", "C-MID", "C-MAX"]
+
+    def test_severity_open_range_uses_and(self):
+        controls = [
+            MockControl("C-MIN", level=1, metadata={"security_severity": 5.0}),
+            MockControl("C-MID", level=1, metadata={"security_severity": 6.5}),
+            MockControl("C-MAX", level=1, metadata={"security_severity": 8.0}),
+        ]
+        filters = parse_tags_arg(["severity>5.0,severity<8.0"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-MID"]
+
+    def test_level_range_uses_and(self):
+        controls = [
+            MockControl("C-1", level=1),
+            MockControl("C-2", level=2),
+            MockControl("C-3", level=3),
+        ]
+        filters = parse_tags_arg(["level>=2,level<=3"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-2", "C-3"]
+
+    def test_repeated_domain_negations_use_and(self):
+        controls = [
+            MockControl("OSPS-AC-01.01", level=1),
+            MockControl("OSPS-VM-01.01", level=1),
+            MockControl("OSPS-BR-01.01", level=1),
+            MockControl("OSPS-QA-01.01", level=1),
+        ]
+        filters = parse_tags_arg(["domain!=AC,domain!=VM"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["OSPS-BR-01.01", "OSPS-QA-01.01"]
+
+    def test_repeated_level_negations_use_and(self):
+        controls = [
+            MockControl("C-1", level=1),
+            MockControl("C-2", level=2),
+            MockControl("C-3", level=3),
+        ]
+        filters = parse_tags_arg(["level!=1,level!=3"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-2"]
+
+    def test_repeated_tag_negations_use_and(self):
+        controls = [
+            MockControl("C-SEC", level=1, metadata={"tags": {"security": True}}),
+            MockControl("C-CI", level=1, metadata={"tags": {"ci-cd": True}}),
+            MockControl("C-DOCS", level=1, metadata={"tags": {"docs": True}}),
+        ]
+        filters = parse_tags_arg(["tags!=security,tags!=ci-cd"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-DOCS"]
+
+    def test_range_combined_with_negation_on_same_field(self):
+        controls = [
+            MockControl("C-4", level=1, metadata={"security_severity": 4.0}),
+            MockControl("C-6", level=1, metadata={"security_severity": 6.0}),
+            MockControl("C-7", level=1, metadata={"security_severity": 7.0}),
+            MockControl("C-9", level=1, metadata={"security_severity": 9.0}),
+        ]
+        filters = parse_tags_arg(["severity>=5.0,severity!=7.0"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-6", "C-9"]
+
+    def test_custom_numeric_tag_range_uses_and(self):
+        controls = [
+            MockControlWithTags("C-LOW", level=1, domain="AC", tags={"score": 3.0}),
+            MockControlWithTags("C-MID", level=1, domain="AC", tags={"score": 6.5}),
+            MockControlWithTags("C-HIGH", level=1, domain="AC", tags={"score": 9.5}),
+        ]
+        filters = parse_tags_arg(["score>=5.0,score<=8.0"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-MID"]
+
+    def test_repeated_positive_equality_still_uses_or(self):
+        controls = [
+            MockControl("OSPS-AC-01.01", level=1),
+            MockControl("OSPS-VM-01.01", level=1),
+            MockControl("OSPS-BR-01.01", level=1),
+        ]
+        filters = parse_tags_arg(["domain=AC,domain=VM"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["OSPS-AC-01.01", "OSPS-VM-01.01"]
+
+    def test_repeated_bare_tags_still_use_or(self):
+        controls = [
+            MockControl("C-SEC", level=1, metadata={"tags": {"security": True}}),
+            MockControl("C-CI", level=1, metadata={"tags": {"ci-cd": True}}),
+            MockControl("C-DOCS", level=1, metadata={"tags": {"docs": True}}),
+        ]
+        filters = parse_tags_arg(["security,ci-cd"])
+        matched = [c.control_id for c in filter_controls(controls, filters=filters)]
+        assert matched == ["C-SEC", "C-CI"]

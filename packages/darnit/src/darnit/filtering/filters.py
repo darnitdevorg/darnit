@@ -18,8 +18,11 @@ Grammar:
     bare_tag := string  # Matches against tags dict (key exists with truthy value)
 
 Filter Logic:
-    - Different fields: AND logic (level=1,domain=AC → level=1 AND domain=AC)
-    - Same field repeated: OR logic (priority=low,priority=high → priority=low OR priority=high)
+    - Different fields: AND logic (level=1,domain=AC -> level=1 AND domain=AC)
+    - Same field repeated with '=' or bare tag: OR logic (priority=low,priority=high -> priority=low OR priority=high)
+    - Same field repeated with range ('<', '<=', '>', '>=') or '!=': AND logic
+      (severity>=5.0,severity<=8.0 -> severity>=5.0 AND severity<=8.0;
+       domain!=AC,domain!=VM -> domain!=AC AND domain!=VM)
     - Missing tags: Control is EXCLUDED (not included)
 
 Examples:
@@ -194,6 +197,24 @@ def compare(actual: Any, operator: str, expected: Any) -> bool:
     return False
 
 
+def _has_tag(tags: Any, tag_name: Any) -> bool:
+    """Return True if ``tag_name`` is present in ``tags`` (and truthy for dict tags)."""
+    if isinstance(tags, dict):
+        return bool(tags.get(tag_name))
+    return tag_name in tags
+
+
+def _control_tags(control: Any) -> Any:
+    """Return a control's tags from ``metadata['tags']`` or ``control.tags``."""
+    metadata = getattr(control, "metadata", None)
+    if isinstance(metadata, dict) and "tags" in metadata and metadata["tags"] is not None:
+        return metadata["tags"]
+    tags = getattr(control, "tags", None)
+    if tags is not None:
+        return tags
+    return []
+
+
 def matches_filter(control: Any, f: ControlFilter) -> bool:
     """Check if a control matches a single filter.
 
@@ -222,18 +243,10 @@ def matches_filter(control: Any, f: ControlFilter) -> bool:
         return False
 
     elif f.field == "tags":
-        # Get tags from metadata
-        tags = []
-        if hasattr(control, "metadata") and isinstance(control.metadata, dict):
-            tags = control.metadata.get("tags", [])
-        elif hasattr(control, "tags"):
-            tags = control.tags or []
-
-        if f.operator == "in" or f.operator == "=":
-            return f.value in tags
-        elif f.operator == "!=":
-            return f.value not in tags
-        return f.value in tags
+        tags = _control_tags(control)
+        if f.operator == "!=":
+            return not _has_tag(tags, f.value)
+        return _has_tag(tags, f.value)
 
     elif f.field == "severity":
         # Get severity from metadata
@@ -280,12 +293,12 @@ def matches_filters(control: Any, filters: list[ControlFilter]) -> bool:
 
     Logic:
         - Different fields: AND logic (all field groups must match)
-        - Same field repeated: OR logic (at least one filter in group must match)
-
-    Examples:
-        level=1,domain=AC        → level=1 AND domain=AC
-        priority=low,priority=high → priority=low OR priority=high
-        level=1,priority=low,priority=high → level=1 AND (priority=low OR priority=high)
+        - Same field repeated with ``=`` or bare tag (``in``): OR logic
+          (e.g., ``priority=low,priority=high`` -> low OR high)
+        - Same field repeated with range operators (``<``, ``<=``, ``>``, ``>=``)
+          or negation (``!=``): AND logic
+          (e.g., ``severity>=5.0,severity<=8.0`` -> >= 5.0 AND <= 8.0;
+           ``domain!=AC,domain!=VM`` -> != AC AND != VM)
 
     Args:
         control: A ControlSpec instance
@@ -300,17 +313,16 @@ def matches_filters(control: Any, filters: list[ControlFilter]) -> bool:
     # Group filters by field
     grouped = group_filters_by_field(filters)
 
-    # Each field group must have at least one match (AND between groups, OR within group)
     for _field, field_filters in grouped.items():
-        # OR logic within the group - at least one must match
-        group_matched = False
-        for f in field_filters:
-            if matches_filter(control, f):
-                group_matched = True
-                break
+        positive_eq = [f for f in field_filters if f.operator in ("=", "in")]
+        conjunctive = [f for f in field_filters if f.operator not in ("=", "in")]
 
-        # AND logic between groups - if any group fails, control doesn't match
-        if not group_matched:
+        # Positive equality / bare-tag filters on the same field use OR logic.
+        if positive_eq and not any(matches_filter(control, f) for f in positive_eq):
+            return False
+
+        # Range bounds (<, <=, >, >=) and negations (!=) on the same field use AND logic.
+        if conjunctive and not all(matches_filter(control, f) for f in conjunctive):
             return False
 
     return True
