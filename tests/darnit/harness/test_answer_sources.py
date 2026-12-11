@@ -145,6 +145,28 @@ class TestFileAnswerSource:
         src = FileAnswerSource(p)
         assert src.get_answer("security_contact") == "sec@example.com"
 
+    @pytest.mark.parametrize("suffix", ["yaml", "json"])
+    def test_invalid_utf8_raises_load_error(self, tmp_path: Path, suffix: str) -> None:
+        p = tmp_path / f"answers.{suffix}"
+        p.write_bytes(b"\xff")
+
+        with pytest.raises(AnswerSourceLoadError) as excinfo:
+            FileAnswerSource(p)
+
+        assert excinfo.value.path == p
+        assert isinstance(excinfo.value.__cause__, UnicodeDecodeError)
+        assert f"--answers file unreadable ({p})" in str(excinfo.value)
+
+    @pytest.mark.parametrize(
+        ("suffix", "content"),
+        [("yaml", "contact: caf\u00e9\n"), ("json", '{"contact": "caf\u00e9"}')],
+    )
+    def test_reads_non_ascii_utf8(self, tmp_path: Path, suffix: str, content: str) -> None:
+        p = tmp_path / f"answers.{suffix}"
+        p.write_text(content, encoding="utf-8")
+
+        assert FileAnswerSource(p).get_answer("contact") == "caf\u00e9"
+
     def test_missing_file_raises_load_error(self, tmp_path: Path) -> None:
         with pytest.raises(AnswerSourceLoadError) as excinfo:
             FileAnswerSource(tmp_path / "does-not-exist.yaml")
