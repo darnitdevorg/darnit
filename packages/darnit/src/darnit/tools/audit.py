@@ -1363,11 +1363,19 @@ def format_results_markdown(
                 "branch_name": str,
                 "framework_name": str,
                 "pending_data_tool": str,  # optional
+                "banner_tools": [{"tool": str, "description": str}],  # optional
+                "git_workflow": {  # optional
+                    "branch_tool": str,
+                    "commit_tool": str,
+                    "pr_tool": str,
+                    "status_tool": str,  # optional
+                },
             }
             It is how the implementation says which tools its server has.
-            Without it the report names no remediation, git workflow, or
-            pending-data tools, because a server built from another
-            framework's TOML may have none of them (#932).
+            The report names only the tools the map gives: without a map,
+            no remediation, git workflow, or pending-data tools, because a
+            server built from another framework's TOML may have none of
+            them (#932); with one, only its own names (#1015).
         audit_metadata: Output of :func:`audit_report_metadata`, plus an
             optional ``warnings`` list.
 
@@ -1408,19 +1416,25 @@ def format_results_markdown(
         "> to determine compliance. Treat these as potential failures until verified.",
         "",
     ]
-    if remediation_map:
-        lines += [
-            "> **🔧 Remediation:** To fix failures, use the MCP tools provided by this server:",
-            "> - `remediate_audit_findings()` - Auto-fix multiple issues",
-            "> - `enable_branch_protection()` - Configure branch protection",
-            "> - `create_security_policy()` - Generate SECURITY.md",
-            "> ",
+    # The banner names only tools the map gives (#932, #1015).
+    map_tools = _map_banner_tools(remediation_map)
+    git_workflow = _map_git_workflow(remediation_map)
+    banner: list[str] = []
+    if map_tools:
+        banner.append("> **🔧 Remediation:** To fix failures, use the MCP tools provided by this server:")
+        banner += [f"> - `{tool}()` - {description}" for tool, description in map_tools]
+        banner.append("> ")
+    if git_workflow:
+        banner += [
             "> **🔀 Git Workflow:** Use MCP tools for version control:",
-            "> - `create_remediation_branch()` → `commit_remediation_changes()` → `create_remediation_pr()`",
+            f"> - `{git_workflow['branch_tool']}()` → `{git_workflow['commit_tool']}()` → `{git_workflow['pr_tool']}()`",
             "> ",
             "> **Do NOT run `gh` or `git` commands directly.** Always use the MCP tools for remediation.",
-            "",
         ]
+    if banner:
+        if banner[-1] == "> ":
+            banner.pop()
+        lines += [*banner, ""]
     lines += [
         "## Level Compliance",
         "",
@@ -1584,9 +1598,35 @@ def format_results_markdown(
             lines.append("")
 
     # Add remediation section if there are failures. Tools are named only
-    # when the implementation's remediation_map gives them (#932).
+    # when the implementation's remediation_map gives them (#932, #1015).
     fail_results = [r for r in results if r.get("status") == "FAIL"]
-    if fail_results and not remediation_map:
+    remediation_suggestions = []
+    if fail_results and remediation_map:
+        control_ids = {r.get("id", "") for r in fail_results}
+        for group in remediation_map.get("groups", []):
+            matched = control_ids & set(group.get("control_ids", set()))
+            if matched:
+                remediation_suggestions.append(
+                    {
+                        "tool": group["tool"],
+                        "description": group["description"],
+                        "controls": sorted(matched),
+                    }
+                )
+
+        # General bulk remediation for multiple issues
+        bulk_tool = remediation_map.get("bulk_tool")
+        if bulk_tool and len(fail_results) > 2:
+            remediation_suggestions.insert(
+                0,
+                {
+                    "tool": bulk_tool,
+                    "description": remediation_map.get("bulk_description", "Auto-fix multiple issues"),
+                    "controls": ["multiple"],
+                },
+            )
+
+    if fail_results and not (remediation_suggestions or git_workflow):
         lines.append("---")
         lines.append("")
         lines.append("## 🔧 Recommended Remediation")
@@ -1594,6 +1634,7 @@ def format_results_markdown(
         lines.append("Each ❌ item above says what was checked and what is missing.")
         lines.append("")
     elif fail_results:
+        rmap = remediation_map or {}  # non-empty here: suggestions and git_workflow come from it
         lines.append("---")
         lines.append("")
         lines.append("## 🔧 Recommended Remediation")
@@ -1601,43 +1642,9 @@ def format_results_markdown(
         lines.append("**IMPORTANT: Use the MCP tools below to fix issues. Do NOT run shell commands directly.**")
         lines.append("")
 
-        # Determine which remediation categories apply
-        control_ids = {r.get("id", "") for r in fail_results}
-
-        # Build remediation suggestions from implementation-provided map
-        remediation_suggestions = []
-        if remediation_map:
-            for group in remediation_map.get("groups", []):
-                matched = control_ids & set(group.get("control_ids", set()))
-                if matched:
-                    remediation_suggestions.append(
-                        {
-                            "tool": group["tool"],
-                            "description": group["description"],
-                            "controls": sorted(matched),
-                        }
-                    )
-
-            # General bulk remediation for multiple issues
-            bulk_tool = remediation_map.get("bulk_tool")
-            if bulk_tool and len(fail_results) > 2:
-                remediation_suggestions.insert(
-                    0,
-                    {
-                        "tool": bulk_tool,
-                        "description": remediation_map.get("bulk_description", "Auto-fix multiple issues"),
-                        "controls": ["multiple"],
-                    },
-                )
-
-        # Extract shared values from remediation_map
-        bulk_tool_name = (
-            remediation_map.get("bulk_tool", "remediate_audit_findings")
-            if remediation_map
-            else "remediate_audit_findings"
-        )
-        branch_name = remediation_map.get("branch_name", "fix/compliance") if remediation_map else "fix/compliance"
-        framework_name = remediation_map.get("framework_name", "Compliance") if remediation_map else "Compliance"
+        bulk_tool_name = rmap.get("bulk_tool")
+        branch_name = rmap.get("branch_name", "fix/compliance")
+        framework_name = rmap.get("framework_name", "Compliance")
 
         if remediation_suggestions:
             lines.append("### Available MCP Tools")
@@ -1648,49 +1655,58 @@ def format_results_markdown(
                     lines.append(f"  - Fixes: {', '.join(suggestion['controls'])}")
                 lines.append("")
 
-            lines.append("### Example Usage")
+            if bulk_tool_name:
+                lines.append("### Example Usage")
+                lines.append("")
+                lines.append("```python")
+                lines.append("# Fix all applicable issues automatically")
+                lines.append(f'{bulk_tool_name}(local_path="/path/to/repo", dry_run=False)')
+                lines.append("```")
+                lines.append("")
+
+        if git_workflow:
+            branch_tool = git_workflow["branch_tool"]
+            commit_tool = git_workflow["commit_tool"]
+            pr_tool = git_workflow["pr_tool"]
+            lines.append("### 🔀 Git Workflow for Remediations")
             lines.append("")
+            lines.append("Use these MCP tools to manage remediation changes through Git:")
+            lines.append("")
+            lines.append("| Step | Tool | Description |")
+            lines.append("|------|------|-------------|")
+            lines.append(f"| 1 | `{branch_tool}()` | Create a dedicated branch for fixes |")
+            lines.append("| 2 | *remediation tools above* | Apply the fixes |")
+            lines.append(f"| 3 | `{commit_tool}()` | Commit with auto-generated message |")
+            lines.append(f"| 4 | `{pr_tool}()` | Open PR with compliance summary |")
+            lines.append("")
+            lines.append("**Recommended workflow:**")
             lines.append("```python")
-            lines.append("# Fix all applicable issues automatically")
-            lines.append(f'{bulk_tool_name}(local_path="/path/to/repo", dry_run=False)')
+            lines.append("# 1. Create a branch for remediation work")
+            lines.append(f'{branch_tool}(branch_name="{branch_name}", local_path="/path/to/repo")')
+            lines.append("")
+            lines.append("# 2. Apply remediations (files will be created/modified)")
+            if bulk_tool_name:
+                lines.append(f'{bulk_tool_name}(local_path="/path/to/repo")')
+            else:
+                lines.append("# Use the remediation tools above.")
+            lines.append("")
+            lines.append("# 3. Commit the changes")
+            lines.append(f'{commit_tool}(message="Add {framework_name} compliance files", local_path="/path/to/repo")')
+            lines.append("")
+            lines.append("# 4. Open a pull request")
+            lines.append(f'{pr_tool}(title="{framework_name} Compliance", local_path="/path/to/repo")')
             lines.append("```")
             lines.append("")
+            if git_workflow.get("status_tool"):
+                lines.append(
+                    f"Use `{git_workflow['status_tool']}()` at any time to check current git state and next steps."
+                )
+                lines.append("")
 
-        lines.append("### 🔀 Git Workflow for Remediations")
-        lines.append("")
-        lines.append("Use these MCP tools to manage remediation changes through Git:")
-        lines.append("")
-        lines.append("| Step | Tool | Description |")
-        lines.append("|------|------|-------------|")
-        lines.append("| 1 | `create_remediation_branch()` | Create a dedicated branch for fixes |")
-        lines.append("| 2 | *remediation tools above* | Apply the fixes |")
-        lines.append("| 3 | `commit_remediation_changes()` | Commit with auto-generated message |")
-        lines.append("| 4 | `create_remediation_pr()` | Open PR with compliance summary |")
-        lines.append("")
-        lines.append("**Recommended workflow:**")
-        lines.append("```python")
-        lines.append("# 1. Create a branch for remediation work")
-        lines.append(f'create_remediation_branch(branch_name="{branch_name}", local_path="/path/to/repo")')
-        lines.append("")
-        lines.append("# 2. Apply remediations (files will be created/modified)")
-        lines.append(f'{bulk_tool_name}(local_path="/path/to/repo")')
-        lines.append("")
-        lines.append("# 3. Commit the changes")
-        lines.append(
-            f'commit_remediation_changes(message="Add {framework_name} compliance files", local_path="/path/to/repo")'
-        )
-        lines.append("")
-        lines.append("# 4. Open a pull request")
-        lines.append(f'create_remediation_pr(title="{framework_name} Compliance", local_path="/path/to/repo")')
-        lines.append("```")
-        lines.append("")
-        lines.append("Use `get_remediation_status()` at any time to check current git state and next steps.")
-        lines.append("")
-
-        lines.append("> ⚠️ **Never run `gh api`, `git`, or other shell commands directly for remediation.**")
-        lines.append("> Always use the MCP tools provided by this server to ensure proper error handling")
-        lines.append("> and consistent implementation.")
-        lines.append("")
+            lines.append("> ⚠️ **Never run `gh api`, `git`, or other shell commands directly for remediation.**")
+            lines.append("> Always use the MCP tools provided by this server to ensure proper error handling")
+            lines.append("> and consistent implementation.")
+            lines.append("")
 
     # Add "Next Steps" section with ordered agent directives
     next_steps_lines = _get_next_steps_section(
@@ -1816,6 +1832,23 @@ def _format_assertion_markdown(assertion: dict[str, Any]) -> list[str]:
             f"({contradiction['evidence_source']}, {contradiction['observed_at']})"
         )
     return lines
+
+
+def _map_banner_tools(remediation_map: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """The tools the map lists for the report's opening banner (#1015)."""
+    return [
+        (entry["tool"], entry.get("description", ""))
+        for entry in (remediation_map or {}).get("banner_tools", [])
+        if entry.get("tool")
+    ]
+
+
+def _map_git_workflow(remediation_map: dict[str, Any] | None) -> dict[str, str] | None:
+    """The map's git workflow tools, or None unless it names branch, commit and PR tools (#1015)."""
+    workflow = (remediation_map or {}).get("git_workflow") or {}
+    if all(workflow.get(key) for key in ("branch_tool", "commit_tool", "pr_tool")):
+        return workflow
+    return None
 
 
 def _get_next_steps_section(

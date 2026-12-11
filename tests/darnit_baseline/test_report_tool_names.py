@@ -62,3 +62,22 @@ def test_every_tool_the_baseline_report_names_is_on_its_server() -> None:
         "get_pending_data",
     } <= named
     assert named <= tools
+
+
+@pytest.mark.unit
+def test_every_tool_in_the_baseline_map_is_on_its_server() -> None:
+    """#1015: the report names the map's tools, so each must exist on the server."""
+    from darnit.server.factory import create_server
+
+    server = create_server(Path(str(files("darnit_baseline") / "openssf-baseline.toml")))
+    tools = {t.name for t in asyncio.run(server.list_tools())}
+    m = OSPS_REMEDIATION_MAP
+
+    in_map = {
+        m["bulk_tool"],
+        m["pending_data_tool"],
+        *(g["tool"] for g in m["groups"]),
+        *(b["tool"] for b in m["banner_tools"]),
+        *m["git_workflow"].values(),
+    }
+    assert in_map <= tools
