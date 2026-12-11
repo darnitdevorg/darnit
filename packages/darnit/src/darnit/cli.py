@@ -1082,24 +1082,46 @@ def cmd_install(args: argparse.Namespace) -> int:
             f"Ignoring --project for --client {args.client}."
         )
 
-    # Resolve the command first, so a failed lookup writes nothing: no
-    # client directory, no backup of an existing settings file.
-    if getattr(args, "from_source", False):
+    # Resolve the framework and the command first, so a failed lookup writes
+    # nothing: no client directory, no backup of an existing settings file.
+    from darnit.config import list_available_frameworks
+    from darnit.config.merger import ensure_framework_allowed, require_framework_name, require_registered_framework
+
+    # The client starts `serve` without --operator-config, so check the file it will read.
+    operator = _load_operator_config(args, None)
+    if operator is None:
+        return 1
+    from_source = getattr(args, "from_source", False)
+    # Always name the framework: an older darnit-mcp picks one by name without it (#577).
+    # --from-source registers this installation, so choose as `darnit serve` would; the uvx
+    # entry runs darnit-mcp from PyPI, which this installation cannot see and which ships the baseline.
+    installed = list_available_frameworks() if from_source else []
+    framework = args.framework or (_default_framework(installed) if from_source else DEFAULT_FRAMEWORK)
+    if framework is None:
+        logger.error(
+            "No framework given, and none can be chosen from the installed frameworks "
+            f"({', '.join(installed) or 'none'}). Choose one with --framework."
+        )
+        return 1
+    try:
+        ensure_framework_allowed(framework, operator.config)
+        (require_registered_framework if from_source else require_framework_name)(framework)
+    except ValueError as e:  # FrameworkSelectionError is a ValueError
+        logger.error(str(e))
+        return 1
+    if from_source:
         darnit_exe = _local_darnit_executable()
         if darnit_exe is None:
             logger.error("--from-source: the darnit executable of this installation was not found.")
             return 1
-        # Name the framework. Both entries do: `darnit serve` without
-        # --framework took the first installed framework by name until #577,
-        # and the uvx entry runs whatever darnit-mcp release is on PyPI.
         darnit_entry = {
             "command": str(darnit_exe),
-            "args": ["serve", "--framework", "openssf-baseline"],
+            "args": ["serve", "--framework", framework],
         }
     else:
         darnit_entry = {
             "command": "uvx",
-            "args": ["--from", "darnit-mcp", "darnit", "serve", "--framework", "openssf-baseline"],
+            "args": ["--from", "darnit-mcp", "darnit", "serve", "--framework", framework],
         }
     logger.info("Registering MCP server command: %s %s", darnit_entry["command"], " ".join(darnit_entry["args"]))
 
@@ -2242,6 +2264,11 @@ def create_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Register the darnit executable of this installation (a source checkout or any other "
              "non-PyPI install) instead of `uvx --from darnit-mcp`.",
+    )
+    install_parser.add_argument(
+        "--framework",
+        help="Framework the MCP server serves (default: openssf-baseline; with --from-source, "
+        "the one `darnit serve` would pick).",
     )
     install_parser.set_defaults(func=cmd_install)
 
