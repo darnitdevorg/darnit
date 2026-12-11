@@ -1850,3 +1850,89 @@ repositories: []
         from darnit.context.dot_project import DOT_PROJECT_SPEC_VERSION
 
         assert DOT_PROJECT_SPEC_VERSION == "1.0.0"
+
+
+class TestDotProjectNullSections:
+    """Test handling of empty (null) YAML sections and list/dict fields (#991)."""
+
+    @pytest.mark.unit
+    def test_null_project_sections_and_lists(self, temp_dir: Path):
+        """Empty (null) YAML sections and list/dict fields do not raise ValueError."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            """\
+name: demo
+repositories:
+  - https://github.com/org/repo
+security:
+governance:
+legal:
+documentation:
+landscape:
+extensions:
+adopters:
+maturity_log:
+audits:
+mailing_lists:
+social:
+package_managers:
+"""
+        )
+
+        config = DotProjectReader(temp_dir).read()
+
+        assert config.name == "demo"
+        assert config.security is None
+        assert config.governance is None
+        assert config.legal is None
+        assert config.documentation is None
+        assert config.landscape is None
+        assert config.extensions == {}
+        assert config.adopters is None
+        assert config.maturity_log == []
+        assert config.audits == []
+        assert config.mailing_lists == []
+        assert config.social == {}
+        assert config.package_managers == {}
+
+    @pytest.mark.unit
+    def test_null_maintainers_teams_and_members(self, temp_dir: Path):
+        """Empty (null) teams and members fields in maintainers.yaml do not raise."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            """\
+name: demo
+repositories:
+  - https://github.com/org/repo
+"""
+        )
+        (project_dir / "maintainers.yaml").write_text(
+            """\
+project_id: demo
+org: org
+teams:
+"""
+        )
+        config = DotProjectReader(temp_dir).read()
+        assert config.maintainer_teams == []
+        assert config.maintainers == []
+
+        (project_dir / "maintainers.yaml").write_text(
+            """\
+project_id: demo
+org: org
+teams:
+  - name: core
+    members:
+"""
+        )
+        config = DotProjectReader(temp_dir).read()
+        assert len(config.maintainer_teams) == 1
+        assert config.maintainer_teams[0].name == "core"
+        assert config.maintainer_teams[0].members == []
