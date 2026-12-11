@@ -673,6 +673,23 @@ def load_framework_by_name(name: str) -> FrameworkConfig:
     return load_framework_config(path)
 
 
+DEFAULT_FRAMEWORK = "openssf-baseline"
+
+
+def select_default_framework(frameworks: list[str]) -> str | None:
+    """Pick the default framework when none is explicitly named.
+
+    Returns ``openssf-baseline`` when present, otherwise the sole available
+    framework. Returns ``None`` when zero or multiple non-baseline frameworks
+    are available so the caller can require ``--framework``.
+    """
+    if DEFAULT_FRAMEWORK in frameworks:
+        return DEFAULT_FRAMEWORK
+    if len(frameworks) == 1:
+        return frameworks[0]
+    return None
+
+
 def list_available_frameworks() -> list[str]:
     """List all available framework names.
 
@@ -729,7 +746,8 @@ def load_effective_config_auto(
     Resolution order (nothing in the audited repository selects it):
     1. Explicit framework_path if provided
     2. Explicit framework_name if provided
-    3. Default to "openssf-baseline"
+    3. ``openssf-baseline`` if installed (and permitted by ``plugins.allowed``),
+       otherwise the sole installed/permitted framework
 
     Args:
         framework_path: Explicit path to framework TOML (optional)
@@ -748,13 +766,22 @@ def load_effective_config_auto(
         ensure_framework_allowed(framework_name, operator)
         framework = load_framework_by_name(framework_name)
     else:
-        try:
-            framework = load_framework_by_name("openssf-baseline")
-        except ValueError:
+        frameworks = list_available_frameworks()
+        if operator is not None and operator.plugins.allowed:
+            frameworks = [f for f in frameworks if f in operator.plugins.allowed]
+        selected = select_default_framework(frameworks)
+        if selected is None:
+            if not frameworks:
+                raise ValueError(
+                    "No framework specified and none found. "
+                    "Install a framework plugin or pass --framework."
+                )
             raise ValueError(
-                "No framework specified and 'openssf-baseline' not found. "
-                "Please install darnit-baseline or specify a framework."
-            ) from None
+                f"No framework specified and several are installed: {', '.join(frameworks)}. "
+                "Choose one with --framework."
+            )
+        ensure_framework_allowed(selected, operator)
+        framework = load_framework_by_name(selected)
 
     return merge_configs(framework, operator)
 
