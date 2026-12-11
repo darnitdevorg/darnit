@@ -101,6 +101,36 @@ class TestExitCodes:
 
 
 class TestFailFast:
+    @pytest.mark.parametrize("suffix", ["yaml", "json"])
+    def test_invalid_utf8_answers_exits_setup_error(
+        self,
+        tmp_path: Path,
+        suffix: str,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """CLI-4: undecodable answers fail before credentials or audit execution."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        answers = tmp_path / f"answers.{suffix}"
+        answers.write_bytes(b"\xff")
+
+        exit_code, stdout, stderr, records = _invoke_cli(
+            [str(tmp_path), "--answers", str(answers)],
+            capsys,
+            caplog,
+        )
+
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert stdout == ""
+        summary = "\n".join(r.getMessage() for r in records)
+        assert "setup_error, --answers file unreadable" in summary
+        assert str(answers) in summary
+        assert "exit 2" in summary
+        assert "Traceback" not in stderr
+        assert not any(re.search(r"\[\d+/\d+\]", r.getMessage()) for r in records)
+
     def test_missing_api_key_fails_fast_before_any_control_ran(
         self,
         minimal_llm_repo_tree: Path,
