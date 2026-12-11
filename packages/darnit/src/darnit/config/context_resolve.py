@@ -94,11 +94,11 @@ class ResolvedContext:
         return frozenset(self.values) - self.usable().keys()
 
     def pending(self, control_ids: Iterable[str] | None = None) -> list[ResolvedValue]:
-        """Candidate and unknown keys that affect a loaded control (or one of ``control_ids``)."""
+        """Candidate, concluded, and unknown keys that affect a loaded control (or one of ``control_ids``)."""
         wanted = set(control_ids) if control_ids else None
         pending = []
         for key, resolved in self.values.items():
-            if resolved.standing not in (Standing.CANDIDATE, Standing.UNKNOWN):
+            if resolved.standing not in (Standing.CANDIDATE, Standing.CONCLUDED, Standing.UNKNOWN):
                 continue
             affects = self.definitions[key].affects if key in self.definitions else []
             if wanted is not None:

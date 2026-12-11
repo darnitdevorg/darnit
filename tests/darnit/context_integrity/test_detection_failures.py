@@ -19,7 +19,7 @@ from darnit.config.context_schema import Standing
 from darnit.config.context_storage import _run_detect_pipeline, get_context_definitions, get_pending_context
 from darnit.config.framework_schema import ContradictedBy, HandlerInvocation
 from darnit.trust.assertions import observe_context_evidence
-from darnit_baseline.tools import audit_openssf_baseline
+from darnit_baseline.tools import audit_openssf_baseline, get_pending_data
 
 OWNER = "example-org"
 REPO = "r-rel"
@@ -144,6 +144,24 @@ class TestReleaseStatus:
 
         assert resolved.get("has_releases").standing is Standing.CONCLUDED
         assert resolved.usable()["has_releases"] is False
+
+    def test_concluded_no_releases_is_offered_for_confirmation(
+        self, r_rel: Path, gh_answers_no_releases: None
+    ) -> None:
+        pending = {req.key: req for req in get_pending_context(str(r_rel), owner=OWNER, repo=REPO)}
+        assert "has_releases" in pending
+        assert pending["has_releases"].candidate is not None
+        assert pending["has_releases"].candidate.standing is Standing.CONCLUDED
+        assert pending["has_releases"].candidate.value is False
+
+        raw = get_pending_data(local_path=str(r_rel), owner=OWNER, repo=REPO, limit=0)
+        payload = json.loads(raw[raw.index("{") :])
+        questions = {q["key"]: q for q in payload["questions"]}
+        assert "has_releases" in questions
+        cand = questions["has_releases"]["candidate"]
+        assert cand["value"] is False
+        assert cand["origin"]["kind"] == "detector"
+        assert cand["digest"].startswith("sha256:")
 
     def test_failing_gh_is_no_contradicting_evidence(self, r_rel: Path) -> None:
         evidence = observe_context_evidence(
