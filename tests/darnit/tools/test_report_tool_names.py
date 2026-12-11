@@ -105,6 +105,90 @@ class TestFormatter:
         assert _CALL.findall(next_steps) == []
 
 
+_ACME_GIT = {
+    "branch_tool": "acme_branch",
+    "commit_tool": "acme_commit",
+    "pr_tool": "acme_pr",
+    "status_tool": "acme_status",
+}
+_ACME_MAP = {
+    "groups": [{"name": "Docs", "tool": "acme_create_doc", "description": "Write the doc", "control_ids": {"T-01"}}],
+    "bulk_tool": "acme_fix_all",
+    "bulk_description": "Fix everything",
+    "branch_name": "fix/acme",
+    "framework_name": "Acme",
+    "pending_data_tool": "acme_ask",
+    "banner_tools": [{"tool": "acme_fix_all", "description": "Fix everything"}],
+    "git_workflow": _ACME_GIT,
+}
+_ACME_TOOLS = {"acme_create_doc", "acme_fix_all", "acme_ask", *_ACME_GIT.values()}
+
+
+@pytest.mark.unit
+class TestMapToolNames:
+    """Issue #1015: with a map, the report names only the map's tools."""
+
+    def test_a_plugins_map_names_only_its_own_tools(self) -> None:
+        md = _report(_ACME_MAP)
+
+        assert set(_CALL.findall(md)) == _ACME_TOOLS
+        for name in BASELINE_TOOLS:
+            assert name not in md
+
+    def test_banner_lists_the_maps_banner_tools(self) -> None:
+        md = _report(_ACME_MAP)
+        banner = md.split("## Level Compliance", 1)[0]
+
+        assert "> - `acme_fix_all()` - Fix everything" in banner
+        assert "> - `acme_branch()` → `acme_commit()` → `acme_pr()`" in banner
+
+    def test_git_workflow_uses_the_maps_tools(self) -> None:
+        md = _report(_ACME_MAP)
+        section = md.split("### 🔀 Git Workflow for Remediations", 1)[1].split("## Next Steps", 1)[0]
+
+        assert 'acme_branch(branch_name="fix/acme", local_path="/path/to/repo")' in section
+        assert 'acme_commit(message="Add Acme compliance files", local_path="/path/to/repo")' in section
+        assert 'acme_pr(title="Acme Compliance", local_path="/path/to/repo")' in section
+        assert "Use `acme_status()` at any time" in section
+
+    def test_without_git_workflow_the_report_has_no_git_workflow_and_does_not_forbid_git(self) -> None:
+        md = _report({k: v for k, v in _ACME_MAP.items() if k != "git_workflow"})
+
+        assert "Git Workflow" not in md
+        assert "Do NOT run `gh` or `git`" not in md
+        assert "Never run `gh api`, `git`" not in md
+        assert set(_CALL.findall(md)) == {"acme_create_doc", "acme_fix_all", "acme_ask"}
+
+    def test_an_incomplete_git_workflow_is_not_shown(self) -> None:
+        partial = {k: v for k, v in _ACME_GIT.items() if k != "pr_tool"}
+        md = _report({**_ACME_MAP, "git_workflow": partial})
+
+        assert "Git Workflow" not in md
+        assert "acme_branch" not in md
+
+    def test_git_workflow_without_a_status_tool_names_none(self) -> None:
+        git = {k: v for k, v in _ACME_GIT.items() if k != "status_tool"}
+        md = _report({**_ACME_MAP, "git_workflow": git})
+
+        assert "### 🔀 Git Workflow for Remediations" in md
+        assert "at any time to check current git state" not in md
+
+    def test_without_a_bulk_tool_there_is_no_fallback_name(self) -> None:
+        no_bulk = {k: v for k, v in _ACME_MAP.items() if k not in ("bulk_tool", "bulk_description", "banner_tools")}
+        md = _report(no_bulk)
+
+        assert set(_CALL.findall(md)) == {"acme_create_doc", "acme_ask", *_ACME_GIT.values()}
+        assert "Example Usage" not in md
+        assert "# Use the remediation tools above." in md
+
+    def test_without_banner_tools_the_banner_lists_no_remediation_tools(self) -> None:
+        md = _report({k: v for k, v in _ACME_MAP.items() if k != "banner_tools"})
+        banner = md.split("## Level Compliance", 1)[0]
+
+        assert "🔧 Remediation:" not in banner
+        assert "🔀 Git Workflow:" in banner
+
+
 def _git_repo(path: Path) -> Path:
     path.mkdir()
     for args in (

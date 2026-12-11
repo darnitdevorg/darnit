@@ -24,6 +24,18 @@ The framework SHALL NOT contain hardcoded control-ID-to-tool mappings. Implement
 - **AND** there are FAIL results
 - **THEN** the report SHALL show the generic remediation section without tool-specific suggestions
 
+#### Scenario: Report names only the map's tools
+- **WHEN** `format_results_markdown()` is called with a `remediation_map`
+- **THEN** every tool the report tells the agent to call SHALL come from the map: `groups[].tool`, `bulk_tool`, `pending_data_tool`, `banner_tools[].tool`, and `git_workflow`
+- **AND** the opening banner SHALL list only `banner_tools`, and SHALL show the git workflow only when `git_workflow` gives `branch_tool`, `commit_tool` and `pr_tool`
+- **AND** the report SHALL tell the agent not to run `gh` or `git` only when `git_workflow` is shown
+- **AND** when the map gives no `bulk_tool`, the report SHALL NOT substitute another tool name
+
+#### Scenario: Map without remediation or git workflow tools
+- **WHEN** `format_results_markdown()` is called with a `remediation_map` that gives no matching `groups`, no `bulk_tool` for the failures, and no `git_workflow`
+- **AND** there are FAIL results
+- **THEN** the report SHALL show the generic remediation section, as when no map is provided
+
 #### Scenario: No OSPS control IDs in framework code
 - **WHEN** searching the `packages/darnit/` source tree for `OSPS-` string literals
 - **THEN** zero matches SHALL be found (excluding test fixtures and comments)
