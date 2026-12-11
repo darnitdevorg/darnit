@@ -1135,8 +1135,6 @@ def cmd_install(args: argparse.Namespace) -> int:
         else:  # cursor
             settings_path = Path.home() / ".cursor" / "mcp.json"
 
-        settings_path.parent.mkdir(parents=True, exist_ok=True)
-
         config: dict[str, Any] = {}
         if settings_path.exists():
             try:
@@ -1160,8 +1158,12 @@ def cmd_install(args: argparse.Namespace) -> int:
         mcp_servers["darnit"] = darnit_entry
 
         try:
-            json.dumps(config)  # validate before write
-            settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+            rendered = json.dumps(config, indent=2) + "\n"
+            settings_path.parent.mkdir(parents=True, exist_ok=True)
+            if settings_path.exists():
+                backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+                shutil.copy2(settings_path, backup_path)
+            settings_path.write_text(rendered, encoding="utf-8")
         except Exception as e:
             logger.error(f"Failed to write settings file: {e}")
             return 1
