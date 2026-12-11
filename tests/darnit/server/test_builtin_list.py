@@ -82,7 +82,7 @@ async def test_valid_framework_openssf_baseline_levels() -> None:
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_merges_python_registry_controls(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_ignores_controls_left_in_the_process_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     from darnit.sieve.registry import get_control_registry
 
     @dataclass
@@ -95,8 +95,8 @@ async def test_merges_python_registry_controls(monkeypatch: pytest.MonkeyPatch) 
 
     extra_spec = MockSpec(
         control_id="CUSTOM-99.99",
-        name="CustomPythonControl",
-        description="A control registered only via Python registry",
+        name="OtherFrameworkControl",
+        description="A control another framework's audit left in the registry",
     )
 
     registry = get_control_registry()
@@ -105,8 +105,6 @@ async def test_merges_python_registry_controls(monkeypatch: pytest.MonkeyPatch) 
     raw = await builtin_list_controls(_framework_name="hello")
     data = json.loads(raw)
 
-    assert data["total"] == 2
-    assert "level_2" in data
-    assert data["level_2"]["count"] == 1
-    assert data["level_2"]["controls"][0]["id"] == "CUSTOM-99.99"
-    assert data["level_2"]["controls"][0]["name"] == "CustomPythonControl"
+    assert data["total"] == 1
+    assert "level_2" not in data
+    assert [c["id"] for c in data["level_1"]["controls"]] == ["HELLO-01.01"]

@@ -60,7 +60,6 @@ async def builtin_audit(
     )
     from darnit.config.operator.loader import OperatorConfigError, resolve_operator_config
     from darnit.server.factory import registration_scope_warning
-    from darnit.sieve.registry import get_control_registry
     from darnit.tools.audit import (
         audit_report_metadata,
         calculate_compliance,
@@ -98,17 +97,7 @@ async def builtin_audit(
     except Exception as e:
         return f"Error loading controls: {e}"
 
-    # Merge Python-defined controls that aren't in TOML
-    registry = get_control_registry()
-    toml_ids = {c.control_id for c in toml_controls}
-    python_controls = [
-        spec
-        for spec in registry.get_all_specs()
-        if spec.control_id not in toml_ids
-    ]
-
-    all_controls = toml_controls + python_controls
-    all_controls.sort(key=lambda c: c.control_id)
+    all_controls = sorted(toml_controls, key=lambda c: c.control_id)
 
     if not all_controls:
         return "No controls found for the requested level and filters."

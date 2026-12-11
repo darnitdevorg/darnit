@@ -117,6 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The built-in `audit` and `list_controls` MCP tools (used by community-spec, gittuf, amber, hello, and third-party plugins) evaluate and list only their own framework's controls. They added every control in the process-wide registry, so in a long-lived `darnit serve` process, after another framework's audit (for example through `run_next_action`/`submit_action_result`), `audit_community_spec` returned 71 results instead of 7, 64 of them `OSPS-*`, cached them as the community-spec full audit, and `list_community_spec_controls` listed 71 controls. #442's fix covered only `run_sieve_audit` (fixes #1054).
 - Reject audit-cache entries when the saved or current working-tree state is unknown because `git status` failed, rather than treating the failure as a matching dirty checkout.
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
