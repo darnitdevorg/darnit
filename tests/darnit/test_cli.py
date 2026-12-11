@@ -392,6 +392,48 @@ def test_install_from_source_fails_when_executable_is_missing(tmp_path, monkeypa
     assert any("--from-source" in record.message for record in caplog.records)
 
 
+@pytest.mark.parametrize(
+    ("client", "rel_path"),
+    [
+        ("claude-code", ".claude.json"),
+        ("cursor", ".cursor/mcp.json"),
+        ("claude-desktop", "AppData/Roaming/Claude/claude_desktop_config.json"),
+    ],
+)
+def test_install_cancelled_overwrite_writes_no_backup(tmp_path, monkeypatch, client, rel_path):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    if client == "claude-desktop":
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
+
+    settings = tmp_path / rel_path
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    original = json.dumps({"mcpServers": {"darnit": {"command": "old", "args": []}}})
+    settings.write_text(original, encoding="utf-8")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "n")
+
+    exit_code = main(["install", "--client", client, "--mcp-only"])
+
+    assert exit_code == 1
+    assert settings.read_text(encoding="utf-8") == original
+    assert not settings.with_suffix(".json.bak").exists(), "a cancelled overwrite must not write a backup"
+
+
+def test_install_confirmed_overwrite_writes_backup_and_updates(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    settings = tmp_path / ".claude.json"
+    original = json.dumps({"mcpServers": {"darnit": {"command": "old", "args": []}}})
+    settings.write_text(original, encoding="utf-8")
+    monkeypatch.setattr("builtins.input", lambda _prompt: "y")
+
+    exit_code = main(["install", "--client", "claude-code", "--mcp-only"])
+
+    assert exit_code == 0
+    assert settings.with_suffix(".json.bak").read_text(encoding="utf-8") == original
+    updated = json.loads(settings.read_text(encoding="utf-8"))
+    assert updated["mcpServers"]["darnit"]["command"] == "uvx"
+
+
 def _config(name="openssf-baseline"):
     from darnit.config import load_effective_config_by_name
 
