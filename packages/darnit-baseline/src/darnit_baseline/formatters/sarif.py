@@ -460,18 +460,15 @@ def get_location_for_control(
     # Try to find the actual file
     if location_hint:
         # Handle directory hints
-        if location_hint.endswith("/") or location_hint == ".github/workflows":
-            # Look for files in the directory
-            hint_path = os.path.join(local_path, location_hint.rstrip("/"))
-            if os.path.isdir(hint_path):
-                files = os.listdir(hint_path)
-                if files:
-                    # Use first YAML or first file
-                    yaml_files = [f for f in files if f.endswith((".yml", ".yaml"))]
-                    uri = f"{location_hint.rstrip('/')}/{yaml_files[0] if yaml_files else files[0]}"
+        hint_path = os.path.join(local_path, location_hint)
+        if os.path.isdir(hint_path):
+            files = sorted(f for f in os.listdir(hint_path) if os.path.isfile(os.path.join(hint_path, f)))
+            if files:
+                # Use first YAML or first file
+                yaml_files = [f for f in files if f.endswith((".yml", ".yaml"))]
+                uri = f"{location_hint.rstrip('/')}/{yaml_files[0] if yaml_files else files[0]}"
         else:
             # Direct file hint
-            hint_path = os.path.join(local_path, location_hint)
             if os.path.isfile(hint_path):
                 uri = location_hint
             else:
