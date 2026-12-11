@@ -36,7 +36,7 @@ OUT_DIR = REPO_ROOT / "tests" / "darnit" / "fixtures" / "error_class_baseline"
 # README presence and LICENSE presence. No network, no LLM.
 DETERMINISTIC_CONTROL_IDS = ["OSPS-DO-01.01", "OSPS-LE-03.01"]
 
-FIXTURE_SRC = REPO_ROOT / "tests" / "darnit" / "parity" / "fixtures" / "mixed_repo"
+FIXTURE_SRC = REPO_ROOT / "tests" / "darnit" / "conformance" / "fixtures" / "mixed_repo"
 
 
 GH_STUB = """#!/bin/sh
