@@ -993,7 +993,7 @@ def _scan_github_apps(local_path: str, owner: str | None = None, repo: str | Non
 
     try:
         result = subprocess.run(
-            ["gh", "api", f"/orgs/{owner}/installations", "--paginate"],
+            ["gh", "api", f"/orgs/{owner}/installations", "--paginate", "--slurp"],
             capture_output=True,
             text=True,
             timeout=15,
@@ -1002,8 +1002,14 @@ def _scan_github_apps(local_path: str, owner: str | None = None, repo: str | Non
             logger.debug("GitHub Apps API returned %d: %s", result.returncode, result.stderr[:200])
             return []
 
-        data = json.loads(result.stdout)
-        installations = data.get("installations", [])
+        data = json.loads(result.stdout) if result.stdout.strip() else []
+        installations: list[dict[str, Any]] = []
+        if isinstance(data, list):
+            for page in data:
+                if isinstance(page, dict):
+                    installations.extend(page.get("installations", []))
+        elif isinstance(data, dict):
+            installations = data.get("installations", [])
 
         for inst in installations:
             slug = inst.get("app_slug", "")
