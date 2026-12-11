@@ -1739,6 +1739,59 @@ def project_update_handler(config: dict[str, Any], context: HandlerContext) -> H
     )
 
 
+def _find_yaml_insert_index(lines: list[str], insert_after: str) -> int:
+    """Return the line index where a new top-level key should be inserted.
+
+    Scans past the entire ``insert_after`` block, including internal blank
+    lines, comments, and column-0 sequence items (``- item``), stopping only
+    at the next top-level key or document boundary. Returns the index right
+    after the last content line belonging to ``insert_after`` so comments
+    preceding the next section stay attached to that section.
+
+    If ``insert_after`` is not present, returns the index immediately after
+    any leading comments, blank lines, and ``---`` document marker.
+    """
+    escaped = re.escape(insert_after)
+    target_re = re.compile(rf"^(?:{escaped}|'{escaped}'|\"{escaped}\")\s*:")
+    seq_item_re = re.compile(r"^-(?:\s|$)")
+
+    in_target_block = False
+    last_content_idx = -1
+    for i, line in enumerate(lines):
+        if not in_target_block:
+            if target_re.match(line):
+                in_target_block = True
+                last_content_idx = i
+            continue
+
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            # Blank lines and comments may appear inside a mapping block
+            # (for example between `push:` and `pull_request:` under `on:`).
+            continue
+
+        if line[0].isspace() or seq_item_re.match(line):
+            # Indented child line or column-0 sequence item belonging to the block.
+            last_content_idx = i
+            continue
+
+        # Reached the next top-level key or document marker (`...` / `---`).
+        return last_content_idx + 1
+
+    if in_target_block:
+        return last_content_idx + 1
+
+    # Target key not found: insert after leading comments, blank lines, and `---`.
+    idx = 0
+    while idx < len(lines):
+        stripped = lines[idx].strip()
+        if not stripped or stripped.startswith("#") or stripped == "---":
+            idx += 1
+        else:
+            break
+    return idx
+
+
 def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Plan the injection of a top-level key into YAML files that lack it (feature 043: never writes).
 
@@ -1795,28 +1848,12 @@ def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             changes.append(FileChange(path=relative, action="none", reason="already_exists"))
             continue
 
-        # Find insertion point: after the insert_after key's block
+        # Find insertion point: after the insert_after key's entire block
         lines = content.split("\n")
-        insert_idx = 0
-        in_target_block = False
-        for i, line in enumerate(lines):
-            if re.match(rf"^{re.escape(insert_after)}\s*:", line):
-                in_target_block = True
-                continue
-            if in_target_block:
-                # End of block: next top-level key or blank line after content
-                if line and not line[0].isspace() and not line.startswith("#"):
-                    insert_idx = i
-                    break
-                if not line.strip() and i > 0 and lines[i - 1].strip():
-                    insert_idx = i + 1
-                    break
-        else:
-            if in_target_block:
-                insert_idx = len(lines)
+        insert_idx = _find_yaml_insert_index(lines, insert_after)
 
-        injection = f"\n{key}: {value}\n"
-        lines.insert(insert_idx, injection.rstrip())
+        injection = f"\n{key}: {value}"
+        lines.insert(insert_idx, injection)
         changes.append(
             FileChange(path=relative, action="modify", content="\n".join(lines), before_digest=content_digest(content))
         )
