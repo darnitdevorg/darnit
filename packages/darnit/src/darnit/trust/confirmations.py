@@ -24,11 +24,15 @@ import getpass
 import json
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from portalocker import Lock
+from portalocker.exceptions import AlreadyLocked, LockException
 
 from darnit.core.logging import get_logger
 from darnit.stores.defaults.platform_paths import user_data_root
@@ -40,6 +44,7 @@ logger = get_logger("trust.confirmations")
 
 SCHEMA_VERSION = 1
 CONTEXT_VALUE_CLAIM = "context_value"
+_WRITE_LOCK_TIMEOUT = 5
 
 _POLICY_EXPIRY: Any = object()
 
@@ -171,19 +176,33 @@ def _save(
     path: Path,
     confirmations: list[Confirmation],
     candidates: list[StoredCandidate],
-    bases: list[ContextBasis] | None = None,
+    bases: list[ContextBasis],
 ) -> None:
     data: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "confirmations": [asdict(c) for c in confirmations]}
     if candidates:
         data["candidates"] = [asdict(c) for c in candidates]
-    bases = load_context_bases() if bases is None else bases
     if bases:
         data["context_bases"] = [asdict(b) for b in bases]
     _write(path, data)
 
 
-def _write(path: Path, data: dict[str, Any]) -> None:
+@contextmanager
+def _write_lock(path: Path) -> Iterator[None]:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        with Lock(
+            path.with_suffix(".json.lock"),
+            timeout=_WRITE_LOCK_TIMEOUT,
+            opener=lambda name, flags: os.open(name, flags, 0o600),
+        ):
+            yield
+    except AlreadyLocked as err:
+        raise TimeoutError(f"timed out waiting for confirmation store {path}") from err
+    except LockException as err:
+        raise OSError(f"could not lock confirmation store {path}: {err}") from err
+
+
+def _write(path: Path, data: dict[str, Any]) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".confirmations-", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -212,6 +231,30 @@ def record_confirmation(
     ``expires_at`` defaults to the operator's ``confirmation_expiry_days``
     policy; pass a time, or None for no expiry, to set it explicitly.
     """
+    return _record_confirmation(
+        repository,
+        control_id,
+        claim,
+        evidence_digest,
+        operator,
+        checkout=checkout,
+        now=now,
+        expires_at=expires_at,
+    )
+
+
+def _record_confirmation(
+    repository: str,
+    control_id: str,
+    claim: str,
+    evidence_digest: str,
+    operator: OperatorConfig,
+    *,
+    checkout: str | Path | None,
+    now: datetime | None,
+    expires_at: datetime | None,
+    basis: ContextBasis | None = None,
+) -> Confirmation:
     path = store_path()
     if _inside(path, checkout):
         raise ValueError(f"refusing to store confirmations at {path}: it is inside the audited repository")
@@ -228,8 +271,14 @@ def record_confirmation(
         confirmed_at=_timestamp(now),
         expires_at=None if expires_at is None else _timestamp(expires_at),
     )
-    kept = [c for c in load_confirmations() if (c.repository, c.control_id, c.claim) != (repository, control_id, claim)]
-    _save(path, [*kept, confirmation], load_candidates())
+    with _write_lock(path):
+        key = (repository, control_id, claim)
+        kept = [c for c in load_confirmations() if (c.repository, c.control_id, c.claim) != key]
+        bases = load_context_bases()
+        if basis is not None:
+            bases = [b for b in bases if (b.repository, b.key) != (basis.repository, basis.key)]
+            bases.append(basis)
+        _save(path, [*kept, confirmation], load_candidates(), bases)
     return confirmation
 
 
@@ -246,7 +295,7 @@ def record_context_confirmation(
     now: datetime | None = None,
 ) -> Confirmation:
     """Store an operator-side confirmation of a context value (claim ``context_value``) and its value."""
-    confirmation = record_confirmation(
+    return _record_confirmation(
         repository,
         key,
         CONTEXT_VALUE_CLAIM,
@@ -255,11 +304,8 @@ def record_context_confirmation(
         checkout=checkout,
         now=now,
         expires_at=expires_at,
+        basis=ContextBasis(repository=repository, key=key, value_digest=value_digest, value=value, origin=origin),
     )
-    basis = ContextBasis(repository=repository, key=key, value_digest=value_digest, value=value, origin=origin)
-    bases = [b for b in load_context_bases() if (b.repository, b.key) != (repository, key)]
-    _save(store_path(), load_confirmations(), load_candidates(), [*bases, basis])
-    return confirmation
 
 
 def record_candidate(
@@ -292,11 +338,13 @@ def record_candidate(
         candidate=dict(candidate),
     )
     key = (repository, control_id, claim)
-    confirmations = [
-        c
-        for c in load_confirmations()
-        if (c.repository, c.control_id, c.claim) != key or (c.evidence_digest == evidence_digest and not c.expired(now))
-    ]
-    candidates = [c for c in load_candidates() if (c.repository, c.control_id, c.claim) != key]
-    _save(path, confirmations, [*candidates, stored])
+    with _write_lock(path):
+        confirmations = [
+            c
+            for c in load_confirmations()
+            if (c.repository, c.control_id, c.claim) != key
+            or (c.evidence_digest == evidence_digest and not c.expired(now))
+        ]
+        candidates = [c for c in load_candidates() if (c.repository, c.control_id, c.claim) != key]
+        _save(path, confirmations, [*candidates, stored], load_context_bases())
     return stored

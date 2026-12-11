@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from portalocker import Lock
 
 from darnit.config.operator.schema import OperatorConfig
 from darnit.trust import confirmations
@@ -108,6 +109,51 @@ class TestConfirmationStore:
 
         assert {c.repository for c in load_confirmations()} == {REPO, "github.com/example/other"}
         assert [c.repository for c in load_confirmations(REPO)] == [REPO]
+
+    @pytest.mark.parametrize("kind", ["confirmation", "candidate", "context"])
+    def test_busy_store_preserves_existing_records(
+        self, data_root: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        original = _record()
+        path = confirmations.store_path()
+        monkeypatch.setattr(confirmations, "_WRITE_LOCK_TIMEOUT", 0, raising=False)
+
+        def fail_if_read():
+            pytest.fail("writer read the store before acquiring its lock")
+
+        with Lock(path.with_suffix(".json.lock")), monkeypatch.context() as locked:
+            locked.setattr(confirmations, "load_confirmations", fail_if_read)
+            locked.setattr(confirmations, "load_candidates", fail_if_read)
+            locked.setattr(confirmations, "load_context_bases", fail_if_read)
+            with pytest.raises(TimeoutError):
+                if kind == "candidate":
+                    confirmations.record_candidate(REPO, CONTROL, "pass_candidate", "d2", {})
+                elif kind == "context":
+                    confirmations.record_context_confirmation(REPO, "license_type", "d2", "MIT", None, _operator())
+                else:
+                    _record(evidence_digest="d2")
+
+        assert load_confirmations() == [original]
+        assert confirmations.load_candidates() == []
+        assert confirmations.load_context_bases() == []
+
+    def test_failed_context_write_keeps_previous_confirmation_and_value(
+        self, data_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        original = confirmations.record_context_confirmation(REPO, "license_type", "d1", "MIT", None, _operator())
+        write = confirmations._write
+
+        def reject_new_value(path, data):
+            if any(basis["value_digest"] == "d2" for basis in data.get("context_bases", [])):
+                raise OSError("simulated disk write failure")
+            write(path, data)
+
+        monkeypatch.setattr(confirmations, "_write", reject_new_value)
+        with pytest.raises(OSError, match="simulated disk write failure"):
+            confirmations.record_context_confirmation(REPO, "license_type", "d2", "Apache-2.0", None, _operator())
+
+        assert load_confirmations() == [original]
+        assert [basis.value for basis in confirmations.load_context_bases()] == ["MIT"]
 
     def test_never_written_to_the_audited_repository(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         checkout = tmp_path / "checkout"

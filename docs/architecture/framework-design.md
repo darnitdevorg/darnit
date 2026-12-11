@@ -1810,6 +1810,8 @@ A confirmation records a person's decision on one key's value: `value_digest`, `
 - **Precedence**: when both an in-repository and an operator-side record match the current value, the in-repository record is reported.
 - Only an explicit confirmation by a person creates a record: the `confirm_project_data` tool (on the person's explicit instruction) and answers a person types into `darnit run` (basis origin `answer`). Answers a coding agent submits to an ActionPlan `collect_context` step and harness answers are used for that run only and are never persisted.
 
+Updates to the operator-side store acquire the same file lock before reading its current contents. Confirmations, candidates, and context bases are saved by atomically replacing the store. An operator-side context confirmation and its basis are saved in the same replacement. If the lock cannot be acquired within five seconds, the write reports an error and leaves the store intact.
+
 ```yaml
 # .project/darnit.yaml
 context:
