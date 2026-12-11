@@ -26,22 +26,25 @@ from .conftest import (
 )
 
 # ---------------------------------------------------------------------------
-# Small parsing helper -- extracts the four printed count-line values.
+# Small parsing helper -- extracts the seven printed count-line values.
 # ---------------------------------------------------------------------------
 
 _COUNT_RE = re.compile(
     r"^\s*Total\s+:\s+(?P<total>\d+)\s*$.*?"
     r"^\s*Passed\s+:\s+(?P<passed>\d+)\s*$.*?"
     r"^\s*Failed\s+:\s+(?P<failed>\d+)\s*$.*?"
-    r"^\s*Warned\s+:\s+(?P<warned>\d+)\s*$",
+    r"^\s*Warned\s+:\s+(?P<warned>\d+)\s*$.*?"
+    r"^\s*Pending\s+:\s+(?P<pending>\d+)\s*$.*?"
+    r"^\s*Errored\s+:\s+(?P<errored>\d+)\s*$.*?"
+    r"^\s*N/A\s+:\s+(?P<na>\d+)\s*$",
     re.MULTILINE | re.DOTALL,
 )
 
 
 def _parse_counts(stdout: str) -> dict[str, int]:
-    """Extract Total/Passed/Failed/Warned from cmd_run's stdout."""
+    """Extract the seven count values from cmd_run's stdout."""
     m = _COUNT_RE.search(stdout)
-    assert m is not None, f"Could not find count lines in stdout (pins contract C4/C10-C13):\n{stdout}"
+    assert m is not None, f"Could not find count lines in stdout (pins contracts C4, C10-C14, C18-C20):\n{stdout}"
     return {k: int(v) for k, v in m.groupdict().items()}
 
 
@@ -101,6 +104,25 @@ class TestGoldenPath:
             "Feedback label (C2) missing or malformed"
         )
 
+    def test_golden_labels_a_deterministic_test_run(
+        self,
+        minimal_repo_tree: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The header labels a development/test run."""
+        _exit, stdout, _stderr = invoke_cmd_run(
+            [str(minimal_repo_tree), "--framework", "testchecks", "--feedback", "noninteractive"],
+            capsys,
+        )
+        assert re.search(
+            r"^  Run mode   : deterministic-test \(development/test run, not a compliance result\)$",
+            stdout,
+            re.MULTILINE,
+        ), f"Run mode label missing from the header:\n{stdout}"
+        assert "'darnit serve'" in stdout and "'darnit harness'" in stdout
+        assert "Compliant" not in stdout
+        assert "attestation" not in stdout.lower()
+
     def test_golden_prints_footer_and_count_lines(
         self,
         minimal_repo_tree: Path,
@@ -114,33 +136,30 @@ class TestGoldenPath:
         # C3: `Run complete.` appears exactly once on its own line.
         footers = [ln for ln in stdout.splitlines() if ln == "Run complete."]
         assert len(footers) == 1, f"'Run complete.' footer (contract C3) not present exactly once: found {len(footers)}"
-        # C4: Total, Passed, Failed, Warned appear in order with two-space indent.
+        # C4: Total, Passed, Failed, Warned, Pending, Errored, N/A appear in order,
+        # with the colons lined up.
         counts = _parse_counts(stdout)  # regex enforces ordering + indent
         assert counts["total"] >= 0
-        assert counts["total"] == counts["passed"] + counts["failed"] + counts["warned"] + (
-            counts["total"] - counts["passed"] - counts["failed"] - counts["warned"]
-        ), "count arithmetic sanity check failed"
+        count_lines = [
+            ln for ln in stdout.splitlines() if re.match(r"^  (Total|Passed|Failed|Warned|Pending|Errored|N/A) ", ln)
+        ]
+        assert len(count_lines) == 7, f"expected seven count lines:\n{stdout}"
+        assert len({ln.index(":") for ln in count_lines}) == 1, f"count-line colons are not aligned:\n{stdout}"
 
     def test_golden_counts_accounting_is_sound(
         self,
         minimal_repo_tree: Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """Pins C10/C11/C12/C13: Passed+Failed+Warned <= Total, with the
-        remainder going to N/A/ERROR/PENDING (contract C14).
-
-        Controls in no printed bucket are N/A, ERROR, or PENDING.
-        """
+        """Pins C10-C14 and C18-C20: the printed buckets add up to Total."""
         _exit, stdout, _stderr = invoke_cmd_run(
             [str(minimal_repo_tree), "--framework", "testchecks", "--feedback", "noninteractive"],
             capsys,
         )
         counts = _parse_counts(stdout)
-        bucketed = counts["passed"] + counts["failed"] + counts["warned"]
-        # Total must be >= the sum of the three named buckets (C14 remainder
-        # goes to N/A/ERROR/PENDING which are not printed as separate lines).
-        assert bucketed <= counts["total"], (
-            f"printed buckets exceed total: bucketed={bucketed} > total={counts['total']}"
+        bucketed = sum(counts[k] for k in ("passed", "failed", "warned", "pending", "errored", "na"))
+        assert bucketed == counts["total"], (
+            f"printed buckets do not add up to total: bucketed={bucketed} != total={counts['total']}"
         )
 
     def test_golden_no_error_no_traceback_no_pending(

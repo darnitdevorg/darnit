@@ -28,7 +28,7 @@ The [container image](container.md) bundles Python, `git`, and `gh`. All other c
 
 ## What's the same across all channels
 
-- **One `darnit` command** on PATH after install. Use `darnit audit`, `darnit remediate`, `darnit list-controls`, etc.
+- **One `darnit` command** on PATH after install. Evaluate a project with `darnit serve` (MCP server with agent skills) or `darnit harness` (CI and fleets); `darnit audit` and `darnit run` are development/test tools whose output is not a compliance result.
 - **Same version, same artifact identity.** A release tag (`v0.1.0`) produces a Sigstore-signed PyPI wheel, a cosign-signed container image, four cosign-signed binaries, a Homebrew formula bump, and a Claude Code plugin zip — all derived from the same tagged commit. `darnit --version` reports the same string regardless of which channel installed it.
 - **Verifiable signing identity.** Every channel ships with a signature you can verify back to `darnitdevorg/darnit`'s `release.yml` workflow. The exact verification command differs per channel; each page has it.
 
