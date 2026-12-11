@@ -91,7 +91,8 @@ class ComplianceImplementation(Protocol):
         Example:
             # In openssf-baseline implementation:
             def get_framework_config_path(self) -> Path | None:
-                return Path(__file__).parent.parent.parent / "openssf-baseline.toml"
+                from importlib.resources import files
+                return Path(str(files(__package__) / "openssf-baseline.toml"))
         """
         ...
 
