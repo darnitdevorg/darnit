@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The built-in `audit` and `list_controls` MCP tools (used by community-spec, gittuf, amber, hello, and third-party plugins) evaluate and list only their own framework's controls. They added every control in the process-wide registry, so in a long-lived `darnit serve` process, after another framework's audit (for example through `run_next_action`/`submit_action_result`), `audit_community_spec` returned 71 results instead of 7, 64 of them `OSPS-*`, cached them as the community-spec full audit, and `list_community_spec_controls` listed 71 controls. #442's fix covered only `run_sieve_audit` (fixes #1054).
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
