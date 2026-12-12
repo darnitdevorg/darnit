@@ -143,26 +143,21 @@ The `release.yml` workflow triggers automatically. **No `--force` or amend** —
 2. Watch `preflight` first. If it fails:
    - Most common: version mismatch between tag and `pyproject.toml`. Delete the tag (`git push upstream --delete vX.Y.Z`), fix the bump commit, push a new tag.
    - Other gates (lint/tests/sync/doc-gen) should have been caught in pre-flight above. If they fire here, you skipped step 4.
-3. Once preflight is green, channel jobs run in parallel: `pypi_publish` → `container_build_push` + `binary_matrix`; then `release_attach_binaries`, `homebrew_dispatch` (stable only), `plugin_package` (stable only); then `finalize`.
-4. **SC-007 budget**: stable releases are wall-clocked at 30 minutes (workflow-level timeout). Pre-releases are uncapped.
+3. After preflight, the workflow builds the packages, publishes them to PyPI (TestPyPI for release candidates), builds and signs the container image, and creates the GitHub release.
 
 ### After the workflow completes
 
-- `finalize` posts a per-channel timing table to the GitHub Release notes.
-- For stable tags only: if any channel failed OR exceeded its budget, `finalize` opens a `release-failure` issue tagged with the channel name(s).
-- Run smoke tests (`Release Smoke Tests` workflow) — they trigger automatically on workflow_run.
-- Verify the user-facing surfaces:
+- Check the per-channel results in the `finalize` job summary.
+- When a tag push triggers a successful release, check the automatic `Release Smoke Tests` run for package provenance and image signatures on both platforms.
+- For a stable release, verify the published package and image:
   ```bash
   pip install darnit-mcp==X.Y.Z
   docker pull ghcr.io/darnitdevorg/darnit:vX.Y.Z
-  # stable only:
-  brew tap kusari-oss/tap && brew install darnit
   ```
 
 ### If something goes wrong mid-release
 
 - **A single channel job failed**: see [`RECOVERY.md`](RECOVERY.md). Per-channel repair, never re-run the workflow.
-- **The workflow hit the 30-minute timeout**: all in-flight jobs are cancelled. The `finalize` job (with `if: always()`) still runs and surfaces the timeout in a `release-failure` issue. Recovery: roll forward to `vX.Y.Z+1`.
 - **`preflight` failed AFTER the tag was created on a remote runner** (e.g., a transient PyPI auth issue): delete the tag from the remote, fix the underlying cause, re-tag with the SAME version (no GH Release exists yet so the immutability gate doesn't fire). This is the ONLY case where re-tagging the same version is safe.
 
 ### Post-release housekeeping
