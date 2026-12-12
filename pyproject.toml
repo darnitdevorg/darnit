@@ -84,6 +84,7 @@ darnit-reproducibility = { workspace = true }
 darnit-hello = { workspace = true }
 darnit-testchecks = { workspace = true }
 darnit-csl = { workspace = true }
+darnit-testkit = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -133,6 +134,7 @@ dev = [
     "darnit-hello",
     "darnit-testchecks",  # framework used by tests/darnit/cli/ (feature 024)
     "darnit-csl",  # optional CSL 1.0 framework; exercised by tests/darnit_csl
+    "darnit-testkit",  # framework-neutral test utilities
 ]
 
 [tool.mypy]

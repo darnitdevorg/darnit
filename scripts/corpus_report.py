@@ -26,7 +26,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from tests.darnit_baseline.corpus.runner import (  # noqa: E402
+from darnit_testkit.corpus import (  # noqa: E402
     CorpusReport,
     KnownFalsePass,
     Violation,
@@ -172,11 +172,13 @@ def main() -> int:
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     parser.add_argument("--output", type=Path, help="write the report here instead of stdout")
     parser.add_argument("--framework", default="openssf-baseline")
+    parser.add_argument("--corpus", type=Path, default=PROJECT_ROOT / "tests" / "darnit_baseline" / "corpus")
+    parser.add_argument("--known-false-pass", type=Path, default=PROJECT_ROOT / "tests" / "darnit_baseline" / "corpus" / "known_false_pass.toml")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.ERROR)
-    report = run_corpus(load_framework(args.framework))
-    unexpected, stale = gate(report, load_known_false_pass())
+    report = run_corpus(load_framework(args.framework), args.corpus)
+    unexpected, stale = gate(report, load_known_false_pass(args.known_false_pass))
 
     if args.format == "json":
         data = report.to_dict()

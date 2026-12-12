@@ -19,9 +19,8 @@ gate fails.
 ```text
 tests/darnit_baseline/corpus/
 |-- README.md
-|-- runner.py               # loads fixtures, runs the sieve, measures steps
+|-- test_runner.py          # self-tests for the shared darnit-testkit runner
 |-- test_corpus.py          # the gate for openssf-baseline
-|-- test_runner.py          # runner self-tests on a synthetic framework
 |-- known_false_pass.toml   # tolerated false PASS results (empty since US5)
 `-- <fixture>/
     |-- labels.toml         # expected outcomes and platform recordings (required)

@@ -1,7 +1,7 @@
 """The false-PASS corpus gate for the reproducibility framework (feature 044, FR-013, SC-006).
 
 Runs the reproducibility controls against every fixture under ``corpus/`` with
-the Baseline corpus runner (``tests/darnit_baseline/corpus/README.md``) and fails
+the shared darnit-testkit corpus runner (``packages/darnit-testkit/README.md``) and fails
 on any false PASS by a step allowed to conclude PASS. ``text-signals-only`` is the
 #453 reproduction: its handlers still report the signals they see, and no
 control concludes PASS on them (FR-010).
@@ -12,8 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
-from tests.darnit_baseline.corpus.runner import CorpusReport, fixture_dirs, gate, load_framework, run_corpus
+from darnit_testkit.corpus import CorpusReport, fixture_dirs, gate, load_framework, run_corpus
 
 CORPUS_ROOT = Path(__file__).resolve().parent / "corpus"
 

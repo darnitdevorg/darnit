@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version == '3.13.*'",
@@ -23,6 +23,7 @@ members = [
     "darnit-mcp",
     "darnit-reproducibility",
     "darnit-testchecks",
+    "darnit-testkit",
 ]
 
 [[package]]
@@ -630,6 +631,7 @@ dev = [
     { name = "darnit-csl" },
     { name = "darnit-hello" },
     { name = "darnit-testchecks" },
+    { name = "darnit-testkit" },
     { name = "jsonschema" },
     { name = "mypy" },
     { name = "pytest-asyncio" },
@@ -662,6 +664,7 @@ dev = [
     { name = "darnit-csl", editable = "packages/darnit-csl" },
     { name = "darnit-hello", editable = "packages/darnit-hello" },
     { name = "darnit-testchecks", editable = "packages/darnit-testchecks" },
+    { name = "darnit-testkit", editable = "packages/darnit-testkit" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mypy", specifier = ">=1.8.0" },
     { name = "pytest-asyncio", specifier = ">=1.3.0" },
@@ -703,6 +706,17 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0.0" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "darnit-testkit"
+version = "0.1.0"
+source = { editable = "packages/darnit-testkit" }
+dependencies = [
+    { name = "darnit-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "darnit-core", editable = "packages/darnit" }]
 
 [[package]]
 name = "distlib"
