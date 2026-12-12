@@ -757,6 +757,53 @@ class TestRegexHandler:
         assert result.status == HandlerResultStatus.FAIL
         assert handler_result.evidence["files_found"] >= 1
 
+    # --- exclude_files with tracked, hidden and untracked files ---
+
+    def test_exclude_finds_committed_binary_in_hidden_directory(self, temp_git_repo):
+        """exclude_files: FAIL when a binary is committed under a hidden directory."""
+        (temp_git_repo / ".tools").mkdir()
+        (temp_git_repo / ".tools" / "helper.exe").write_bytes(b"MZ")
+        (temp_git_repo / ".github" / "bin").mkdir(parents=True)
+        (temp_git_repo / ".github" / "bin" / "x.dll").write_bytes(b"MZ")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe", "**/*.dll"]}, HandlerContext(local_path=str(temp_git_repo))
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert sorted(result.evidence["found_files"]) == [".github/bin/x.dll", ".tools/helper.exe"]
+        assert result.evidence["file_source"] == "git ls-files"
+
+    def test_exclude_ignores_untracked_build_output(self, temp_git_repo):
+        """exclude_files: PASS when the only matches are ignored, untracked files."""
+        (temp_git_repo / ".gitignore").write_text("build/\n__pycache__/\n")
+        (temp_git_repo / "build").mkdir()
+        (temp_git_repo / "build" / "out.so").write_bytes(b"x")
+        (temp_git_repo / "pkg" / "__pycache__").mkdir(parents=True)
+        (temp_git_repo / "pkg" / "__pycache__" / "m.pyc").write_bytes(b"x")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.so", "**/*.pyc"]}, HandlerContext(local_path=str(temp_git_repo))
+        )
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["files_found"] == 0
+
+    def test_exclude_outside_git_walks_hidden_files(self, tmp_path, ctx):
+        """exclude_files: outside git, every file is checked, hidden ones included."""
+        (tmp_path / ".bin").mkdir()
+        (tmp_path / ".bin" / "x.dll").write_bytes(b"MZ")
+        result = regex_handler({"exclude_files": ["**/*.dll"]}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["found_files"] == [".bin/x.dll"]
+        assert result.evidence["file_source"] == "filesystem walk"
+
+    def test_exclude_subdirectory_of_a_repository_walks_files(self, temp_git_repo):
+        """exclude_files: an untracked subdirectory of a repository is walked, not skipped."""
+        (temp_git_repo / "sub").mkdir()
+        (temp_git_repo / "sub" / "tool.exe").write_bytes(b"MZ")
+        result = regex_handler({"exclude_files": ["**/*.exe"]}, HandlerContext(local_path=str(temp_git_repo / "sub")))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["file_source"] == "filesystem walk"
+
     # --- Recursive glob support ---
 
     def test_recursive_glob(self, tmp_path, ctx):
