@@ -46,6 +46,8 @@ from .renderers.common import (
     VERIFICATION_PROMPT_CLOSE,
     VERIFICATION_PROMPT_OPEN,
     GeneratorOptions,
+    render_grpc_entry_points,
+    render_message_consumer_entry_points,
     repo_display_name,
     risk_counts,
     severity_band,
@@ -652,74 +654,6 @@ def _render_http_subsection(result: DiscoveryResult) -> list[str]:
     return md
 
 
-def _render_grpc_subsection(grpc_groups: list[GrpcServiceGroup]) -> list[str]:
-    """Render ``### gRPC Entry Points`` subsection when gRPC services are present."""
-    if not grpc_groups:
-        return []
-    md: list[str] = ["### gRPC Entry Points", ""]
-    for group in grpc_groups:
-        md.append(f"#### Service: {group.service_name}")
-        md.append("")
-        if group.package_name:
-            md.append(f"**Package**: `{group.package_name}`")
-        md.append(
-            f"**STRIDE categories**: {', '.join(group.stride_categories)}"
-        )
-        ic_label = ", ".join(group.interceptors) if group.interceptors else "none detected"
-        tls_label = "yes" if group.has_tls else "none detected"
-        md.append(f"**Interceptors**: {ic_label} | **TLS Creds**: {tls_label}")
-        md.append("**Confidence**: heuristic — needs reviewer attention")
-        md.append("")
-        md.append("| Registration | Location |")
-        md.append("|---|---|")
-        for member in group.members:
-            reg = member.route_path or member.name
-            md.append(
-                f"| `{reg}` | `{member.location.file}:{member.location.line}` |"
-            )
-        md.append("")
-        md.append(
-            "_Refinement notes: gRPC service boundaries and interceptor/TLS "
-            "checks are heuristic; verify authentication and authorization "
-            "at the server or gateway layer._"
-        )
-        md.append("")
-    return md
-
-
-def _render_message_consumer_subsection(
-    msg_groups: list[MessageConsumerGroup],
-) -> list[str]:
-    """Render ``### Message Consumer Entry Points`` subsection when present."""
-    if not msg_groups:
-        return []
-    md: list[str] = ["### Message Consumer Entry Points", ""]
-    for group in msg_groups:
-        md.append(
-            f"#### Consumer: {group.transport} — `{group.topic_or_subject}`"
-        )
-        md.append("")
-        md.append(
-            f"**STRIDE categories**: {', '.join(group.stride_categories)}"
-        )
-        md.append("**Confidence**: heuristic — needs reviewer attention")
-        md.append("")
-        md.append("| Handler / Call | Location |")
-        md.append("|---|---|")
-        for member in group.members:
-            md.append(
-                f"| `{member.name}` | `{member.location.file}:{member.location.line}` |"
-            )
-        md.append("")
-        md.append(
-            "_Refinement notes: Message consumer STRIDE categories are "
-            "heuristic; verify broker-level authentication, payload schema "
-            "validation, and idempotency controls._"
-        )
-        md.append("")
-    return md
-
-
 def _render_entry_points_section(
     result: DiscoveryResult,
     cli_families: list[CommandFamily] | None,
@@ -736,8 +670,8 @@ def _render_entry_points_section(
     """
     http_block = _render_http_subsection(result)
     cli_block = _render_cli_subsection(cli_families or [])
-    grpc_block = _render_grpc_subsection(grpc_groups or [])
-    msg_block = _render_message_consumer_subsection(message_groups or [])
+    grpc_block = render_grpc_entry_points(grpc_groups or [])
+    msg_block = render_message_consumer_entry_points(message_groups or [])
     if not http_block and not cli_block and not grpc_block and not msg_block:
         return []
     md: list[str] = ["## Entry Points", ""]
@@ -1039,7 +973,7 @@ def generate_sarif_threat_model(
                 "kind": "grpc_service",
                 "service_name": grpc_group.service_name,
                 "package_name": grpc_group.package_name,
-                "has_auth_interceptor": grpc_group.has_auth_interceptor,
+                "has_interceptors": grpc_group.has_interceptors,
                 "has_tls": grpc_group.has_tls,
                 "interceptors": list(grpc_group.interceptors),
                 "stride_categories": list(grpc_group.stride_categories),
@@ -1246,7 +1180,11 @@ def generate_json_summary(
                 "stride_categories": list(family.stride_categories),
                 "import_signatures": sorted(family.import_signatures),
                 "needs_reviewer_attention": family.needs_reviewer_attention,
-                "source_query": "go.entry.cobra_command_literal",
+                "source_query": (
+                    family.members[0].source_query
+                    if family.members
+                    else "go.entry.cobra_command_literal"
+                ),
             }
             for family in (cli_families or [])
         ]
@@ -1255,7 +1193,7 @@ def generate_json_summary(
                 "kind": "grpc_service",
                 "service_name": group.service_name,
                 "package_name": group.package_name,
-                "has_auth_interceptor": group.has_auth_interceptor,
+                "has_interceptors": group.has_interceptors,
                 "has_tls": group.has_tls,
                 "interceptors": list(group.interceptors),
                 "members": [

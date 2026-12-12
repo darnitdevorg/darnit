@@ -116,10 +116,7 @@ The tree-sitter discovery pipeline is tuned for **web-service shapes**. What wor
 | Go gRPC services (`google.golang.org/grpc`) | Moderate — `Register<Service>Server` and `grpc.NewServer` interceptor/TLS options discovered (generated `*.pb.go` / `*_grpc.pb.go` and `*_test.go` excluded); heuristic STRIDE (`needs reviewer attention`) |
 | Go message consumers (Kafka, NATS, AWS SQS, Google Pub/Sub) | Moderate — import-gated consumer/subscription registrations grouped by transport and topic/subject; heuristic STRIDE (`needs reviewer attention`); dynamic/reflection-based subscriptions remain unsupported |
 | YAML / GitHub Actions workflows | Some — overly-broad permissions and similar config issues |
-
 | Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/darnitdevorg/darnit/issues/264)) |
-| Other Go CLI frameworks (urfave/cli, kingpin) / message handlers / gRPC | Not modeled — out of scope for the cobra pass ([#262](https://github.com/darnitdevorg/darnit/issues/262)) |
-| Python CLI frameworks (argparse, click, typer) | Not modeled — sibling to the Go cobra work ([#264](https://github.com/kusari-oss/darnit/issues/264)) |
 | Crypto/signing **client** libraries (sigstore-python, in-toto) | Out of scope — these call out rather than receive; entry-point queries don't fire |
 | Systems software, daemons, libraries, ML pipelines | Not modeled |
 

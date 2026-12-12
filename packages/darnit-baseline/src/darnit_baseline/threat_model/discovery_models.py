@@ -482,7 +482,7 @@ class GrpcServiceGroup:
     service_name: str
     package_name: str = ""
     members: list[DiscoveredEntryPoint] = field(default_factory=list)
-    has_auth_interceptor: bool = False
+    has_interceptors: bool = False
     has_tls: bool = False
     interceptors: tuple[str, ...] = ()
     stride_categories: list[str] = field(default_factory=list)

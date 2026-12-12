@@ -1821,6 +1821,43 @@ def _extract_go_urfave_cli_commands(
     return entries
 
 
+def _collect_kingpin_vars(tree: Any, source: bytes) -> set[str]:
+    """Collect identifiers known to hold kingpin Application/CmdClause values.
+
+    Gathers function parameters typed as ``*kingpin.Application`` or
+    ``*kingpin.CmdClause`` so helper functions receiving a kingpin app/clause
+    are recognized without relying on variable-name guesses.
+    """
+    kp_vars: set[str] = set()
+    for node in _walk_descendants(tree.root_node):
+        if node.type == "parameter_declaration":
+            type_node = node.child_by_field_name("type")
+            if type_node is not None and "kingpin." in _text(type_node, source):
+                for name_node in node.children:
+                    if name_node.type == "identifier":
+                        kp_vars.add(_text(name_node, source))
+    return kp_vars
+
+
+def _is_kingpin_receiver(
+    obj_node: Any, source: bytes, kp_vars: set[str]
+) -> bool:
+    """Return True if ``obj_node`` is ``kingpin``, a tracked kingpin var, or a chained kingpin call."""
+    if obj_node.type == "identifier":
+        ident = _text(obj_node, source)
+        return ident == "kingpin" or ident in kp_vars
+    if obj_node.type == "call_expression":
+        fn = obj_node.child_by_field_name("function")
+        if fn is not None and fn.type == "selector_expression":
+            field = fn.child_by_field_name("field")
+            inner_obj = fn.child_by_field_name("operand")
+            if field is not None and inner_obj is not None:
+                m = _text(field, source)
+                if m in ("New", "Command", "Action", "Default", "Alias"):
+                    return _is_kingpin_receiver(inner_obj, source, kp_vars)
+    return False
+
+
 def _extract_go_kingpin_commands(
     file: ScannedFile,
     source: bytes,
@@ -1828,14 +1865,54 @@ def _extract_go_kingpin_commands(
     imports: set[str],
     metadata_sink: dict[str, dict[str, str]] | None = None,
 ) -> list[DiscoveredEntryPoint]:
-    """Extract ``alecthomas/kingpin`` command entry points from a Go file."""
+    """Extract ``alecthomas/kingpin`` command entry points from a Go file.
+
+    Validates the receiver of ``.Command(...)`` against ``kingpin`` or
+    variables/parameters/chains originating from ``kingpin.New(...)`` or
+    ``*kingpin.Application`` / ``*kingpin.CmdClause``, preventing false
+    positives such as ``exec.Command("git", "status")``.
+    """
     if not is_kingpin_file(imports):
         return []
 
+    kp_vars = _collect_kingpin_vars(tree, source)
+    query = go_queries.QUERY_REGISTRY["go.entry.kingpin_command"].query
+    matches = list(run_query(query, tree.root_node))
+
+    # Propagate kingpin-derived variables across short_var_declaration / assignment
+    # chains (e.g. app := kingpin.New(...); post := app.Command(...)).
+    changed = True
+    while changed:
+        changed = False
+        for caps in matches:
+            try:
+                obj_node = caps["obj"][0]
+                method = _text(caps["method"][0], source)
+                whole = caps["whole"][0]
+            except (KeyError, IndexError):
+                continue
+            if method not in ("New", "Command"):
+                continue
+            if method == "New" and _text(obj_node, source) != "kingpin":
+                continue
+            if _is_kingpin_receiver(obj_node, source, kp_vars):
+                # Walk up chained calls like app.Command(...).Action(...)
+                top = whole
+                while (
+                    top.parent is not None
+                    and top.parent.type == "selector_expression"
+                    and top.parent.parent is not None
+                    and top.parent.parent.type == "call_expression"
+                ):
+                    top = top.parent.parent
+                lhs = _assigned_var_name(top, source)
+                if lhs and lhs not in kp_vars:
+                    kp_vars.add(lhs)
+                    changed = True
+
     app_entries: list[DiscoveredEntryPoint] = []
     cmd_entries: list[DiscoveredEntryPoint] = []
-    query = go_queries.QUERY_REGISTRY["go.entry.kingpin_command"].query
-    for caps in run_query(query, tree.root_node):
+    for caps in matches:
         try:
             obj_node = caps["obj"][0]
             method_node = caps["method"][0]
@@ -1846,8 +1923,9 @@ def _extract_go_kingpin_commands(
         method = _text(method_node, source)
         if method not in ("New", "Command"):
             continue
-        obj_text = _text(obj_node, source)
-        if method == "New" and obj_text != "kingpin":
+        if method == "New" and _text(obj_node, source) != "kingpin":
+            continue
+        if not _is_kingpin_receiver(obj_node, source, kp_vars):
             continue
         cmd_name = _strip_quotes(_text(name_node, source))
         if not cmd_name:
@@ -1925,6 +2003,46 @@ def _assigned_var_name(call_node: Any, source: bytes) -> str | None:
     return None
 
 
+_GRPC_INTERCEPTOR_OPTS: frozenset[str] = frozenset(
+    {
+        "UnaryInterceptor",
+        "StreamInterceptor",
+        "ChainUnaryInterceptor",
+        "ChainStreamInterceptor",
+    }
+)
+
+
+def _extract_grpc_server_options(
+    args_node: Any, source: bytes
+) -> tuple[list[str], bool]:
+    """Inspect ``grpc.NewServer(...)`` argument AST for interceptor and TLS option calls.
+
+    Walks ``call_expression`` nodes rather than matching substrings on
+    ``args_node`` text so comments and string literals never trigger detection.
+    """
+    interceptors: list[str] = []
+    has_tls = False
+    for desc in _walk_descendants(args_node):
+        if desc.type != "call_expression":
+            continue
+        fn = desc.child_by_field_name("function")
+        if fn is None or fn.type != "selector_expression":
+            continue
+        operand = fn.child_by_field_name("operand")
+        field = fn.child_by_field_name("field")
+        if operand is None or field is None:
+            continue
+        if _text(operand, source) != "grpc":
+            continue
+        opt_name = _text(field, source)
+        if opt_name in _GRPC_INTERCEPTOR_OPTS and opt_name not in interceptors:
+            interceptors.append(opt_name)
+        elif opt_name == "Creds":
+            has_tls = True
+    return interceptors, has_tls
+
+
 def _extract_go_grpc_entries(
     file: ScannedFile,
     source: bytes,
@@ -1959,17 +2077,7 @@ def _extract_go_grpc_entries(
             if _text(pkg_node, source) != "grpc" or _text(method_node, source) != "NewServer":
                 continue
             server_nodes.append(whole)
-            args_text = _text(args_node, source)
-            srv_interceptors: list[str] = []
-            for opt_name in (
-                "UnaryInterceptor",
-                "StreamInterceptor",
-                "ChainUnaryInterceptor",
-                "ChainStreamInterceptor",
-            ):
-                if opt_name in args_text and opt_name not in srv_interceptors:
-                    srv_interceptors.append(opt_name)
-            srv_tls = "Creds(" in args_text
+            srv_interceptors, srv_tls = _extract_grpc_server_options(args_node, source)
             meta = {"interceptors": srv_interceptors, "has_tls": srv_tls}
             all_server_metas.append(meta)
             var_name = _assigned_var_name(whole, source)
@@ -2055,6 +2163,118 @@ def _extract_go_string_literals(node: Any, source: bytes) -> list[str]:
     return out
 
 
+def _extract_kafka_reader_topics(args_node: Any, source: bytes) -> str | None:
+    """Extract ``Topic``, ``Topics``, or ``GroupTopics`` from ``kafka.ReaderConfig``."""
+    for desc in _walk_descendants(args_node):
+        if desc.type != "composite_literal":
+            continue
+        body = desc.child_by_field_name("body")
+        if body is None:
+            continue
+        fields = _extract_literal_keyed_nodes(body, source)
+        for key in ("Topic", "GroupTopics", "Topics"):
+            val_node = fields.get(key)
+            if val_node is None:
+                continue
+            if val_node.type == "interpreted_string_literal":
+                val = _strip_quotes(_text(val_node, source))
+                if val:
+                    return val
+            lits = _extract_go_string_literals(val_node, source)
+            if lits:
+                return ", ".join(lits[:3])
+    return None
+
+
+def _extract_franz_consume_topics(args_node: Any, source: bytes) -> str | None:
+    """Extract topic literals specifically from ``kgo.ConsumeTopics(...)`` calls."""
+    topics: list[str] = []
+    for desc in _walk_descendants(args_node):
+        if desc.type != "call_expression":
+            continue
+        fn = desc.child_by_field_name("function")
+        if fn is None:
+            continue
+        fn_name = ""
+        if fn.type == "selector_expression":
+            field = fn.child_by_field_name("field")
+            if field is not None:
+                fn_name = _text(field, source)
+        elif fn.type == "identifier":
+            fn_name = _text(fn, source)
+        if fn_name != "ConsumeTopics":
+            continue
+        call_args = desc.child_by_field_name("arguments")
+        if call_args is not None:
+            topics.extend(_extract_go_string_literals(call_args, source))
+    return ", ".join(topics[:3]) if topics else None
+
+
+def _extract_sqs_queue_url(args_node: Any, source: bytes) -> str | None:
+    """Extract ``QueueUrl`` from ``sqs.ReceiveMessageInput`` composite literals."""
+    for desc in _walk_descendants(args_node):
+        if desc.type != "composite_literal":
+            continue
+        body = desc.child_by_field_name("body")
+        if body is None:
+            continue
+        fields = _extract_literal_keyed_nodes(body, source)
+        q_node = fields.get("QueueUrl")
+        if q_node is None:
+            continue
+        if q_node.type == "interpreted_string_literal":
+            val = _strip_quotes(_text(q_node, source))
+            if val:
+                return val
+        # Handle aws.String("https://...")
+        if q_node.type == "call_expression":
+            lits = _extract_go_string_literals(q_node, source)
+            if lits:
+                return lits[0]
+    return None
+
+
+def _collect_msg_receiver_types(
+    tree: Any, source: bytes
+) -> tuple[set[str], set[str]]:
+    """Collect variable names statically typed/constructed as NATS vs Confluent Kafka."""
+    nats_vars: set[str] = set()
+    confluent_vars: set[str] = set()
+    for desc in _walk_descendants(tree.root_node):
+        if desc.type == "parameter_declaration":
+            type_node = desc.child_by_field_name("type")
+            if type_node is None:
+                continue
+            type_text = _text(type_node, source)
+            target_set: set[str] | None = None
+            if "nats.Conn" in type_text or "nats.JetStream" in type_text:
+                target_set = nats_vars
+            elif "kafka.Consumer" in type_text:
+                target_set = confluent_vars
+            if target_set is not None:
+                for child in desc.children:
+                    if child.type == "identifier":
+                        target_set.add(_text(child, source))
+        elif desc.type == "call_expression":
+            fn = desc.child_by_field_name("function")
+            if fn is None or fn.type != "selector_expression":
+                continue
+            op = fn.child_by_field_name("operand")
+            field = fn.child_by_field_name("field")
+            if op is None or field is None:
+                continue
+            op_text = _text(op, source)
+            fld_text = _text(field, source)
+            lhs = _assigned_var_name(desc, source)
+            if not lhs:
+                continue
+            if op_text == "nats" and fld_text == "Connect":
+                nats_vars.add(lhs)
+            elif op_text == "kafka" and fld_text == "NewConsumer":
+                confluent_vars.add(lhs)
+    return nats_vars, confluent_vars
+
+
 def _extract_go_message_consumers(
     file: ScannedFile,
     source: bytes,
@@ -2064,10 +2284,10 @@ def _extract_go_message_consumers(
     """Extract Kafka, NATS, AWS SQS, and Google Pub/Sub consumer handlers.
 
     Distinguishes consumer/client construction (e.g., ``kafka.NewReader``,
-    ``kgo.NewClient``) from actual message-processing/polling calls:
-    construction alone is NOT emitted as a verified handler, and instead
-    supplies topic metadata when paired with ``ReadMessage``/``FetchMessage``
-    or ``PollFetches``/``PollRecords`` in the same file.
+    ``kgo.NewClient``) from actual message-processing/polling calls, extracts
+    keyed fields (``Topic``/``GroupTopics``/``QueueUrl``) rather than all string
+    literals, and disambiguates overlapping ``Subscribe`` methods between
+    ``nats.go`` and ``confluent-kafka-go`` using receiver/callback evidence.
     """
     has_sarama = _has_import_prefix(
         imports, ("github.com/IBM/sarama", "github.com/Shopify/sarama")
@@ -2091,6 +2311,7 @@ def _extract_go_message_consumers(
     ):
         return []
 
+    nats_vars, confluent_vars = _collect_msg_receiver_types(tree, source)
     query = go_queries.QUERY_REGISTRY["go.entry.message_consumer"].query
     matches = list(run_query(query, tree.root_node))
 
@@ -2107,16 +2328,16 @@ def _extract_go_message_consumers(
             whole = caps["whole"][0]
         except (KeyError, IndexError):
             continue
-        if (has_kafka_go and method == "NewReader" and obj_text == "kafka") or (
-            has_franz and method == "NewClient" and "ConsumeTopics" in _text(args_node, source)
-        ):
-            lits = _extract_go_string_literals(args_node, source)
-            if lits:
-                topic_str = ", ".join(lits[:3])
-                var_name = _assigned_var_name(whole, source)
-                if var_name:
-                    kafka_var_topics[var_name] = topic_str
-                kafka_default_topic = kafka_default_topic or topic_str
+        topic_str: str | None = None
+        if has_kafka_go and method == "NewReader" and obj_text == "kafka":
+            topic_str = _extract_kafka_reader_topics(args_node, source)
+        elif has_franz and method == "NewClient":
+            topic_str = _extract_franz_consume_topics(args_node, source)
+        if topic_str:
+            var_name = _assigned_var_name(whole, source)
+            if var_name:
+                kafka_var_topics[var_name] = topic_str
+            kafka_default_topic = kafka_default_topic or topic_str
 
     entries: list[DiscoveredEntryPoint] = []
     for caps in matches:
@@ -2134,10 +2355,13 @@ def _extract_go_message_consumers(
         transport: str | None = None
         topic: str | None = None
 
-        if has_sarama and method in ("Consume", "ConsumePartition") and len(pos_args) >= 3:
+        if has_sarama and method == "Consume" and len(pos_args) >= 3:
             transport = "kafka"
-            lits = _extract_go_string_literals(args_node, source)
+            lits = _extract_go_string_literals(pos_args[1], source)
             topic = ", ".join(lits[:3]) if lits else "(dynamic)"
+        elif has_sarama and method == "ConsumePartition" and len(pos_args) >= 3:
+            transport = "kafka"
+            topic = _extract_nth_positional_string(whole, 0, source) or "(dynamic)"
         elif (
             (has_kafka_go and method in ("ReadMessage", "FetchMessage"))
             or (has_franz and method in ("PollFetches", "PollRecords"))
@@ -2146,10 +2370,36 @@ def _extract_go_message_consumers(
             topic = kafka_var_topics.get(obj_text) or kafka_default_topic or "(dynamic)"
         elif has_confluent and method == "SubscribeTopics" and len(pos_args) >= 1:
             transport = "kafka"
-            lits = _extract_go_string_literals(args_node, source)
+            lits = _extract_go_string_literals(pos_args[0], source)
             topic = ", ".join(lits[:3]) if lits else "(dynamic)"
+        elif method == "Subscribe" and len(pos_args) >= 1 and (has_nats or has_confluent):
+            # Disambiguate Subscribe(topic, cb) when both nats.go and confluent-kafka-go
+            # are imported in the same file.
+            is_confluent_sub = False
+            is_nats_sub = False
+            if has_confluent and not has_nats:
+                is_confluent_sub = True
+            elif has_nats and not has_confluent:
+                is_nats_sub = True
+            else:
+                # Both imported: check receiver type/constructor first, then callback AST.
+                if obj_text in confluent_vars:
+                    is_confluent_sub = True
+                elif obj_text in nats_vars:
+                    is_nats_sub = True
+                elif len(pos_args) >= 2:
+                    cb_text = _text(pos_args[1], source)
+                    if "kafka." in cb_text:
+                        is_confluent_sub = True
+                    elif "nats." in cb_text:
+                        is_nats_sub = True
+            if is_confluent_sub:
+                transport = "kafka"
+                topic = _extract_nth_positional_string(whole, 0, source) or "(dynamic)"
+            elif is_nats_sub:
+                transport = "nats"
+                topic = _extract_nth_positional_string(whole, 0, source) or "(dynamic)"
         elif has_nats and method in (
-            "Subscribe",
             "QueueSubscribe",
             "SubscribeSync",
             "QueueSubscribeSync",
@@ -2159,18 +2409,13 @@ def _extract_go_message_consumers(
         ) and len(pos_args) >= 1:
             transport = "nats"
             topic = _extract_nth_positional_string(whole, 0, source) or "(dynamic)"
-        elif has_confluent and method == "Subscribe" and len(pos_args) >= 1:
-            transport = "kafka"
-            lits = _extract_go_string_literals(args_node, source)
-            topic = ", ".join(lits[:3]) if lits else "(dynamic)"
         elif has_sqs and method in (
             "ReceiveMessage",
             "ReceiveMessageWithContext",
             "ReceiveMessageRequest",
         ) and len(pos_args) in (1, 2):
             transport = "aws-sqs"
-            lits = _extract_go_string_literals(args_node, source)
-            topic = lits[0] if lits else "(queue)"
+            topic = _extract_sqs_queue_url(args_node, source) or "(queue)"
         elif has_pubsub and method == "Receive" and len(pos_args) == 2:
             transport = "gcp-pubsub"
             topic = obj_text if obj_text else "(subscription)"

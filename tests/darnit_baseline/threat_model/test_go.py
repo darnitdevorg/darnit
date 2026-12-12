@@ -27,6 +27,7 @@ from darnit_baseline.threat_model.renderers.summary import render_summary
 from darnit_baseline.threat_model.ts_discovery import (
     _collect_go_imports,
     _extract_go_grpc_entries,
+    _extract_go_kingpin_commands,
     _extract_go_message_consumers,
     _is_excluded_go_file,
     discover_all,
@@ -95,6 +96,32 @@ class TestKingpinDiscovery:
         # Chained .Action(...) detected in metadata.
         assert any("Action handler" in md.get("short", "") for md in result.cobra_command_metadata.values())
 
+    def test_excludes_exec_command_and_unrelated_receivers(self, tmp_path: Path) -> None:
+        src = b"""package main
+import (
+    "os/exec"
+    "gopkg.in/alecthomas/kingpin.v2"
+)
+func main() {
+    app := kingpin.New("tool", "desc")
+    sub := app.Command("deploy", "Deploy service").Action(runDeploy)
+    sub.Command("canary", "Canary deploy")
+    _ = exec.Command("git", "status")
+    _ = otherPkg.Command("unrelated", "arg")
+}
+func addClause(c *kingpin.CmdClause) {
+    c.Command("nested", "Nested via param")
+}
+"""
+        f = ScannedFile(path=tmp_path / "main.go", relpath="main.go", language="go")
+        tree = parse_source("go", src)
+        imports = _collect_go_imports(src, tree)
+        eps = _extract_go_kingpin_commands(f, src, tree, imports)
+        names = {ep.name for ep in eps}
+        assert names == {"deploy", "canary", "nested"}
+        assert "git" not in names
+        assert "unrelated" not in names
+
 
 class TestGrpcDiscovery:
     def test_discovers_services_and_excludes_generated_and_test_files(self) -> None:
@@ -111,7 +138,7 @@ class TestGrpcDiscovery:
         assert len(groups) == 2
         assign_stride_for_grpc_services(groups)
         for g in groups:
-            assert g.has_auth_interceptor is True
+            assert g.has_interceptors is True
             assert g.has_tls is True
             assert "UnaryInterceptor" in g.interceptors
             assert "Spoofing" in g.stride_categories
@@ -135,10 +162,36 @@ func start(creds any) {
         grpc_md: dict = {}
         eps = _extract_go_grpc_entries(f, src, tree, imports, grpc_metadata=grpc_md)
         groups = {g.service_name: g for g in group_by_grpc_service(eps, grpc_md)}
-        assert groups["Public"].has_auth_interceptor is False
+        assert groups["Public"].has_interceptors is False
         assert groups["Public"].has_tls is False
-        assert groups["Admin"].has_auth_interceptor is True
+        assert groups["Admin"].has_interceptors is True
         assert groups["Admin"].has_tls is True
+
+    def test_comments_and_strings_do_not_trigger_grpc_tls_or_interceptors(self, tmp_path: Path) -> None:
+        src = b"""package main
+import (
+    "google.golang.org/grpc"
+    pb "example.com/pb"
+)
+func start() {
+    /* grpc.Creds(creds) grpc.UnaryInterceptor(auth) */
+    _ = "grpc.Creds(creds) grpc.StreamInterceptor(x)"
+    s := grpc.NewServer(
+        // grpc.Creds(creds)
+        grpc.MaxRecvMsgSize(1024),
+    )
+    pb.RegisterEchoServer(s, &echo{})
+}
+"""
+        f = ScannedFile(path=tmp_path / "srv.go", relpath="srv.go", language="go")
+        tree = parse_source("go", src)
+        imports = _collect_go_imports(src, tree)
+        grpc_md: dict = {}
+        eps = _extract_go_grpc_entries(f, src, tree, imports, grpc_metadata=grpc_md)
+        groups = {g.service_name: g for g in group_by_grpc_service(eps, grpc_md)}
+        assert groups["Echo"].has_interceptors is False
+        assert groups["Echo"].has_tls is False
+        assert groups["Echo"].interceptors == ()
 
 
 class TestMessageConsumerDiscovery:
@@ -195,7 +248,11 @@ func run(nc *nats.Conn, cg sarama.ConsumerGroup) {
         src = b"""package main
 import "github.com/twmb/franz-go/pkg/kgo"
 func poll(ctx any) {
-    cl, _ := kgo.NewClient(kgo.ConsumeTopics("telemetry"))
+    cl, _ := kgo.NewClient(
+        kgo.SeedBrokers("localhost:9092"),
+        kgo.ConsumerGroup("workers"),
+        kgo.ConsumeTopics("telemetry"),
+    )
     _ = cl.PollFetches(ctx)
 }
 """
@@ -207,6 +264,55 @@ func poll(ctx any) {
         assert eps[0].framework == "kafka"
         assert eps[0].route_path == "telemetry"
         assert eps[0].name == "PollFetches(telemetry)"
+
+    def test_kafka_reader_and_sqs_keyed_fields_ignore_other_strings(self, tmp_path: Path) -> None:
+        src = b"""package main
+import (
+    "context"
+    "github.com/segmentio/kafka-go"
+    "github.com/aws/aws-sdk-go-v2/aws"
+    "github.com/aws/aws-sdk-go-v2/service/sqs"
+)
+func run(ctx context.Context, client *sqs.Client) {
+    r := kafka.NewReader(kafka.ReaderConfig{
+        Brokers: []string{"localhost:9092"},
+        GroupID: "workers",
+        Topic: "events",
+    })
+    _, _ = r.ReadMessage(ctx)
+
+    _, _ = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+        ReceiveRequestAttemptId: aws.String("attempt-1"),
+        QueueUrl: aws.String("https://sqs.us-east-1.amazonaws.com/123/orders"),
+    })
+}
+"""
+        f = ScannedFile(path=tmp_path / "msg.go", relpath="msg.go", language="go")
+        tree = parse_source("go", src)
+        imports = _collect_go_imports(src, tree)
+        eps = _extract_go_message_consumers(f, src, tree, imports)
+        routes = {ep.framework: ep.route_path for ep in eps}
+        assert routes["kafka"] == "events"
+        assert routes["aws-sqs"] == "https://sqs.us-east-1.amazonaws.com/123/orders"
+
+    def test_confluent_and_nats_subscribe_disambiguated_in_same_file(self, tmp_path: Path) -> None:
+        src = b"""package main
+import (
+    "github.com/confluentinc/confluent-kafka-go/v2/kafka"
+    "github.com/nats-io/nats.go"
+)
+func run(c *kafka.Consumer, nc *nats.Conn) {
+    _ = c.Subscribe("orders", rebalanceCb)
+    _, _ = nc.Subscribe("updates", msgCb)
+}
+"""
+        f = ScannedFile(path=tmp_path / "mixed_sub.go", relpath="mixed_sub.go", language="go")
+        tree = parse_source("go", src)
+        imports = _collect_go_imports(src, tree)
+        eps = _extract_go_message_consumers(f, src, tree, imports)
+        by_topic = {ep.route_path: ep.framework for ep in eps}
+        assert by_topic["orders"] == "kafka"
+        assert by_topic["updates"] == "nats"
 
 
 class TestGeneratedFileFiltering:
@@ -239,6 +345,34 @@ class TestMultiFrameworkCliGroupingAndSarif:
         sarif = json.loads(generate_sarif_threat_model(result, [], cli_families=families))
         rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
         assert rule_ids == {"cobra.cli_family", "go.cli_family"}
+
+        summary_json = json.loads(
+            generate_json_summary(result, [], None, cli_families=families)
+        )
+        cli_findings = [f for f in summary_json["findings"] if f.get("kind") == "cli_command"]
+        queries_by_member = {f["members"][0]["name"]: f["source_query"] for f in cli_findings}
+        assert queries_by_member["alpha"] == "go.entry.cobra_command_literal"
+        assert queries_by_member["beta"] == "go.entry.urfave_cli_literal"
+
+
+class TestReadmeCoverageTable:
+    def test_readme_table_has_no_blank_lines_or_duplicate_python_cli_rows(self) -> None:
+        readme = (Path(__file__).resolve().parents[3] / "README.md").read_text(encoding="utf-8")
+        section = readme.split("### Threat-model coverage scope", 1)[1].split("## How to Use Darnit", 1)[0]
+        # Extract the contiguous table block starting at '| Project shape |'
+        start = next(i for i, ln in enumerate(section.splitlines()) if ln.startswith("| Project shape"))
+        lines = section.splitlines()[start:]
+        table_rows: list[str] = []
+        for ln in lines:
+            if not ln.startswith("|"):
+                break
+            table_rows.append(ln)
+        assert any("urfave/cli" in r and "kingpin" in r for r in table_rows)
+        assert any("gRPC" in r and "Not modeled" not in r for r in table_rows)
+        python_cli_rows = [r for r in table_rows if "Python CLI frameworks" in r]
+        assert len(python_cli_rows) == 1
+        assert "darnitdevorg/darnit" in python_cli_rows[0]
+        assert "kusari-oss/darnit" not in "\n".join(table_rows)
 
 
 class TestMixedPhase2Rendering:

@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from typing import Any
 
 from ..discovery_models import CandidateFinding
 from ..models import StrideCategory
@@ -147,3 +148,64 @@ def repo_display_name(
         return f"{remote_owner}/{remote_repo}"
 
     return os.path.basename(os.path.abspath(repo_path))
+
+
+# ---------------------------------------------------------------------------
+# Shared gRPC and message-consumer Markdown renderers
+# ---------------------------------------------------------------------------
+
+
+def render_grpc_entry_points(grpc_groups: list[Any]) -> list[str]:
+    """Render ``### gRPC Entry Points`` subsection for Markdown outputs."""
+    if not grpc_groups:
+        return []
+    md: list[str] = ["### gRPC Entry Points", ""]
+    for group in grpc_groups:
+        md.append(f"#### Service: {group.service_name}")
+        md.append("")
+        if group.package_name:
+            md.append(f"**Package**: `{group.package_name}`")
+        md.append(f"**STRIDE categories**: {', '.join(group.stride_categories)}")
+        ic_label = ", ".join(group.interceptors) if group.interceptors else "none detected"
+        tls_label = "yes" if group.has_tls else "none detected"
+        md.append(f"**Interceptors**: {ic_label} | **TLS Creds**: {tls_label}")
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Registration | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            reg = member.route_path or member.name
+            md.append(f"| `{reg}` | `{member.location.file}:{member.location.line}` |")
+        md.append("")
+        md.append(
+            "_Refinement notes: gRPC service boundaries and interceptor/TLS "
+            "checks are heuristic; verify authentication and authorization "
+            "at the server or gateway layer._"
+        )
+        md.append("")
+    return md
+
+
+def render_message_consumer_entry_points(message_groups: list[Any]) -> list[str]:
+    """Render ``### Message Consumer Entry Points`` subsection for Markdown outputs."""
+    if not message_groups:
+        return []
+    md: list[str] = ["### Message Consumer Entry Points", ""]
+    for group in message_groups:
+        md.append(f"#### Consumer: {group.transport} — `{group.topic_or_subject}`")
+        md.append("")
+        md.append(f"**STRIDE categories**: {', '.join(group.stride_categories)}")
+        md.append("**Confidence**: heuristic — needs reviewer attention")
+        md.append("")
+        md.append("| Handler / Call | Location |")
+        md.append("|---|---|")
+        for member in group.members:
+            md.append(f"| `{member.name}` | `{member.location.file}:{member.location.line}` |")
+        md.append("")
+        md.append(
+            "_Refinement notes: Message consumer STRIDE categories are "
+            "heuristic; verify broker-level authentication, payload schema "
+            "validation, and idempotency controls._"
+        )
+        md.append("")
+    return md

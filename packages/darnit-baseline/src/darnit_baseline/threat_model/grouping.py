@@ -332,7 +332,7 @@ def group_by_grpc_service(
                 service_name=service_name,
                 package_name=pkg,
                 members=members_sorted,
-                has_auth_interceptor=bool(interceptors),
+                has_interceptors=bool(interceptors),
                 has_tls=has_tls,
                 interceptors=tuple(interceptors),
                 stride_categories=[],
