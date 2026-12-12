@@ -11,9 +11,11 @@ run in the right environments.
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -82,9 +84,7 @@ def detect_ci_provider(local_path: str) -> str | None:
                     # scans them in the same order across runs. Determinism
                     # Tier 1 (#418).
                     entries = sorted(os.listdir(full_path))
-                    if any(
-                        e.endswith((".yml", ".yaml")) for e in entries
-                    ):
+                    if any(e.endswith((".yml", ".yaml")) for e in entries):
                         return provider
                 except OSError:
                     continue
@@ -124,9 +124,7 @@ def detect_primary_language(local_path: str) -> str | None:
             break
 
     # Refine: if package.json detected, check for TypeScript
-    if detected == "javascript" and os.path.isfile(
-        os.path.join(local_path, "tsconfig.json")
-    ):
+    if detected == "javascript" and os.path.isfile(os.path.join(local_path, "tsconfig.json")):
         detected = "typescript"
 
     return detected
@@ -162,9 +160,7 @@ def detect_languages(local_path: str) -> list[str]:
     for filename, language in _MANIFEST_CHECKS:
         if os.path.isfile(os.path.join(local_path, filename)):
             # TypeScript refinement
-            if language == "javascript" and os.path.isfile(
-                os.path.join(local_path, "tsconfig.json")
-            ):
+            if language == "javascript" and os.path.isfile(os.path.join(local_path, "tsconfig.json")):
                 language = "typescript"
 
             if language not in seen:
@@ -276,7 +272,7 @@ _PACKAGE_MANIFEST_NAMES: frozenset[str] = frozenset(
 # Source files in languages that have a package manager.
 _PACKAGE_MANAGED_EXTENSIONS: frozenset[str] = frozenset(
     {
-        ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".rs",
+        ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".rs",
         ".java", ".kt", ".kts", ".scala", ".rb", ".php", ".cs", ".csproj",
         ".swift", ".dart", ".ex", ".exs",
     }
@@ -326,51 +322,89 @@ def _is_non_code_file(name: str, suffix: str) -> bool:
     return suffix in _NON_CODE_EXTENSIONS or name.lower() in _NON_CODE_NAMES
 
 
-def detect_package_manager_support(local_path: str) -> str | None:
-    """Detect whether the project is written in something a package manager covers.
+def _python_file_has_third_party_imports(path: Path) -> bool | None:
+    """Return True for third-party imports, False for stdlib-only, None if unsure."""
+    try:
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(path))
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return None
 
-    Returns:
-        ``"supported"`` if a package manifest or package-managed source file is
-        present; ``"unsupported"`` if the scan was complete and every file is a
-        shell script or a known non-code file (and at least one is a script);
-        ``None`` if uncertain (no scripts, a file nobody classified, or a scan
-        that stopped at its entry or depth limit).  Only ``"unsupported"`` can
-        make a control not applicable.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name.split(".", 1)[0] for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                continue
+            modules = [node.module.split(".", 1)[0]] if node.module else []
+        else:
+            # Dynamic imports cannot be classified safely from static imports.
+            if isinstance(node, ast.Call):
+                func = node.func
+                if (isinstance(func, ast.Name) and func.id in {"__import__", "import_module"}) or (
+                    isinstance(func, ast.Attribute) and func.attr == "import_module"
+                ):
+                    return None
+            continue
+
+        if any(module not in sys.stdlib_module_names for module in modules):
+            return True
+
+    return False
+
+
+def detect_package_manager_support(local_path: str) -> str | None:
+    """Detect whether the project needs package-manager dependency support.
+
+    A manifest or known package-managed source language means supported.
+    Python source is inspected: third-party imports mean supported, while
+    standard-library-only Python can be classified as unsupported when the
+    repository scan is complete. Uncertain scans remain None.
     """
     root = Path(local_path)
     if not root.is_dir():
         return None
 
     seen_script = False
+    seen_python = False
+    python_uncertain = False
     seen_unclassified = False
     depth_limited = False
     entries = 0
 
     for current, dirnames, filenames in os.walk(root):
         depth = len(Path(current).relative_to(root).parts)
-        # Sorted so the scan, and a scan that hits the limit, is deterministic.
         descend = sorted(d for d in dirnames if d not in _SKIPPED_DIRS and not d.startswith("."))
         if descend and depth >= _PACKAGE_SCAN_MAX_DEPTH:
-            # Directories below the depth limit are never read, so the scan is
-            # incomplete: a manifest could be down there.
             depth_limited = True
             descend = []
         dirnames[:] = descend
+
         for name in sorted(filenames):
             entries += 1
             if entries > _PACKAGE_SCAN_MAX_ENTRIES:
                 return None
             if name in _PACKAGE_MANIFEST_NAMES:
                 return "supported"
-            suffix = Path(name).suffix.lower()
-            if suffix in _PACKAGE_MANAGED_EXTENSIONS:
+
+            path = Path(current) / name
+            suffix = path.suffix.lower()
+
+            if suffix == ".py":
+                seen_python = True
+                import_status = _python_file_has_third_party_imports(path)
+                if import_status is True:
+                    return "supported"
+                if import_status is None:
+                    python_uncertain = True
+            elif suffix in _PACKAGE_MANAGED_EXTENSIONS:
                 return "supported"
-            if suffix in _SCRIPT_EXTENSIONS:
+            elif suffix in _SCRIPT_EXTENSIONS:
                 seen_script = True
             elif not _is_non_code_file(name, suffix):
                 seen_unclassified = True
 
-    if seen_script and not seen_unclassified and not depth_limited:
+    if (seen_script or seen_python) and not seen_unclassified and not python_uncertain and not depth_limited:
         return "unsupported"
     return None
 
@@ -490,14 +524,12 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
             return result.stdout.strip()
     except subprocess.TimeoutExpired:
         logger.warning(
-            "context.platform: git remote lookup for %r timed out "
-            "(error_class=timeout); platform detection degraded",
+            "context.platform: git remote lookup for %r timed out (error_class=timeout); platform detection degraded",
             remote_name,
         )
     except FileNotFoundError:
         logger.warning(
-            "context.platform: git binary not found on PATH "
-            "(error_class=not_found); platform detection degraded",
+            "context.platform: git binary not found on PATH (error_class=not_found); platform detection degraded",
         )
     except (subprocess.SubprocessError, OSError) as err:
         logger.warning(
