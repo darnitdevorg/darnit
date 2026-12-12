@@ -1135,8 +1135,6 @@ def cmd_install(args: argparse.Namespace) -> int:
         else:  # cursor
             settings_path = Path.home() / ".cursor" / "mcp.json"
 
-        settings_path.parent.mkdir(parents=True, exist_ok=True)
-
         config: dict[str, Any] = {}
         if settings_path.exists():
             try:
@@ -1144,8 +1142,15 @@ def cmd_install(args: argparse.Namespace) -> int:
             except json.JSONDecodeError as e:
                 logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
                 return 1
+            if not isinstance(config, dict):
+                logger.error(f"Invalid settings file: {settings_path}: expected a JSON object.")
+                return 1
 
-        mcp_servers = config.setdefault("mcpServers", {})
+        mcp_servers = config.get("mcpServers", {})
+        if not isinstance(mcp_servers, dict):
+            logger.error(f"Invalid settings file: {settings_path}: mcpServers must be a JSON object.")
+            return 1
+        config["mcpServers"] = mcp_servers
 
         if "darnit" in mcp_servers and not args.force:
             response = input(f"'darnit' entry already exists in {settings_path}. Overwrite? [y/N]: ").strip().lower()
@@ -1153,16 +1158,22 @@ def cmd_install(args: argparse.Namespace) -> int:
                 logger.info("Install cancelled.")
                 return 1
 
+        mcp_servers["darnit"] = darnit_entry
+
+        try:
+            payload = json.dumps(config, indent=2) + "\n"
+        except (TypeError, ValueError) as e:
+            logger.error(f"Failed to serialize settings file: {e}")
+            return 1
+
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
         if settings_path.exists():
             backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
             shutil.copy2(settings_path, backup_path)
 
-        mcp_servers["darnit"] = darnit_entry
-
         try:
-            json.dumps(config)  # validate before write
-            settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-        except Exception as e:
+            settings_path.write_text(payload, encoding="utf-8")
+        except OSError as e:
             logger.error(f"Failed to write settings file: {e}")
             return 1
 
