@@ -10,11 +10,13 @@ import pytest
 
 from scripts.l3_run import (
     DISALLOWED_TOOLS,
+    Reference,
     copy_answers,
     launcher_script,
     load_reference,
     mcp_config,
     operator_config_toml,
+    plan_actions,
     run_repo_name,
     start_script,
 )
@@ -89,3 +91,36 @@ def test_rendered_files_contain_no_token(tmp_path: Path):
     assert "gh auth token" in text
     for prefix in ("ghp_", "gho_", "github_pat_", "GH_TOKEN=gh"):
         assert prefix not in text
+
+
+REF = Reference(
+    name="wtf-frontend",
+    url="https://github.com/whiskeytastingfoundation/wtf-frontend.git",
+    commit="939e838",
+    owner="whiskeytastingfoundation",
+    framework="openssf-baseline",
+    answers={},
+)
+
+
+def test_plan_actions_push_only_to_copy(tmp_path: Path):
+    acts = plan_actions("l3org", "wtf-frontend-l3-20261212-153005", REF, tmp_path)
+    copy_url = "https://github.com/l3org/wtf-frontend-l3-20261212-153005.git"
+    assert acts[0] == [
+        "gh",
+        "repo",
+        "create",
+        "l3org/wtf-frontend-l3-20261212-153005",
+        "--public",
+        "--description",
+        "darnit zero-to-L3 run copy of wtf-frontend at 939e838",
+    ]
+    pushes = [a for a in acts if a[:2] == ["git", "push"] or (len(a) > 3 and a[3] == "push")]
+    assert pushes and all(copy_url in a for a in pushes)
+    assert not any("whiskeytastingfoundation/wtf-frontend.git" in " ".join(a) and "push" in a for a in acts)
+    assert acts[-1] == ["git", "clone", "--quiet", copy_url, str(tmp_path / "repo")]
+
+
+def test_plan_actions_refuses_source_org(tmp_path: Path):
+    with pytest.raises(ValueError, match="source"):
+        plan_actions("WhiskeyTastingFoundation", "x", REF, tmp_path)

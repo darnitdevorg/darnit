@@ -24,12 +24,19 @@ script refuses to create a copy in the reference's own organization.
 
 from __future__ import annotations
 
+import argparse
+import json
+import shutil
+import subprocess
+import sys
 import tomllib
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 REFERENCES_TOML = Path(__file__).with_name("comply_replay.toml")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SKILLS_DIR = REPO_ROOT / "packages" / "darnit" / "src" / "darnit" / "skills"
 
 DISALLOWED_TOOLS: tuple[str, ...] = ("mcp__darnit__create_test_repository",)
 
@@ -133,3 +140,135 @@ def start_script(run_dir: Path) -> str:
         f"  --disallowedTools {' '.join(DISALLOWED_TOOLS)} \\\n"
         '  "$@"\n'
     )
+
+
+def copy_url(org: str, name: str) -> str:
+    return f"https://github.com/{org}/{name}.git"
+
+
+def plan_actions(org: str, name: str, ref: Reference, workdir: Path) -> list[list[str]]:
+    """The commands that create the copy and clone it into WORKDIR/repo, in order."""
+    if org.lower() == ref.owner.lower():
+        raise ValueError(f"refusing to create a run copy in the source organization {ref.owner!r}")
+    url = copy_url(org, name)
+    source = str(workdir / "source")
+    return [
+        [
+            "gh",
+            "repo",
+            "create",
+            f"{org}/{name}",
+            "--public",
+            "--description",
+            f"darnit zero-to-L3 run copy of {ref.name} at {ref.commit}",
+        ],
+        ["git", "clone", "--quiet", ref.url, source],
+        ["git", "-C", source, "push", "--quiet", url, f"{ref.commit}:refs/heads/main"],
+        ["gh", "api", "-X", "PATCH", f"repos/{org}/{name}", "-f", "default_branch=main", "--silent"],
+        ["git", "clone", "--quiet", url, str(workdir / "repo")],
+    ]
+
+
+def _write(path: Path, text: str, mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(mode)
+
+
+def create_run(
+    org: str,
+    project: str,
+    maintainers: list[str],
+    security_contact: str,
+    root: Path,
+    *,
+    dry_run: bool,
+    now: datetime,
+) -> Path:
+    """Create the copy on GitHub and the run directory; return the run directory."""
+    ref = load_reference(project)
+    name = run_repo_name(project, now)
+    run_dir = root / name
+    actions = plan_actions(org, name, ref, run_dir)
+    if run_dir.exists():
+        raise SystemExit(f"run directory already exists: {run_dir}")
+    files = ["darnit-home/.config/darnit/config.toml", "plugin/", "mcp.json", "darnit-gh.sh", "start.sh"]
+    files += ["answers.json", "run.json"]
+    if dry_run:
+        for a in actions:
+            print(" ".join(a))
+        for f in files:
+            print(f"would write {run_dir / f}")
+        return run_dir
+    if subprocess.run(["gh", "repo", "view", f"{org}/{name}"], capture_output=True).returncode == 0:
+        raise SystemExit(f"repository already exists: {org}/{name}")
+
+    run_dir.mkdir(parents=True)
+    for a in actions:
+        subprocess.run(a, check=True)
+    origin = subprocess.run(
+        ["git", "-C", str(run_dir / "repo"), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    if origin != copy_url(org, name):
+        raise SystemExit(f"clone origin is {origin!r}, expected {copy_url(org, name)!r}; stopping")
+    shutil.rmtree(run_dir / "source")
+
+    home = run_dir / "darnit-home"
+    (home / "gh").mkdir(parents=True)
+    home.chmod(0o700)
+    _write(home / ".config" / "darnit" / "config.toml", operator_config_toml(f"github.com/{org}/{name}"), 0o600)
+    darnit_sha = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    shutil.copytree(SKILLS_DIR, run_dir / "plugin" / "skills")
+    plugin = {"name": "darnit", "version": "0.0.0-l3run", "description": f"darnit skills at {darnit_sha[:8]}"}
+    _write(run_dir / "plugin" / ".claude-plugin" / "plugin.json", json.dumps(plugin) + "\n", 0o644)
+    _write(run_dir / "mcp.json", json.dumps(mcp_config(run_dir), indent=1) + "\n", 0o644)
+    _write(run_dir / "darnit-gh.sh", launcher_script(Path(sys.executable).parent / "darnit", Path.home()), 0o700)
+    _write(run_dir / "start.sh", start_script(run_dir), 0o755)
+    answers = copy_answers(
+        ref.answers, maintainers=maintainers, security_contact=security_contact, required_status_checks=[]
+    )
+    _write(run_dir / "answers.json", json.dumps(answers, indent=1) + "\n", 0o644)
+    run = {
+        "org": org,
+        "repo": name,
+        "source_url": ref.url,
+        "commit": ref.commit,
+        "darnit_commit": darnit_sha,
+        "created_at": now.astimezone(UTC).isoformat(),
+    }
+    _write(run_dir / "run.json", json.dumps(run, indent=1) + "\n", 0o644)
+    print(f"run directory: {run_dir}")
+    print(f"start: {run_dir / 'start.sh'}")
+    return run_dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("create", help="create a run copy and its darnit session")
+    c.add_argument("--org", required=True, help="test organization for the copy")
+    c.add_argument("--project", default="wtf-frontend", help="reference in scripts/comply_replay.toml")
+    c.add_argument("--maintainer", action="append", required=True, help="@login; repeat for more")
+    c.add_argument("--security-contact", required=True, help="a contact that reaches you")
+    c.add_argument("--root", type=Path, default=Path.home() / ".local" / "share" / "darnit-l3")
+    c.add_argument("--dry-run", action="store_true", help="print the actions; touch nothing")
+    args = parser.parse_args(argv)
+    create_run(
+        args.org,
+        args.project,
+        args.maintainer,
+        args.security_contact,
+        args.root,
+        dry_run=args.dry_run,
+        now=datetime.now(),
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
