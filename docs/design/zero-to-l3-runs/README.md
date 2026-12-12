@@ -30,6 +30,7 @@ run directory under `~/.local/share/darnit-l3/<name>/`:
 | `darnit-home/` | darnit's own HOME, with an operator configuration trusting only the copy |
 | `plugin/` | darnit's skills from this checkout |
 | `mcp.json`, `darnit-gh.sh` | darnit MCP server; the token comes from your `gh` login at launch |
+| `darnit-home/.gitconfig` | darnit's pushes authenticate through `gh` and commit as you |
 | `start.sh` | Starts Claude Code in `repo/` with only darnit's MCP server |
 | `answers.json` | Answers for the copy (not the original project) |
 | `run.json` | Org, repository, source commit, darnit commit, time |
@@ -38,7 +39,9 @@ run directory under `~/.local/share/darnit-l3/<name>/`:
 
 1. `<run_dir>/start.sh` (add `--model <model>` to pin the model; it spends tokens on your
    Claude login).
-2. `/darnit-comply`. Answer what is true of the copy; `answers.json` has the values.
+2. `/darnit-comply`. When darnit asks which repository, name the copy (`start.sh` prints
+   it): darnit sends platform changes to the repository you name, and your token can reach
+   the original project too. Answer what is true of the copy; `answers.json` has the values.
 3. Approve or decline each preview. Decline platform changes that need more than one
    maintainer, such as required approvals: with one maintainer they block every merge.
 4. Merge each pull request darnit opens.
@@ -46,6 +49,16 @@ run directory under `~/.local/share/darnit-l3/<name>/`:
    to do.
 
 ## Capture the end state
+
+The local clone is still on the old main or a remediation branch, so first move it to what
+GitHub now has, and record the commit in the log header:
+
+```
+git -C <run_dir>/repo fetch origin && git -C <run_dir>/repo checkout --detach origin/main
+git -C <run_dir>/repo rev-parse HEAD
+```
+
+Then audit it:
 
 ```
 cd <run_dir>/repo && env -u GH_TOKEN -u GITHUB_TOKEN HOME=<run_dir>/darnit-home \
@@ -61,7 +74,7 @@ This audit is a measurement, not part of the product flow.
 
 One file per run: `docs/design/zero-to-l3-runs/YYYY-MM-DD-<project>.md`.
 
-Header: run repository, source commit, darnit commit, model.
+Header: run repository, source commit, darnit commit, model, audited commit.
 
 ### Stalls
 
@@ -99,3 +112,7 @@ Every run log starts with the gaps the design already names:
 - G6: Controls that need more than one maintainer (required approvals, OSPS-QA-07.01) |
   blocks: OSPS-QA-07.01 | where: darnit-baseline | kind: setup | known from spec: yes |
   deferred: yes
+- G7: Platform changes go to the repository the person names, even when the checkout's origin
+  is a different repository (only a warning) | blocks: none directly; a mistyped name changes
+  the wrong project | where: darnit framework | kind: bug | known from spec: no (found in
+  review of the run setup) | deferred: no

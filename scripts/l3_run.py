@@ -104,7 +104,20 @@ def launcher_script(darnit_bin: Path, real_home: Path) -> str:
         f't=$(env -u GH_CONFIG_DIR -u XDG_CONFIG_HOME HOME="{real_home}" gh auth token 2>/dev/null)'
         ' || { echo "darnit-gh: gh auth token failed" >&2; exit 1; }\n'
         "export GH_TOKEN=$t\n"
+        "export GIT_TERMINAL_PROMPT=0\n"
         f'exec "{darnit_bin}" "$@"\n'
+    )
+
+
+def gitconfig_text(name: str, email: str, gh_path: str) -> str:
+    """darnit-home/.gitconfig: git pushes authenticate through gh (which reads GH_TOKEN), as you."""
+    return (
+        '[credential "https://github.com"]\n'
+        "\thelper =\n"
+        f"\thelper = !{gh_path} auth git-credential\n"
+        "[user]\n"
+        f"\tname = {name}\n"
+        f"\temail = {email}\n"
     )
 
 
@@ -127,11 +140,16 @@ def mcp_config(run_dir: Path) -> dict:
     }
 
 
-def start_script(run_dir: Path) -> str:
-    """Bash script that starts the Claude Code session in the copy with only darnit's MCP server."""
+def start_script(run_dir: Path, target: str) -> str:
+    """Bash script that starts the Claude Code session in the copy with only darnit's MCP server.
+
+    TARGET is the copy (org/name). darnit sends platform changes to the repository the person
+    names, so the script says which one to name.
+    """
     return (
         "#!/bin/bash\n"
         "# Start the run session (spends tokens on your Claude login). Add e.g. --model claude-opus-5-5.\n"
+        f'echo "When darnit asks which repository, answer: {target} (never the original project)"\n'
         f'cd "{run_dir}/repo"\n'
         "exec env -u GH_TOKEN -u GITHUB_TOKEN claude \\\n"
         "  --setting-sources project \\\n"
@@ -167,6 +185,17 @@ def plan_actions(org: str, name: str, ref: Reference, workdir: Path) -> list[lis
         ["gh", "api", "-X", "PATCH", f"repos/{org}/{name}", "-f", "default_branch=main", "--silent"],
         ["git", "clone", "--quiet", url, str(workdir / "repo")],
     ]
+
+
+def _git_identity() -> tuple[str, str]:
+    """The person's global git user.name and user.email, for darnit's commits in the copy."""
+    values = []
+    for key in ("user.name", "user.email"):
+        out = subprocess.run(["git", "config", "--global", key], capture_output=True, text=True).stdout.strip()
+        if not out:
+            raise SystemExit(f"git {key} is not set globally; set it before creating a run")
+        values.append(out)
+    return values[0], values[1]
 
 
 def _write(path: Path, text: str, mode: int) -> None:
@@ -220,6 +249,7 @@ def create_run(
     (home / "gh").mkdir(parents=True)
     home.chmod(0o700)
     _write(home / ".config" / "darnit" / "config.toml", operator_config_toml(f"github.com/{org}/{name}"), 0o600)
+    _write(home / ".gitconfig", gitconfig_text(*_git_identity(), shutil.which("gh") or "gh"), 0o600)
     darnit_sha = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
@@ -228,7 +258,7 @@ def create_run(
     _write(run_dir / "plugin" / ".claude-plugin" / "plugin.json", json.dumps(plugin) + "\n", 0o644)
     _write(run_dir / "mcp.json", json.dumps(mcp_config(run_dir), indent=1) + "\n", 0o644)
     _write(run_dir / "darnit-gh.sh", launcher_script(Path(sys.executable).parent / "darnit", Path.home()), 0o700)
-    _write(run_dir / "start.sh", start_script(run_dir), 0o755)
+    _write(run_dir / "start.sh", start_script(run_dir, f"{org}/{name}"), 0o755)
     answers = copy_answers(
         ref.answers, maintainers=maintainers, security_contact=security_contact, required_status_checks=[]
     )
