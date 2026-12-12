@@ -420,3 +420,28 @@ def test_hand_written_unquoted_timestamps(repo: Path, detections: dict) -> None:
 
     assert value.standing is Standing.CONFIRMED
     assert value.confirmation.expires_at == "2027-01-01"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad_entry", [None, "confirmed", ["@alice"], 42])
+def test_non_mapping_confirmation_entry_is_ignored(
+    repo: Path, detections: dict, caplog: pytest.LogCaptureFixture, bad_entry: Any
+) -> None:
+    """Malformed non-dict entries under ``confirmations:`` warn and do not drop sibling confirmations."""
+    _write_darnit(
+        repo,
+        {
+            "context": {"maintainers": MAINTAINERS, "security_contact": "sec@example.org"},
+            "confirmations": {
+                "maintainers": bad_entry,
+                "security_contact": _record("sec@example.org", key="security_contact"),
+            },
+        },
+    )
+
+    with caplog.at_level("WARNING"):
+        resolved = _resolve(repo)
+
+    assert resolved.values["maintainers"].standing is Standing.CANDIDATE
+    assert resolved.values["security_contact"].standing is Standing.CONFIRMED
+    assert "confirmations.maintainers" in caplog.text
