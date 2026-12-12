@@ -1006,22 +1006,14 @@ def _loads_jsonc(text: str) -> Any:
     return json.loads(normalized)
 
 
-_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
-_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
-
-
-def _loads_jsonc(text: str) -> Any:
-    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
-    normalized = _JSONC_TRAILING_COMMA_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments)
-    return json.loads(normalized)
-
-
 def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, Any], force: bool) -> bool:
     import shutil
 
+    raw = "{}\n"
     config: dict[str, Any] = {}
     if settings_path.exists():
-        raw = settings_path.read_text(encoding="utf-8")
+        with settings_path.open(encoding="utf-8", newline="") as source:
+            raw = source.read()
         try:
             loaded = _loads_jsonc(raw) if settings_path.suffix == ".jsonc" else json.loads(raw)
         except json.JSONDecodeError as e:
@@ -1047,10 +1039,6 @@ def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, An
             logger.info("Install cancelled.")
             return False
 
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    if settings_path.exists():
-        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
-
     mcp_section = config.setdefault("mcp", {})
     mcp_section.pop("darnit", None)
     mcp_section.setdefault("servers", {})["darnit"] = {
@@ -1059,7 +1047,25 @@ def _install_opencode_mcp_config(settings_path: Path, darnit_entry: dict[str, An
     }
 
     try:
-        settings_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        if settings_path.suffix == ".jsonc":
+            from darnit._jsonc import replace_opencode_entry
+
+            new_text = replace_opencode_entry(raw, mcp_section["servers"]["darnit"])
+            if _loads_jsonc(new_text) != config:
+                raise ValueError("editing Darnit would alter other settings")
+        else:
+            new_text = json.dumps(config, indent=2) + "\n"
+    except (ValueError, IndexError) as e:
+        logger.error(f"Failed to update settings file {settings_path}: {e}")
+        return False
+
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        shutil.copy2(settings_path, settings_path.with_suffix(settings_path.suffix + ".bak"))
+
+    try:
+        with settings_path.open("w", encoding="utf-8", newline="") as destination:
+            destination.write(new_text)
     except Exception as e:
         logger.error(f"Failed to write settings file: {e}")
         return False
