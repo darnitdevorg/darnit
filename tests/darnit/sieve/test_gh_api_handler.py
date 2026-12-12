@@ -109,6 +109,32 @@ class TestDeclaredFailure:
         assert result.error_class == "rate_limit"
 
 
+    def test_404_declared_inconclusive(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 404, "error": "HTTP 404: Not Found"}})
+        result = _run({"inconclusive_on_status": [404]})
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.evidence["response"]["status_code"] == 404
+
+    def test_fail_declaration_takes_precedence(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 404, "error": "HTTP 404: Not Found"}})
+        result = _run({
+            "fail_on_status": [404],
+            "inconclusive_on_status": [404],
+        })
+        assert result.status == HandlerResultStatus.FAIL
+
+    def test_rate_limit_is_not_inconclusive(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 403, "error": "HTTP 403: API rate limit exceeded for user"}})
+        result = _run({"inconclusive_on_status": [403]})
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "rate_limit"
+
+    def test_auth_error_is_not_inconclusive(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 403, "error": "HTTP 403: Resource not accessible by integration"}})
+        result = _run({"inconclusive_on_status": [403]})
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "auth"
+
 class TestBrokenMeasurements:
     @pytest.mark.parametrize(
         ("status", "error", "expected"),
@@ -199,23 +225,58 @@ def _verify(*invocations: HandlerInvocation):
     return SieveOrchestrator().verify(spec, ctx)
 
 
+
 class TestThroughOrchestrator:
-    """The step declaration ``fail_on_status`` reaches the handler and decides the control."""
+    """The step declarations reach the handler and decide control execution."""
 
     def test_declared_404_concludes_fail(self, recorded) -> None:
         recorded({PROTECTION: {"status": 404, "error": "HTTP 404: Branch not protected"}})
         result = _verify(
-            HandlerInvocation(handler="gh_api", endpoint=STEP["endpoint"], fail_on_status=[404]),
-            HandlerInvocation(handler="manual", steps=["Check branch protection"]),
+            HandlerInvocation(
+                handler="gh_api",
+                endpoint=STEP["endpoint"],
+                fail_on_status=[404],
+            ),
+            HandlerInvocation(
+                handler="manual",
+                steps=["Check branch protection"],
+            ),
         )
         assert result.status == "FAIL"
         assert result.concluded_by == "gh_api"
 
-    def test_forbidden_ends_error_with_cause(self, recorded) -> None:
-        recorded({PROTECTION: {"status": 403, "error": "HTTP 403: Resource not accessible by integration"}})
+    def test_declared_404_inconclusive_continues_to_manual(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 404, "error": "HTTP 404: Not Found"}})
         result = _verify(
-            HandlerInvocation(handler="gh_api", endpoint=STEP["endpoint"], fail_on_status=[404]),
-            HandlerInvocation(handler="manual", steps=["Check branch protection"]),
+            HandlerInvocation(
+                handler="gh_api",
+                endpoint=STEP["endpoint"],
+                inconclusive_on_status=[404],
+            ),
+            HandlerInvocation(
+                handler="manual",
+                steps=["Check branch protection"],
+            ),
+        )
+        assert result.status == "WARN"
+
+    def test_forbidden_ends_error_with_cause(self, recorded) -> None:
+        recorded({
+            PROTECTION: {
+                "status": 403,
+                "error": "HTTP 403: Resource not accessible by integration",
+            }
+        })
+        result = _verify(
+            HandlerInvocation(
+                handler="gh_api",
+                endpoint=STEP["endpoint"],
+                fail_on_status=[404],
+            ),
+            HandlerInvocation(
+                handler="manual",
+                steps=["Check branch protection"],
+            ),
         )
         assert result.status == "ERROR"
         assert result.error["class"] == "auth"
@@ -223,7 +284,12 @@ class TestThroughOrchestrator:
         assert result.to_legacy_dict()["error"] == result.error
 
     def test_expr_evaluated_once_by_handler(self, recorded, caplog) -> None:
-        recorded({PROTECTION: {"status": 200, "body": {"required_pull_request_reviews": {}}}})
+        recorded({
+            PROTECTION: {
+                "status": 200,
+                "body": {"required_pull_request_reviews": {}},
+            }
+        })
         with caplog.at_level("WARNING"):
             result = _verify(
                 HandlerInvocation(
@@ -233,7 +299,10 @@ class TestThroughOrchestrator:
                 ),
             )
         assert result.status == "PASS"
-        assert not [r for r in caplog.records if "CEL evaluation failed" in r.getMessage()]
+        assert not [
+            r for r in caplog.records
+            if "CEL evaluation failed" in r.getMessage()
+        ]
 
 
 class TestMissingRepositoryIdentity:
