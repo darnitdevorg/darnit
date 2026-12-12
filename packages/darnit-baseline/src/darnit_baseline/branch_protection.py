@@ -163,13 +163,34 @@ def _ref_name_matches(
     * Bare ``<name>`` matches iff equal to ``branch``.
     * ``refs/heads/<name>`` matches iff ``<name> == branch``.
     * Any entry containing a glob metacharacter (``*``, ``?``, ``[``)
-      returns False (v0 limitation; documented in the spec).
+      is not evaluated (v0 limitation; documented in the spec).
+
+    An unevaluated glob means different things on the two lists. On
+    ``include`` it is safe to skip: the ruleset simply does not count
+    towards protection, which is the conservative direction. On
+    ``exclude`` it is not, because an exclude the matcher skipped is an
+    exclude that may well cover ``branch`` -- GitHub would then not apply
+    the ruleset to it, while this handler would report the branch as
+    protected. Research R-003 states the invariant plainly: we do not
+    silently PASS on a glob we did not evaluate. So an unevaluated
+    ``exclude`` entry makes the whole condition undecidable and the
+    ruleset does not cover the branch.
     """
     include_list = include or []
     exclude_list = exclude or []
     if not any(_ref_matches(entry, branch, default_branch) for entry in include_list):
         return False
+    if _has_unevaluated_glob(exclude_list):
+        return False
     return not any(_ref_matches(entry, branch, default_branch) for entry in exclude_list)
+
+
+def _has_unevaluated_glob(entries: list[str] | None) -> bool:
+    """Return True iff any entry carries a glob metacharacter the matcher skips."""
+    return any(
+        isinstance(entry, str) and any(ch in entry for ch in _GLOB_METACHARS)
+        for entry in entries or []
+    )
 
 
 def _ref_matches(entry: str, branch: str, default_branch: str | None) -> bool:
@@ -342,12 +363,18 @@ def _query_rulesets(
         if not _ref_name_matches(
             branch, default_branch, ref_name.get("include"), ref_name.get("exclude")
         ):
+            if _has_unevaluated_glob(ref_name.get("exclude")):
+                reason = (
+                    "ref_name exclude carries a glob pattern this version does "
+                    f"not evaluate, so it cannot be ruled out for branch {branch!r}"
+                )
+            else:
+                reason = f"ref_name conditions do not cover branch {branch!r}"
             considered_all.append(
                 {
                     "id": detail.get("id", ruleset_id),
                     "name": detail.get("name", summary.get("name", "?")),
-                    "reason": "ref_name conditions do not cover branch "
-                    f"{branch!r}",
+                    "reason": reason,
                 }
             )
             continue

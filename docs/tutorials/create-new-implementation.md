@@ -29,11 +29,14 @@ version = "0.1.0"
 description = "Code hygiene compliance checks for darnit"
 requires-python = ">=3.11"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 [project.entry-points."darnit.implementations"]
 hygiene = "darnit_hygiene:register"
+
+[project.entry-points."darnit.frameworks"]
+hygiene = "darnit_hygiene:get_framework_path"
 
 [build-system]
 requires = ["hatchling"]
@@ -50,6 +53,15 @@ hygiene = "darnit_hygiene:register"
 ```
 
 This tells darnit to call `darnit_hygiene.register()` when discovering implementations.
+
+The second entry point, `darnit.frameworks`, tells darnit where to find
+`hygiene.toml`. `darnit audit --framework hygiene` and `darnit serve --framework hygiene`
+look the framework up through it, so without it they fail with
+`Framework 'hygiene' not found`.
+
+The package that provides darnit is published as `darnit-core`, so that is the
+dependency name. Inside the darnit repository it resolves to the local
+`packages/darnit` workspace member.
 
 ## Step 3: Create the TOML Configuration
 
@@ -91,6 +103,10 @@ help_md = """Create a README.md file in the project root with a description of y
 [[controls."HYG-01".passes]]
 handler = "file_exists"
 files = ["README.md", "README.rst", "README.txt", "README"]
+# HYG-01 only requires that a README exists, so a present file concludes PASS.
+# Without this line, a found README is recorded as evidence only and the
+# control ends as WARN.
+existence = true
 
 [[controls."HYG-01".passes]]
 handler = "manual"
@@ -185,6 +201,8 @@ Create `packages/darnit-hygiene/src/darnit_hygiene/__init__.py`:
 ```python
 """darnit-hygiene: Code Hygiene compliance checks."""
 
+from pathlib import Path
+
 
 def register():
     """Register the Hygiene implementation with darnit.
@@ -194,6 +212,11 @@ def register():
     from .implementation import HygieneImplementation
 
     return HygieneImplementation()
+
+
+def get_framework_path() -> Path:
+    """Return the path to hygiene.toml, for the darnit.frameworks entry point."""
+    return Path(__file__).parent / "hygiene.toml"
 ```
 
 ## Step 6: Verify the File Structure
@@ -233,6 +256,10 @@ Installed 1 package in Xms
  + darnit-hygiene==0.1.0 (from file:///path/to/darnit/packages/darnit-hygiene)
 ```
 
+If you are following this tutorial inside the darnit repository, `packages/*`
+are uv workspace members, so the new package is added to `uv.lock`. Don't
+commit that `uv.lock` change.
+
 ## Step 8: Verify Plugin Discovery
 
 Check that darnit discovers your new implementation:
@@ -241,15 +268,15 @@ Check that darnit discovers your new implementation:
 uv run python -c "
 from darnit.core.discovery import discover_implementations
 impls = discover_implementations()
-for impl in impls:
-    print(f'{impl.name}: {impl.display_name} v{impl.version}')
+for name, impl in impls.items():
+    print(f'{name}: {impl.display_name} v{impl.version}')
 "
 ```
 
-Expected output (your plugin should appear):
+Expected output: your plugin appears in the list, next to the other installed
+plugins (for example `openssf-baseline` and `hello`):
 
 ```
-openssf-baseline: OpenSSF Baseline v0.1.0
 hygiene: Code Hygiene Standard v0.1.0
 ```
 
@@ -266,7 +293,7 @@ cd /path/to/darnit
 uv run darnit audit /tmp/test-hygiene --framework hygiene
 ```
 
-Expected: Both `HYG-01` and `HYG-02` should show as WARN or FAIL (no README or LICENSE in the test repo).
+Expected: Both `HYG-01` and `HYG-02` show FAIL (no README or LICENSE in the test repo).
 
 Now add a README and re-audit:
 
@@ -275,7 +302,7 @@ echo "# Test Project" > /tmp/test-hygiene/README.md
 uv run darnit audit /tmp/test-hygiene --framework hygiene
 ```
 
-Expected: `HYG-01` now shows PASS, `HYG-02` still WARN/FAIL.
+Expected: `HYG-01` now shows PASS, `HYG-02` still FAIL.
 
 ## Step 10: Test as MCP Server (Optional)
 
@@ -305,6 +332,7 @@ If this was just for learning, remove the package:
 ```bash
 uv pip uninstall darnit-hygiene
 rm -rf packages/darnit-hygiene
+git checkout uv.lock
 ```
 
 ## Summary

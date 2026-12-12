@@ -349,7 +349,7 @@ Darnit provides an MCP (Model Context Protocol) server that integrates with AI a
 
 Add the darnit MCP server to your Claude Code settings:
 
-**Option 1: Global settings** (`~/.claude/settings.json`):
+**Option 1: Global settings** (`~/.claude.json`):
 
 ```json
 {
@@ -362,7 +362,7 @@ Add the darnit MCP server to your Claude Code settings:
 }
 ```
 
-**Option 2: Project settings** (`.claude/settings.json` in your repo):
+**Option 2: Project settings** (`.mcp.json` in your repo):
 
 ```json
 {

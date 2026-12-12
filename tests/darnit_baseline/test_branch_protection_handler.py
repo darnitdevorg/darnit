@@ -98,6 +98,20 @@ class TestRefNameMatching:
         assert _ref_name_matches("main", "main", ["mai?"], []) is False
         assert _ref_name_matches("main", "main", ["[m]ain"], []) is False
 
+    @pytest.mark.parametrize(
+        "exclude",
+        [["refs/heads/mai*"], ["refs/heads/*"], ["mai?"], ["[m]ain"], ["refs/heads/x", "mai*"]],
+    )
+    def test_glob_in_exclude_is_not_a_match(self, exclude):
+        # An exclude the matcher cannot evaluate may well cover the branch, so
+        # the ruleset must not be reported as covering it (research R-003).
+        assert _ref_name_matches("main", "main", ["~ALL"], exclude) is False
+
+    def test_glob_in_exclude_that_cannot_cover_still_blocks(self):
+        # Even a glob that plainly cannot match is left unevaluated, so the
+        # conservative answer stands rather than a guess about its shape.
+        assert _ref_name_matches("main", "main", ["~ALL"], ["refs/heads/release/*"]) is False
+
     def test_no_include_no_match(self):
         assert _ref_name_matches("main", "main", [], []) is False
         assert _ref_name_matches("main", "main", None, None) is False
@@ -305,6 +319,26 @@ class TestRefMatchingViaHandler:
             {"requirement": "require_pull_request"}, ctx
         )
         assert result.status == HandlerResultStatus.FAIL
+
+    def test_glob_in_exclude_does_not_pass(self, monkeypatch, ctx):
+        # `exclude: [refs/heads/mai*]` takes main out of the ruleset on
+        # GitHub's side. v0 does not evaluate globs, so the handler cannot
+        # claim the branch is protected by this ruleset.
+        detail = _ruleset_detail("pull_request")
+        detail["conditions"] = {
+            "ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/mai*"]}
+        }
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", detail, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler(
+            {"requirement": "require_pull_request"}, ctx
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert "glob" in result.evidence["considered_rulesets"][0]["reason"]
 
     def test_glob_ref_treated_as_non_match(self, monkeypatch, ctx):
         detail = _ruleset_detail("pull_request")

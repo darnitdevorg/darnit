@@ -40,6 +40,14 @@ from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
 
+def _split_control_ids(value: str) -> set[str]:
+    """Split a comma-separated ``--include``/``--exclude`` value into control IDs.
+
+    Whitespace around each ID is removed, so ``"A, B"`` selects ``A`` and ``B``
+    the same way ``"A,B"`` does (``--tags`` already behaves like this).
+    """
+    return {part.strip() for part in value.split(",")}
+
 
 def _resolve_version() -> str:
     """Return the installed `darnit-core` version, or `"dev"` if unresolved.
@@ -332,6 +340,18 @@ def _describe_filters(args: argparse.Namespace) -> str:
     return ", ".join(f"{flag} {value}" for flag, value in flags if value)
 
 
+def _resolve_repo_path(raw: str) -> Path | None:
+    """Resolve the repository path argument, or log why it cannot be used and return None."""
+    repo_path = Path(raw).resolve()
+    if not repo_path.exists():
+        logger.error(f"Repository path not found: {repo_path}")
+        return None
+    if not repo_path.is_dir():
+        logger.error(f"Repository path is not a directory: {repo_path}")
+        return None
+    return repo_path
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Run compliance audit against a repository.
 
@@ -346,6 +366,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
     from darnit.filtering import filter_controls, parse_tags_arg
 
@@ -355,9 +376,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         "For full capabilities, use 'darnit serve' with an MCP client."
     )
 
-    repo_path = Path(args.repo_path).resolve()
-    if not repo_path.exists():
-        logger.error(f"Repository path not found: {repo_path}")
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
         return 1
 
     operator_config = _load_operator_config(args, repo_path)
@@ -375,6 +395,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path, operator=operator)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 # Try as framework name
                 config = load_effective_config_by_name(args.framework, operator=operator)
@@ -401,8 +424,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     loaded_count = len(controls)
 
@@ -502,10 +525,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
     from darnit.filtering import matches_filters, parse_tags_arg
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
 
     # Load configuration
     try:
@@ -514,6 +540,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 config = load_effective_config_by_name(args.framework)
         else:
@@ -530,8 +559,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)
@@ -554,7 +583,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if filters:
         logger.info(f"Filters: {', '.join(f'{f.field}{f.operator}{f.value}' for f in filters)}")
     if args.include:
-        logger.info(f"Include: {', '.join(sorted(set(args.include.split(','))))}")
+        logger.info(f"Include: {', '.join(sorted(_split_control_ids(args.include)))}")
     if exclude_ids:
         logger.info(f"Exclude: {', '.join(sorted(exclude_ids))}")
 
@@ -1116,9 +1145,6 @@ def cmd_install(args: argparse.Namespace) -> int:
                 logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
                 return 1
 
-            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
-            shutil.copy2(settings_path, backup_path)
-
         mcp_servers = config.setdefault("mcpServers", {})
 
         if "darnit" in mcp_servers and not args.force:
@@ -1126,6 +1152,10 @@ def cmd_install(args: argparse.Namespace) -> int:
             if response not in {"y", "yes"}:
                 logger.info("Install cancelled.")
                 return 1
+
+        if settings_path.exists():
+            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+            shutil.copy2(settings_path, backup_path)
 
         mcp_servers["darnit"] = darnit_entry
 

@@ -294,6 +294,38 @@ def _unknown_control_keys_message(source: str, unknown: list[tuple[Any, Any]]) -
     return f"{source}: {keys} (framework-design 2.3)"
 
 
+def resolve_template_file(name: str, file: str, framework_path: Path) -> Path:
+    """The path of a ``file =`` template shipped beside ``framework_path``.
+
+    Raises:
+        ValueError: If the path is absolute or leaves the framework's folder
+        FileNotFoundError: If the file does not exist
+    """
+    if Path(file).is_absolute():
+        raise ValueError(
+            f"Template '{name}' specifies absolute path '{file}'. "
+            f"Template files must be relative paths within the plugin package."
+        )
+
+    base_dir = framework_path.parent.resolve()
+    resolved = (base_dir / file).resolve()
+    try:
+        resolved.relative_to(base_dir)
+    except ValueError as err:
+        raise ValueError(
+            f"Template '{name}' resolves to {resolved}, outside framework "
+            f"directory {base_dir}. Template files must live within "
+            f"the plugin package."
+        ) from err
+
+    if not resolved.exists():
+        raise FileNotFoundError(
+            f"Template file '{file}' for template '{name}' "
+            f"not found relative to framework config '{framework_path}'"
+        )
+    return resolved
+
+
 def _parse_framework_only(path: Path) -> FrameworkConfig:
     """Parse + template-validate a framework TOML — WITHOUT resolving composition.
 
@@ -336,34 +368,9 @@ def _parse_framework_only(path: Path) -> FrameworkConfig:
     config._source_path = str(path)
 
     # Validate template file paths at load time
-    # Check if file templates exist relative to the framework config location
-    # and prevent path traversal outside the plugin packages
-    base_dir = path.parent.resolve()
     for name, template in config.templates.items():
         if template.file:
-            template_path = Path(template.file)
-
-            if template_path.is_absolute():
-                raise ValueError(
-                    f"Template '{name}' specifies absolute path '{template.file}'. "
-                    f"Template files must be relative paths within the plugin package."
-                )
-
-            resolved = (base_dir / template_path).resolve()
-            try:
-                resolved.relative_to(base_dir)
-            except ValueError as err:
-                raise ValueError(
-                    f"Template '{name}' resolves to {resolved}, outside framework "
-                    f"directory {base_dir}. Template files must live within "
-                    f"the plugin package."
-                ) from err
-
-            if not resolved.exists():
-                raise FileNotFoundError(
-                    f"Template file '{template.file}' for template '{name}' "
-                    f"not found relative to framework config '{path}'"
-                )
+            resolve_template_file(name, template.file, path)
 
     return config
 

@@ -93,6 +93,13 @@ Each ID in a `[[compose]]` block's `include_controls` list must exist in that bl
 An unknown ID fails framework loading and the error names the source and the missing ID.
 Other filters can still narrow a valid selection to zero controls.
 
+A composite also takes the `[templates]` and `[context]` definitions of every source that contributes at least one control, because controls refer to both by name.
+
+- A definition declared by the composite itself SHALL replace the source's, and the replacement SHALL be logged.
+- Two sources that define the same name differently SHALL fail framework loading, naming the table and both sources, unless `allow_conflicts = true`, in which case the later `[[compose]]` block wins. Context definitions that differ only in `hint`, `no_detect_hint`, `presentation_hint`, `examples` or `affects` do not conflict.
+- A context key's `affects` lists SHALL be combined.
+- A source's `file =` template SHALL be read from the source's folder.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:
@@ -239,7 +246,7 @@ Every step type registers a **ceiling**: the set of outcomes (`pass`, `fail`) it
 | `manual`, `manual_steps` | `{}` | -- |
 | remediation handlers (`file_create`, `platform_setting`, `project_update`, `yaml_inject`, and plugin remediation handlers such as `generate_threat_model`) | `{}` | -- |
 
-A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: a Sigstore-verified in-toto runtime-trace attestation for the audited commit can show that the build accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
+A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: the verified Witness attestation of a `darnit-amber run` of the audited commit can show that the run accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
 
 **Step fields** (on any `[[controls."ID".passes]]` entry; none are passed to the handler except `fail_on_miss` and `fail_on_status`):
 
@@ -280,10 +287,10 @@ The orchestrator computes the effective set from the registry at dispatch time a
 - **THEN** loading the framework configuration MUST fail with an error naming the framework, control, step index, and outcome
 
 #### Scenario: A runtime trace proves only network access
-- **WHEN** a `repro_witness_attestation` step verifies an attestation for the audited commit whose runtime-trace `monitorLog.network` records one or more events
+- **WHEN** a `repro_witness_attestation` step reads the verified Witness attestation of a `darnit-amber run` of the audited commit whose runtime-trace `monitorLog.network` records one or more events
 - **THEN** its FAIL MUST conclude the control
 - **AND** when the verified trace records no network events, the step MUST NOT report PASS; its result MUST be recorded as evidence and evaluation MUST continue
-- **AND** an attestation whose signing identity is not bound to the audited repository and the audited commit MUST NOT be used
+- **AND** an attestation of a run that does not verify, or whose statement does not name the audited commit, MUST NOT be used
 
 ### 3.0.2 Step Disposition Table
 
@@ -485,7 +492,7 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
-**Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL.
+**Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL. An unusable working directory produces ERROR, class `unavailable`.
 
 **No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
 
@@ -1543,7 +1550,7 @@ Plugins are appropriate when:
 openssf-baseline = "darnit_baseline:register"
 ```
 
-> **For third-party plugin authors**: a step-by-step packaging guide lives at [`docs/packaging-plugins.md`](../../../docs/packaging-plugins.md), and a minimum-viable copy-paste starter at [`packages/darnit-hello/`](../../../packages/darnit-hello/). Both are kept in sync with this spec by CI (`plugin_discovery_smoke` job in `.github/workflows/ci.yml`).
+> **For third-party plugin authors**: a step-by-step packaging guide lives at [`docs/packaging-plugins.md`](../packaging-plugins.md), and a minimum-viable copy-paste starter at [`packages/darnit-hello/`](../../packages/darnit-hello/). Both are kept in sync with this spec by CI (`plugin_discovery_smoke` job in `.github/workflows/ci.yml`).
 
 ### 6.3 Implementation Protocol
 
@@ -1894,17 +1901,30 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 
 ### 7.12 OpenSSF Security Insights
 
-An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` from it:
+An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` and `maintainers` from it. For `security_contact`:
 
 - schema 1.x: the primary `security-contacts` entry of type `email` or `url`, else the first such entry, else `vulnerability-reporting.email-contact`;
 - schema 2.x: `project.vulnerability-reporting.contact.email`;
 - any other schema version, an unreadable file, or a contact with no email or URL proposes nothing.
 
-The value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
+For `maintainers`, stored as GitHub handles (`@user`):
+
+- schema 1.x: the entries of `project-lifecycle.core-maintainers`;
+- schema 2.x: the `social` link of each `repository.core-team` member (`project.administrators` is not read);
+- an entry is read only when it names a GitHub account unambiguously, as `https://github.com/<user>` or `github:<user>`; a name, an email address, a bare `@handle`, or any other link is left out, and handles are deduplicated case-insensitively in file order;
+- no entry naming a GitHub account, any other schema version, or an unreadable file proposes nothing.
+
+The maintainers signal has confidence 0.9, below `MAINTAINERS` files. When several files propose the same list in a different order, the origin method names each of them.
+
+Each value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
 
 #### Scenario: Security Insights contact is proposed
 - **WHEN** a repository has no stored `security_contact` and `.github/security-insights.yml` (schema 2.0.0) names `project.vulnerability-reporting.contact.email: security@foobar.dev`
 - **THEN** `get_pending_data` offers `security@foobar.dev` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from .github/security-insights.yml`, and `security_contact` is absent from the usable mapping
+
+#### Scenario: Security Insights maintainers are proposed
+- **WHEN** a repository has no stored `maintainers` and `security-insights.yml` (schema 2.2.0) lists `repository.core-team` members with `social: https://github.com/alicewhite` and `social: https://bsky.com/bobblack`
+- **THEN** `get_pending_data` offers `["@alicewhite"]` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from security-insights.yml`, and `maintainers` is absent from the usable mapping
 
 #### Scenario: Stored value is kept
 - **WHEN** `.project/project.yaml` has `security.contact` and the repository also has a Security Insights file naming a different contact
@@ -2183,6 +2203,7 @@ Implementation-registered sieve handlers (non-exhaustive):
 | `gittuf_verify_policy`, `gittuf_commits_signed` | `darnit-gittuf` | `{pass, fail}` (cryptographic verification) |
 | `repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit` | `darnit-amber` | `{fail}`: they decide from text and file-presence signals, so PASS needs a corpus-backed promotion (section 3.0.1) |
 | `repro_witness_attestation` | `darnit-amber` | `{fail}`: a verified runtime-trace attestation can show network access but, until monitor types are allowlisted, cannot show its absence (section 3.0.1, #553) |
+| `repro_run_verified` | `darnit-amber` | `{pass, fail}` (cryptographic verification of a `darnit-amber run` record of the audited commit; PASS only for a signer in its `trusted_keys` or `trusted_identities` setting) |
 | `csl_llm_if_present` | `darnit-csl` | `{fail}` |
 
 The reproducibility ceilings are part of that framework's own registration, not its package name, so they hold under a rename of the package.

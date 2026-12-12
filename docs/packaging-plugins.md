@@ -308,7 +308,7 @@ When your plugin grows beyond TOML-only checks, you may want to add Python handl
 |---|---|---|---|
 | **1. Checking** (sieve passes) | Determines if a control passes/fails | `file_exists`, `exec`, `gh_api`, `pattern`, `manual` | Register Python functions via `register_handlers()` |
 | **2. Remediation** | Previews, then fixes failing controls | `file_create`, `exec`, `platform_setting`, `project_update`, `yaml_inject`, `manual` | Register Python functions for complex remediation |
-| **3. MCP tools** | Exposes functionality to calling agents | `audit`, `remediate`, `list_controls` | Register custom Python handlers via `register_handlers()` |
+| **3. MCP tools** | Exposes functionality to calling agents | `audit`, `list_controls` | Register custom Python handlers via `register_handlers()` |
 
 "Built-in" means different things at each layer. Don't conflate them.
 
