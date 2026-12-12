@@ -10,7 +10,6 @@ name: Release Smoke Tests
 #   Phase 6 (US4): plugin_structural_smoke, plugin_behavioral_smoke (disabled until channel ships, #593)
 #
 # A smoke failure does not unpublish — published artifacts are immutable.
-# A failed smoke surfaces a release-failure issue via release.yml's finalize job.
 
 on:
   workflow_run:
@@ -298,7 +297,7 @@ jobs:
             > /tmp/cosign-verify.json
           echo "✓ cosign verified $REF"
 
-      # Disabled until release.yml sets sbom: true and attaches an SBOM (#593).
+      # Disabled until release.yml publishes a cosign-signed SPDX attestation (#593).
       # - name: cosign verify SBOM attestation
       #   env:
       #     REF: ${{ steps.image.outputs.ref }}

@@ -74,7 +74,7 @@ The smoke job is read-only and safe to re-run any number of times.
 
 ## Container image
 
-The `container_build_push` job pushes a multi-arch manifest, signs each digest with cosign, and attaches an SPDX-JSON SBOM as a cosign attestation. Partial failure surfaces at any of these steps.
+The `container_build_push` job pushes a multi-arch image and signs its digest with cosign. The release workflow currently sets `sbom: false`, so a missing image SBOM requires no recovery.
 
 ### Failure mode 1 — Multi-arch incomplete (one platform pushed, the other failed)
 
@@ -102,24 +102,7 @@ The `container_build_push` job pushes a multi-arch manifest, signs each digest w
 3. As a fallback for transient signing failures (rare; usually a Fulcio outage), the workflow can be re-run **only** on a fresh tag — `release.yml`'s preflight rejects reruns on already-published tags.
 4. Optionally, manually mark the unsigned digest as superseded: push a deprecation note to the release notes for the broken tag.
 
-### Failure mode 3 — SBOM attestation upload failed
-
-**Symptom**: `cosign verify` succeeds but `cosign verify-attestation --type spdx ...` returns "no matching attestations". `cosign download attestation` returns empty.
-
-**Important**: SBOM absence is less severe than signature absence — the artifact is still trustworthy, just lacks the supply-chain manifest. Users can regenerate the SBOM locally via `syft ghcr.io/darnitdevorg/darnit:v<X.Y.Z> -o spdx-json`.
-
-**Procedure**:
-
-1. Confirm the image and its signature are present (`cosign verify` works).
-2. Re-run only the SBOM attestation step locally with the appropriate OIDC token:
-   ```bash
-   # On a machine with cosign and a fresh OIDC token for the release workflow
-   syft ghcr.io/darnitdevorg/darnit:v<X.Y.Z> -o spdx-json > sbom.spdx.json
-   cosign attest --yes --predicate sbom.spdx.json --type spdx ghcr.io/darnitdevorg/darnit:v<X.Y.Z>
-   ```
-3. If a manual attestation cannot be produced with the canonical workflow identity, document the gap in the release notes and roll forward in `v<X.Y.Z+1>`.
-
-### Failure mode 4 — :latest still pointing at the previous release after a stable push
+### Failure mode 3 — :latest still pointing at the previous release after a stable push
 
 **Symptom**: `docker pull ghcr.io/darnitdevorg/darnit:latest` returns the previous version's digest.
 
@@ -145,12 +128,6 @@ docker pull --platform linux/arm64 ghcr.io/darnitdevorg/darnit:v<X.Y.Z>
 
 # Verify signing identity
 cosign verify ghcr.io/darnitdevorg/darnit:v<X.Y.Z> \
-  --certificate-identity-regexp '^https://github\.com/darnitdevorg/darnit/\.github/workflows/release\.yml@' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-
-# Verify SBOM attestation
-cosign verify-attestation ghcr.io/darnitdevorg/darnit:v<X.Y.Z> \
-  --type spdx \
   --certificate-identity-regexp '^https://github\.com/darnitdevorg/darnit/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
