@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `escaping_entry()` in `darnit.core.repo_files` now handles `ValueError` from `os.path.relpath()` on Windows when the repository root and target path are on different drives, so `resolve_in_repository()`, `open_in_repository()`, and `read_repository_text()` raise `OutsideRepositoryError` instead of crashing with an unhandled `ValueError` (fixes #1077).
 - `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
 - Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).

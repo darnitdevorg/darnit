@@ -9,6 +9,8 @@ that stays inside the repository is followed as usual.
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from darnit.core.repo_files import (
     OutsideRepositoryError,
     escaping_entry,
     open_in_repository,
+    read_repository_bytes,
     read_repository_text,
     resolve_in_repository,
     within_repository,
@@ -278,3 +281,60 @@ class TestFrameworkReaders:
         (repo / ".project").mkdir()
         (repo / ".project" / "darnit.yaml").symlink_to(outside / "darnit.yaml")
         assert _project_claims(repo) == []
+
+
+class TestCrossDriveContainment:
+    def test_escaping_entry_returns_given_path_when_relpath_raises_value_error(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        outside_path = r"D:\outside\secret.txt"
+
+        def _raise_cross_drive(path: str, start: str | None = None) -> str:
+            raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+        monkeypatch.setattr(os.path, "relpath", _raise_cross_drive)
+        monkeypatch.setattr(os.path, "commonpath", _raise_cross_drive)
+
+        assert within_repository(repo, outside_path) is False
+        assert escaping_entry(repo, outside_path) == outside_path
+
+        with pytest.raises(OutsideRepositoryError) as exc:
+            resolve_in_repository(repo, outside_path)
+        assert exc.value.entry == outside_path
+
+        with pytest.raises(OutsideRepositoryError) as text_exc:
+            read_repository_text(repo, outside_path)
+        assert text_exc.value.entry == outside_path
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows drive-letter paths only")
+    def test_windows_cross_drive_paths_raise_outside_repository_error(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        other_drive = "D:" if tmp_path.drive.upper() != "D:" else "C:"
+
+        candidates = [
+            f"{other_drive}\\outside\\secret.txt",
+            f"{other_drive}relative_secret.txt",
+        ]
+        this_file = Path(__file__).resolve()
+        if this_file.drive.upper() != tmp_path.drive.upper():
+            candidates.append(str(this_file))
+
+        for outside_path in candidates:
+            assert within_repository(repo, outside_path) is False
+            assert escaping_entry(repo, outside_path) == outside_path
+
+            with pytest.raises(OutsideRepositoryError) as exc:
+                resolve_in_repository(repo, outside_path)
+            assert exc.value.entry == outside_path
+
+            with pytest.raises(OutsideRepositoryError):
+                open_in_repository(repo, outside_path)
+            with pytest.raises(OutsideRepositoryError):
+                read_repository_text(repo, outside_path)
+            with pytest.raises(OutsideRepositoryError):
+                read_repository_bytes(repo, outside_path)
