@@ -1,12 +1,13 @@
 """Wheel-install regression test for framework config resolution (feature 021).
 
 Every darnit implementation package (darnit-baseline, darnit-gittuf,
-darnit-amber) MUST resolve its framework TOML correctly when
-installed from a built wheel, not just from an editable checkout. This
-test builds each wheel, installs it into a fresh venv, and asserts:
+darnit-amber, darnit-hello, darnit-csl) MUST resolve its framework TOML
+correctly when installed from a built wheel, not just from an editable
+checkout. This test builds each wheel, installs it into a fresh venv,
+and asserts:
 
-1. ``get_framework_path()`` returns an existing, readable Path that
-   parses as valid TOML (path-level check).
+1. ``get_framework_path()`` returns an existing, readable Path matching the
+   expected TOML filename that parses as valid TOML (path-level check).
 2. ``python -m darnit list`` exits 0, prints the framework name, and
    does not print "error loading" (CLI-level check; closes SC-001).
 
@@ -34,6 +35,8 @@ IMPLEMENTATIONS = [
     ("darnit-baseline", "darnit_baseline", "openssf-baseline.toml"),
     ("darnit-gittuf", "darnit_gittuf", "gittuf.toml"),
     ("darnit-amber", "darnit_amber", "amber.toml"),
+    ("darnit-hello", "darnit_hello", "hello.toml"),
+    ("darnit-csl", "darnit_csl", "community-spec.toml"),
 ]
 
 
@@ -120,14 +123,15 @@ def test_framework_config_resolves_under_wheel_install(
     # 3. Install both wheels.
     _install_wheel(venv_python, target_wheel, core_wheel)
 
-    # 4. Path-resolution check: get_framework_path() returns a readable TOML.
+    # 4. Path-resolution check: get_framework_path() returns the expected readable TOML.
     probe = (
-        "import tomllib, sys\n"
+        "import tomllib\n"
         f"from {module_name} import get_framework_path\n"
         "p = get_framework_path()\n"
         "print('PATH:', p)\n"
         "assert p is not None, 'get_framework_path() returned None'\n"
-        "assert p.exists(), f'path does not exist: {p}'\n"
+        "assert p.is_file(), f'path does not exist or is not a file: {p}'\n"
+        f"assert p.name == {toml_filename!r}, f'expected {toml_filename}, got {{p.name!r}}'\n"
         "with open(p, 'rb') as fh:\n"
         "    doc = tomllib.load(fh)\n"
         "assert isinstance(doc, dict) and doc, 'TOML parsed empty'\n"
@@ -175,6 +179,8 @@ def test_framework_config_resolves_under_wheel_install(
         "darnit-baseline": "openssf-baseline",
         "darnit-gittuf": "gittuf",
         "darnit-amber": "amber",
+        "darnit-hello": "hello",
+        "darnit-csl": "community-spec",
     }[package_name]
     assert framework_key in combined, (
         f"{package_name}: framework key '{framework_key}' not in darnit list output\n"
