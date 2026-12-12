@@ -120,6 +120,17 @@ class TestLoadChecked:
         assert files.extension.state == "invalid"
         assert files.extension.errors
 
+    @pytest.mark.parametrize("name", ["project.yaml", "darnit.yaml"])
+    def test_impossible_date_is_reported_as_invalid(self, repo: Path, name: str) -> None:
+        """PyYAML raises ValueError, not YAMLError, for a date like 2024-02-30."""
+        _write(repo, name, "name: p\nreviewed: 2024-02-30\n")
+
+        files = load_project_config_checked(str(repo))
+
+        state = files.project if name == "project.yaml" else files.extension
+        assert state.state == "invalid"
+        assert any("day is out of range for month" in e for e in state.errors)
+
     def test_empty_extension_is_valid(self, repo: Path) -> None:
         _write(repo, "darnit.yaml", "# nothing yet\n")
 

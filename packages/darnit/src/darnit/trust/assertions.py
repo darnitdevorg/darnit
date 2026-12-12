@@ -91,7 +91,8 @@ def _project_claims(repo: Path) -> list[ProjectAssertion]:
         return []
     try:
         data = yaml.safe_load(read_repository_text(repo, path))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+    # PyYAML raises ValueError, not YAMLError, for an impossible date such as 2024-02-30.
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError) as exc:
         logger.warning("Could not read %s: %s", PROJECT_ASSERTIONS_FILE, exc)
         return []
     controls = data.get("controls") if isinstance(data, dict) else None

@@ -502,7 +502,8 @@ def _project_extension_settings(repo_path: Path) -> list[IgnoredSetting]:
 
     try:
         data = yaml.safe_load(read_repository_text(repo_path, path))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    # PyYAML raises ValueError, not YAMLError, for an impossible date such as 2024-02-30.
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError):
         return []
     if not isinstance(data, dict):
         return []

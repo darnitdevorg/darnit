@@ -266,6 +266,16 @@ class TestSieveSignal:
         assert result.value is None
         assert result.signals == []
 
+    def test_impossible_date_gives_no_signal_and_keeps_the_other_sources(self, tmp_path: Path) -> None:
+        """PyYAML raises ValueError, not YAMLError, for 2026-02-30; CODEOWNERS must still be read."""
+        broken = V2_MAINTAINERS.replace("schema-version: 2.2.0\n", "schema-version: 2.2.0\n  last-updated: 2026-02-30\n", 1)
+        (tmp_path / "security-insights.yml").write_text(broken, encoding="utf-8")
+        (tmp_path / "CODEOWNERS").write_text("* @alice @bob\n", encoding="utf-8")
+
+        result = ContextSieve().detect("maintainers", str(tmp_path))
+
+        assert result.value == ["@alice", "@bob"]
+
     def test_file_outside_the_repository_is_not_read(self, tmp_path: Path) -> None:
         outside = tmp_path / "outside.yml"
         outside.write_text(V2, encoding="utf-8")

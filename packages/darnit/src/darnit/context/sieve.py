@@ -61,7 +61,8 @@ def _load_security_insights(local_path: str) -> tuple[str, Any] | None:
         return None
     try:
         return name, yaml.safe_load(read_repository_text(local_path, Path(local_path) / name))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+    # PyYAML raises ValueError, not YAMLError, for an impossible date such as 2024-02-30.
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError) as e:
         logger.debug(f"Error reading {name}: {e}")
         return None
 
