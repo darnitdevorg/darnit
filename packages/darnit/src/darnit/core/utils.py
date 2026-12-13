@@ -393,6 +393,16 @@ def validate_local_path(
                             f"Solution: Use an absolute path:\n"
                             f"  local_path=\"/path/to/{expected_repo}\""
                         )
+                    return abs_path, (
+                        f"Potential path mismatch!\n\n"
+                        f"You requested audit for: {expected_owner}/{expected_repo}\n"
+                        f"But local_path='.' resolved to: {abs_path}\n"
+                        f"Directory name '{dir_name}' doesn't match expected repo '{expected_repo}'.\n\n"
+                        f"When using MCP tools, '.' resolves to the MCP server's directory, "
+                        f"NOT your current working directory.\n\n"
+                        f"Solution: Use an absolute path:\n"
+                        f"  local_path=\"/path/to/{expected_repo}\""
+                    )
                 else:
                     return abs_path, (
                         f"Potential path mismatch!\n\n"
