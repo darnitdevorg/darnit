@@ -188,6 +188,20 @@ class TestFileExistsHandlerDepthLimited:
         assert result.status == HandlerResultStatus.PASS
         assert result.evidence["relative_path"] == "go.mod"
 
+    def test_max_depth_prefers_root_across_patterns(self, tmp_path, ctx):
+        """A nested earlier pattern does not beat a later root pattern."""
+        (tmp_path / "pyproject.toml").write_text('[project]\nname = "root"\n')
+        nested = tmp_path / "tools" / "demo"
+        nested.mkdir(parents=True)
+        (nested / "package.json").write_text("{}")
+
+        result = file_exists_handler(
+            {"files": ["package.json", "pyproject.toml"], "max_depth": 2}, ctx
+        )
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["relative_path"] == "pyproject.toml"
+
     def test_max_depth_skips_noise_directories(self, tmp_path, ctx):
         """node_modules / __pycache__ / .git etc. are pruned during the walk.
 
@@ -268,7 +282,7 @@ class TestFileExistsHandlerDepthLimited:
 
         pass_res = file_exists_handler({"files": ["MANIFEST.toml"], "max_depth": 2}, ctx)
         assert pass_res.status == HandlerResultStatus.PASS
-        assert pass_res.evidence["relative_path"] == os.path.join("deep", "dir", "MANIFEST.toml")
+        assert pass_res.evidence["relative_path"] == "deep/dir/MANIFEST.toml"
 
     def test_max_depth_broken_symlink_not_found(self, tmp_path, ctx):
         """Broken symlinks matching pattern are not counted as found (issue #645)."""

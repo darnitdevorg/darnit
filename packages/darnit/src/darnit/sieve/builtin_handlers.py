@@ -342,34 +342,39 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     skipped,
                 )
         elif max_depth > 0:
-            # Depth-limited search for nested manifests (issue #221). Walks up
-            # to `max_depth` levels under `context.local_path`, pruning noise
-            # directories. First hit wins; we report its relative path so
-            # downstream consumers (and audit reviewers) can see where it
-            # actually lives.
+            # Depth-limited search for nested manifests (issue #221). Walk by
+            # depth first, then over the patterns, so a later root pattern wins
+            # over an earlier pattern found in a nested directory.
             for dirpath, _depth in _walk_depth_limited(context.local_path, max_depth):
                 rel_dir = os.path.relpath(dirpath, context.local_path)
-                candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
-                candidate = os.path.join(context.local_path, candidate_rel)
-                if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
-                    continue
-                exact = resolve_case_exact_path(candidate_rel, context.local_path)
-                if exact and os.path.exists(exact):
-                    rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
-                    return _record_skipped(
-                        HandlerResult(
-                            status=HandlerResultStatus.PASS,
-                            message=f"Required file found: {rel_path}",
-                            confidence=1.0,
-                            evidence={
-                                "found_file": exact,
-                                "relative_path": rel_path,
-                                "files_checked": files,
-                                "max_depth": max_depth,
-                            },
-                        ),
-                        skipped,
+                for candidate_pattern in files:
+                    if "*" in candidate_pattern:
+                        continue
+                    candidate_rel = (
+                        candidate_pattern
+                        if rel_dir == "."
+                        else os.path.join(rel_dir, candidate_pattern)
                     )
+                    candidate = os.path.join(context.local_path, candidate_rel)
+                    if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
+                        continue
+                    exact = resolve_case_exact_path(candidate_rel, context.local_path)
+                    if exact and os.path.exists(exact):
+                        rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
+                        return _record_skipped(
+                            HandlerResult(
+                                status=HandlerResultStatus.PASS,
+                                message=f"Required file found: {rel_path}",
+                                confidence=1.0,
+                                evidence={
+                                    "found_file": exact,
+                                    "relative_path": rel_path,
+                                    "files_checked": files,
+                                    "max_depth": max_depth,
+                                },
+                            ),
+                            skipped,
+                        )
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
             if os.path.exists(cand) and not _skip_outside([cand], context, skipped):
