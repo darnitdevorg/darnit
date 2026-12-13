@@ -229,6 +229,7 @@ __all__ = [
 # application path (US2 / T031) preserves them across `tags` merges.
 _TAG_COMPOSED_FROM = "_composed_from"
 _TAG_ORIGINAL_CONTROL_ID = "_original_control_id"
+_TAG_PASSES_FROM = "_passes_from"
 
 
 def _select_controls(
@@ -547,6 +548,7 @@ def _apply_override(
     control_id: str,
     ctrl: ControlConfig,
     override,
+    owner: str | None = None,
 ) -> ControlConfig:
     """Layer an ``OverrideBlock`` onto a resolved ``ControlConfig``.
 
@@ -557,8 +559,9 @@ def _apply_override(
       ``description``, ``docs_url``) and ``passes`` are replaced
       wholesale (FR-006).
     - ``tags`` is shallow-merged with the override's keys winning,
-      **except** the reserved provenance keys (``_composed_from`` and
-      ``_original_control_id``) — if the override redefines those,
+    **except** the reserved framework-stamped keys (``_composed_from``,
+    ``_original_control_id``, and ``_passes_from``) — if the override redefines
+    those,
       the resolver silently drops them and emits a WARNING log.
       Provenance is non-overridable so audit reviewers can always
       trace results back to the originating source.
@@ -605,7 +608,7 @@ def _apply_override(
         # Provenance keys are reserved; drop any author attempts to redefine
         # them and warn. Composite authors who want their own custom tags
         # use ANY OTHER key; these two are framework-stamped only.
-        for reserved in (_TAG_COMPOSED_FROM, _TAG_ORIGINAL_CONTROL_ID):
+        for reserved in (_TAG_COMPOSED_FROM, _TAG_ORIGINAL_CONTROL_ID, _TAG_PASSES_FROM):
             if reserved in override_tags:
                 log.warning(
                     "Override on %s defined a reserved tag key (%s); ignoring",
@@ -620,7 +623,6 @@ def _apply_override(
         # belt-and-suspenders).
         merged_tags[_TAG_COMPOSED_FROM] = ctrl.tags.get(_TAG_COMPOSED_FROM)
         merged_tags[_TAG_ORIGINAL_CONTROL_ID] = ctrl.tags.get(_TAG_ORIGINAL_CONTROL_ID)
-
         # Synchronize tag-level attributes into update if not explicitly overridden
         if "level" in override_tags and "level" not in update:
             update["level"] = override_tags["level"]
@@ -633,6 +635,12 @@ def _apply_override(
     for attr in ("level", "domain", "security_severity"):
         if attr in update and attr not in override_tags:
             merged_tags[attr] = update[attr]
+
+    if "passes" in update:
+        if update["passes"] is None:
+            merged_tags.pop(_TAG_PASSES_FROM, None)
+        elif owner is not None:
+            merged_tags[_TAG_PASSES_FROM] = owner
 
     update["tags"] = merged_tags
 
@@ -832,7 +840,7 @@ def resolve_composition(
         if override_id not in resolved:
             raise CompositionOrphanOverrideError(orphan_id=override_id)
         _validate_override_fields(override_id, override)
-        resolved[override_id] = _apply_override(override_id, resolved[override_id], override)
+        resolved[override_id] = _apply_override(override_id, resolved[override_id], override, composite_slug)
         override_count += 1
 
     # Stage 4: the templates and context keys of every source that has at
@@ -867,4 +875,5 @@ def resolve_composition(
 __all__ += [
     "_TAG_COMPOSED_FROM",
     "_TAG_ORIGINAL_CONTROL_ID",
+    "_TAG_PASSES_FROM",
 ]
