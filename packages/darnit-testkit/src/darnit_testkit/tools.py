@@ -1,4 +1,4 @@
-﻿"""Helpers for creating stand-in command-line tools in tests."""
+"""Helpers for creating stand-in command-line tools in tests."""
 
 from pathlib import Path
 

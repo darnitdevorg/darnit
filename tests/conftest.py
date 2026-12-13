@@ -9,8 +9,7 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-
-from tests.conftest_helpers import write_stand_in_tool
+from darnit_testkit.tools import write_stand_in_tool
 
 # Markers whose tests reach the network or run real tools. They run only
 # when the -m expression names the marker (#548).
