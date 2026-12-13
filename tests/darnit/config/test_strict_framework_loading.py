@@ -262,6 +262,58 @@ class TestStepTypes:
         assert result.error["class"] == "missing_tool"
 
 
+@pytest.mark.unit
+class TestExecCommand:
+    """An exec ``command`` is a list of arguments (framework-design 3.3)."""
+
+    @pytest.mark.parametrize(
+        "command",
+        ['"echo \\"abc"', '"echo abc"', "5"],
+        ids=["unbalanced-quote-string", "balanced-string", "number"],
+    )
+    def test_command_that_is_not_a_list_fails_loading(self, tmp_path: Path, command: str) -> None:
+        path = _toml(tmp_path, f'[[controls."STR-01".passes]]\nhandler = "exec"\ncommand = {command}\n')
+
+        with pytest.raises(AuthorityViolation) as excinfo:
+            load_controls_from_framework(load_framework_config(path))
+
+        text = str(excinfo.value)
+        for fragment in (str(path), "STR-01", "pass[0]:exec", "command must be a list"):
+            assert fragment in text, (fragment, text)
+
+    def test_effective_path_rejects_a_string_command(self, tmp_path: Path) -> None:
+        path = _toml(tmp_path, '[[controls."STR-01".passes]]\nhandler = "exec"\ncommand = "echo \\"abc"\n')
+
+        with pytest.raises(AuthorityViolation, match="command must be a list"):
+            load_controls_from_effective(merge_configs(load_framework_config(path)))
+
+    def test_remediation_step_with_a_string_command_fails_loading(self, tmp_path: Path) -> None:
+        path = _toml(
+            tmp_path,
+            '[[controls."STR-01".remediation.handlers]]\nhandler = "exec"\ncommand = "echo \\"abc"\n',
+        )
+        config = load_framework_config(path)
+
+        with pytest.raises(AuthorityViolation, match=r"command must be a list"):
+            load_controls_from_framework(config)
+        with pytest.raises(AuthorityViolation, match=r"command must be a list"):
+            load_controls_from_effective(merge_configs(config))
+
+    def test_operator_pass_override_with_a_string_command_fails_loading(self, tmp_path: Path) -> None:
+        framework = load_framework_config(
+            _toml(tmp_path, '[[controls."STR-01".passes]]\nhandler = "file_exists"\nfiles = ["README.md"]\n')
+        )
+        operator = OperatorConfig.model_validate(
+            {
+                "schema_version": 1,
+                "controls": {"STR-01": {"passes": [{"handler": "exec", "command": 'echo "abc'}]}},
+            }
+        )
+
+        with pytest.raises(AuthorityViolation, match="command must be a list"):
+            load_controls_from_effective(merge_configs(framework, operator))
+
+
 COMPOSITE_WITH_REPRODUCIBILITY = """\
 [metadata]
 name = "test-repro-composite"
