@@ -1300,10 +1300,11 @@ Variable substitution SHALL apply identically to both inline `content` and file-
 
 **Variable Resolution**: `$OWNER`, `$REPO`, and `$BRANCH` MUST be resolved
 using `detect_repo_from_git()` from `darnit.core.utils` — the canonical repo
-identity detector. This function prefers the `upstream` git remote over
-`origin` so that audits on forks evaluate the upstream project. No other
-module SHALL implement repo identity detection logic (parsing git remotes,
-calling `gh repo view`, etc.).
+identity detector. It checks `origin` first, then `upstream`. Owner and name
+come only from a `github.com` remote that `spelled_identity()` accepts; any
+other host leaves them unknown and does not call `gh`. No other module SHALL
+implement repo identity detection logic (parsing git remotes, calling
+`gh repo view`, etc.).
 
 **Rendering** (#152): templates render with Jinja, `<< >>` for variables and `<% %>` for blocks. A name the template uses that does not exist fails the render: a misspelled top-level variable or namespace. A key of the `scan`, `project`, or `context` namespace that has no value is not an error: it means "not detected" or "not set" and renders as an empty, false value, so `<% if scan.x %>` and `| default(...)` work. A `context` key that needs confirmation still stops the remediation (section 7.11). A rendered file whose path ends in `.yml`, `.yaml`, or `.json` MUST parse as that format. A render that fails either way, or a template syntax error, stops the remediation while planning: the preview reports the template and the reason as an error, never as a remediation that would apply, and an apply writes nothing.
 
@@ -2271,7 +2272,7 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 
 - The operator lists trusted repositories by canonical identity (`host/namespace/name`). The identity used for a trust decision comes from the operator's audit target or CI metadata, never solely from the checkout's own version-control configuration.
 - CI trust is opt-in per rule; the initial rule trusts pushes to the default branch of a listed repository. Pull requests from forks and unrecognized events are never trusted.
-- Remediation follows the same rule. `remediate_audit_findings` takes its trust identity from the repository the caller names (`owner`, `repo`, and `host` when not github.com) or from CI metadata, and uses it for the run, its context reads, the pending-context guard (15.4), and the re-check (15.5). Owner and repository detected from the checkout's remote may still address platform calls and label the report; they never decide trust.
+- Remediation follows the same rule. `remediate_audit_findings` takes its trust identity from the repository the caller names (`owner`, `repo`, and `host` when not github.com) or from CI metadata, and uses it for the run, its context reads, the pending-context guard (15.4), and the re-check (15.5). Owner and repository detected from the checkout's remote address platform calls only when that remote is a `github.com` repository identity (`spelled_identity()`); any other host, or a path that identity rejects, leaves the owner unknown and those steps do not call the platform. The detected remote may still label the report. It never decides trust.
 - The audit report's pending-context step ("Confirm project context") reads with the identity the audit was given, so answers a person confirmed operator-side for the named repository are not asked for again. An audit that names no repository reads no operator-side answers.
 
 #### Scenario: Remediation of a checkout whose remote names a trusted repository
