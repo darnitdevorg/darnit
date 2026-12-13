@@ -182,10 +182,14 @@ measured fact, not a user-judgment value, so it is not a confirmation of context
   Real pull requests are merged and real settings applied there.
 - **Test organization.** Some controls only mean something at organization level (requiring
   multi-factor authentication for members, OSPS-AC-01.01).
-- **One maintainer.** Automate everything that makes sense for a single maintainer. Controls
-  that need more than one maintainer (required approvals, OSPS-QA-07.01, and any others the
-  run finds) are deferred: logged as known gaps, not built for now, and their platform
-  changes declined in the preview so the maintainer can still merge.
+- **One maintainer.** Automate everything that makes sense for a single maintainer. darnit
+  counts the people with write access or above (collaborators with push, maintain, or admin,
+  including through teams). When there is only one, controls that need more than one person
+  (required approvals, OSPS-QA-07.01, and any others the run finds) FAIL with that reason; they
+  are not N/A. Remediation does not apply branch protection the sole writer cannot satisfy (no
+  required approvals) and still applies protection that does not block them (no force-push, no
+  deletion, changes through a PR with zero approvals). Decided 2026-12-12 after run 1
+  (darnitdevorg/darnit#1093).
 - **Projects, in order.** First wtf-frontend (pre-compliance commit 939e838, recorded
   answers), to get the flow working end to end. Its lack of compiled assets, subprojects, and
   release artifacts makes several L3 controls not applicable, so it understates Level 3.
