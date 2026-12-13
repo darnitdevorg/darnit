@@ -51,6 +51,7 @@ change.
 | `docs-rst` | Documentation in README.rst and CONTRIBUTING.rst (#702) |
 | `docs-github-dir` | Community files under `.github/`, dependency policy in `docs/dependency-policy.md` (#702) |
 | `docs-adoc` | All documentation in README.adoc (#702) |
+| `license-bsd3-flask` | A real BSD-3-Clause LICENSE.txt, from pallets/flask (#1109) |
 
 The reproducibility framework has its own corpus in
 `tests/darnit_amber/corpus/`, measured by the same runner and gated by
