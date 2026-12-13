@@ -41,12 +41,12 @@ The audit reports `FAIL` if the repository has no top-level README. If it finds 
 
 1. Copy `packages/darnit-hello/` to your own repo (or fork darnit and rename).
 2. Rename `darnit_hello` → `<your_package>` throughout (the package directory, `__init__.py`, `implementation.py`, and `pyproject.toml`'s `name` + entry-point keys).
-3. Replace `hello.toml` with your own framework + controls. The TOML schema is documented in [`docs/packaging-plugins.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/packaging-plugins.md).
+3. Replace `hello.toml` with your own framework + controls. The TOML schema is documented in [`docs/packaging-plugins.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/packaging-plugins.md), and the rules for how step outcomes conclude controls (ceilings, `WARN`, `promotion`, `when`-based `N/A`, and artifact tools) are in [`docs/plugin-authoring/control-conclusions.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/plugin-authoring/control-conclusions.md).
 4. Publish to PyPI (or a private index), and darnit will discover it on any host where both are installed.
 
 ## Where to go next
 
-`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first. Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
+`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first, along with [`docs/plugin-authoring/control-conclusions.md`](https://github.com/darnitdevorg/darnit/blob/main/docs/plugin-authoring/control-conclusions.md) before adding controls or custom handlers. Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
 
 ## License
 

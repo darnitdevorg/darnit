@@ -40,7 +40,9 @@ description = "Run the hello plugin's compliance audit."
 # Pass logic uses the 4-phase sieve pipeline (file_exists → exec/regex
 # → llm_eval → manual). Each pass is tried in order; the first conclusive
 # result determines the control's status. See `docs/packaging-plugins.md`
-# for the full sieve reference.
+# for the full sieve reference, and
+# `docs/plugin-authoring/control-conclusions.md` for how outcomes, ceilings,
+# `existence = true`, `promotion`, `when`-based `N/A`, and artifact tools work.
 # -----------------------------------------------------------------------------
 
 [controls."HELLO-01.01"]

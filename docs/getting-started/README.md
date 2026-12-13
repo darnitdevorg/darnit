@@ -25,9 +25,10 @@ Compliance framework plugins — TOML controls, CEL expressions, remediation, cu
 
 1. [Environment Setup](environment-setup.md) — Prerequisites, fork, clone, install
 2. [Implementation Development](implementation-development.md) — TOML controls, pass types, handlers, entry points
-3. [CEL Reference](cel-reference.md) — CEL expression syntax and common pitfalls
-4. [Testing Guide](testing.md) — Running and writing tests
-5. [Development Workflow](development-workflow.md) — Pre-commit checklist, branching, PRs
+3. [How a Control's Result Is Concluded](../plugin-authoring/control-conclusions.md) — Outcomes, ceilings, promotions, empty scans, `when`-based `N/A`, artifact tools
+4. [CEL Reference](cel-reference.md) — CEL expression syntax and common pitfalls
+5. [Testing Guide](testing.md) — Running and writing tests
+6. [Development Workflow](development-workflow.md) — Pre-commit checklist, branching, PRs
 
 **Tutorials** (complete copy-paste walkthroughs):
 - [Add a New Control](../tutorials/add-new-control.md) — Add a control to the OpenSSF Baseline
@@ -49,6 +50,7 @@ Composition — TOML-only mix of slices from already-installed implementations (
 | [Environment Setup](environment-setup.md) | Prerequisites, fork/clone, install, verify |
 | [Framework Development](framework-development.md) | Package structure, separation rules, sieve pipeline, Mermaid diagrams |
 | [Implementation Development](implementation-development.md) | TOML controls, pass types, handlers, entry points, MCP tools |
+| [Control Conclusions](../plugin-authoring/control-conclusions.md) | Handler outcomes, ceilings, `promotion`, empty scans, `when`-based `N/A`, artifact tools |
 | [CEL Reference](cel-reference.md) | CEL syntax, context variables, escaping rules, pitfalls |
 | [Testing Guide](testing.md) | Running tests, test structure, writing new tests |
 | [Development Workflow](development-workflow.md) | Pre-commit checklist, branching, commits, PRs |
