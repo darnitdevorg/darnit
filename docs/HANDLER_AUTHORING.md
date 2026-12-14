@@ -142,7 +142,8 @@ Notes:
 The built-in `mcp` handler can share a successful tool result across controls
 in the same audit. Give equivalent calls the same `cache_key`; darnit also
 includes the server, tool, and substituted arguments in the cache identity, so
-different queries do not collide. Failed calls are not cached.
+different queries do not collide. Failed calls are not cached. Without a
+shared execution context, the handler runs normally without caching.
 
 ```toml
 [mcp_servers.scorecard]

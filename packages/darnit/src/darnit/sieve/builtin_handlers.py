@@ -1885,12 +1885,6 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
             status=HandlerResultStatus.ERROR,
             message="mcp handler 'optional' must be a boolean",
         )
-    if cache_namespace is not None and execution_context is None:
-        return HandlerResult(
-            status=HandlerResultStatus.ERROR,
-            message="mcp handler 'cache_key' requires a shared execution context",
-        )
-
     if not isinstance(server_name, str) or not server_name:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -1954,10 +1948,9 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         def run_tool() -> dict[str, Any]:
             return pool.call_tool(server_name, tool_name, substituted_args, timeout)
 
-        if cache_namespace is None:
+        if cache_namespace is None or execution_context is None:
             raw_response = run_tool()
         else:
-            assert execution_context is not None
             tool_cache_key = json.dumps(
                 {
                     "namespace": cache_namespace,
@@ -1974,8 +1967,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         # A control names a server the operator never configured. Not
         # strictly environmental, but the operator fix is the same shape as
         # a missing binary: make the server available.
-        status = HandlerResultStatus.INCONCLUSIVE if optional_source else HandlerResultStatus.ERROR
-        error_info = (status, str(err), "not_found")
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {err}",
+            )
+        error_info = (HandlerResultStatus.ERROR, str(err), "not_found")
     except McpServerBinaryMissing as err:
         # optional=true (default) -> INCONCLUSIVE; optional=false -> ERROR.
         # A missing server is a broken measurement, never FAIL (feature 041).
@@ -2296,7 +2293,7 @@ def register_builtin_handlers() -> None:
         handler_fn=mcp_handler,
         description="Call a tool on an external MCP server; evaluate CEL over result.*",
         ceiling={"pass", "fail"},
-        settings={"server", "tool", "args", "timeout", "optional"},
+        settings={"server", "tool", "args", "timeout", "optional", "cache_key"},
         expression_names={"result"},
     )
 

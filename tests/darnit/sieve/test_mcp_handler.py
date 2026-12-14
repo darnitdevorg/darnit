@@ -10,6 +10,7 @@ subprocess do not leak between tests.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -168,19 +169,48 @@ def test_cache_key_reuses_identical_calls_and_separates_arguments(mock_pool_ctx)
     assert echo_calls == ["same", "different"]
 
 
-def test_optional_unknown_server_is_inconclusive(mock_pool_ctx):
+def test_cache_key_without_execution_context_runs_uncached(mock_pool_ctx):
+    _, ctx, counter_file = mock_pool_ctx
+    ctx.execution_context = None
+
+    def call_echo():
+        return mcp_handler(
+            {
+                "server": "mock",
+                "tool": "echo",
+                "args": {"text": "same"},
+                "cache_key": "shared-echo",
+            },
+            ctx,
+        )
+
+    first = call_echo()
+    second = call_echo()
+
+    assert first.status == second.status == HandlerResultStatus.PASS
+    echo_calls = [
+        event for event in _read_counter(counter_file)
+        if event.get("kind") == "tool_call" and event.get("tool") == "echo"
+    ]
+    assert len(echo_calls) == 2
+
+
+def test_optional_unknown_server_is_inconclusive_without_environmental_warning(mock_pool_ctx, caplog):
     _, ctx, _ = mock_pool_ctx
-    result = mcp_handler(
-        {
-            "server": "not-configured",
-            "tool": "get_repo_score",
-            "args": {},
-            "optional": True,
-        },
-        ctx,
-    )
+    with caplog.at_level(logging.WARNING):
+        result = mcp_handler(
+            {
+                "server": "not-configured",
+                "tool": "get_repo_score",
+                "args": {},
+                "optional": True,
+            },
+            ctx,
+        )
     assert result.status == HandlerResultStatus.INCONCLUSIVE
     assert "unknown MCP server: not-configured" in result.message
+    assert result.error_class is None
+    assert not caplog.records
 
 
 def test_execution_context_runs_cached_tool_once_concurrently():

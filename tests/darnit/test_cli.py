@@ -1285,6 +1285,7 @@ description = "Control without a level"
     [
         ('handler = "file_exist"\nfiles = ["README.md"]', "step type 'file_exist' is not registered"),
         ('handler = "file_exists"\nfils = ["README.md"]', "unknown step key 'fils'"),
+        ('handler = "exec"\ncommand = ["echo", "ok"]\ncache_key = "shared"', "unknown step key 'cache_key'"),
         # The loader only warns here and drops the control.
         ('handler = "exec"\ncommand = "echo \\"abc"', "Control 'TY-01' could not be loaded"),
     ],
@@ -1309,6 +1310,33 @@ description = "Repository has a README"
 
     assert main(["validate", str(framework_file)]) == 1
     assert expected in caplog.text
+
+
+@pytest.mark.unit
+def test_validate_accepts_mcp_cache_key(tmp_path):
+    framework_file = tmp_path / "mcp-cache.toml"
+    framework_file.write_text(
+        """[metadata]
+name = "mcp-cache"
+display_name = "MCP cache"
+version = "0.1.0"
+
+[controls."MCP-01"]
+name = "McpEvidence"
+description = "Attach MCP evidence"
+
+[[controls."MCP-01".passes]]
+handler = "mcp"
+server = "scorecard"
+tool = "get_repo_score"
+args = {}
+cache_key = "scorecard-report"
+optional = true
+concludes = []
+"""
+    )
+
+    assert main(["validate", str(framework_file)]) == 0
 
 
 @pytest.mark.unit

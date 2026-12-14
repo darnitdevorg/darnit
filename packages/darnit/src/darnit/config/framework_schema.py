@@ -202,10 +202,6 @@ class HandlerInvocation(BaseModel):
     # step's ``expr`` alone decides, true PASS and false FAIL.
     expr_decides: bool = False
 
-    # Optional per-audit handler result cache namespace. The orchestrator
-    # forwards this explicitly to handlers that support shared tool results.
-    cache_key: str | None = Field(default=None, min_length=1)
-
     # All other fields pass through to the handler
     model_config = ConfigDict(extra="allow")
 
