@@ -301,10 +301,20 @@ def register_handlers(self) -> None:
         phase="deterministic",
         handler_fn=handlers.readme_description_handler,
         description="Check README has substantive content",
+        ceiling={"fail"},
     )
 
     registry.set_plugin_context(None)
 ```
+
+`ceiling` is the most a step type may conclude. Without it, results are evidence
+only (unless a TOML step records a `promotion`), and a control that nothing else
+concludes ends as WARN. Steps that decide from file presence or text register
+`{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
+step measures the whole requirement, such as a platform API call.
+
+The README check above reads text, so it can fail a control but not pass it. A README
+that looks fine goes on to the `manual` step.
 
 Then wire the handler into TOML:
 

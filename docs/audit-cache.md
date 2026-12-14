@@ -61,11 +61,27 @@ can change before this expires. For checks based only on repository files,
 commit and working-tree checks help detect local changes; TTL also limits how
 long cached external observations can be reused without fetching them again.
 
-Python callers of `read_audit_cache()` can pass `ttl_seconds` for an individual
-read. Normal full-audit readers use the one-hour default. There is currently no
-audit-cache TTL CLI flag, operator setting, or working `DARNIT_CACHE_TTL`
-environment override. Configurable TTL is tracked in
-[issue #192](https://github.com/darnitdevorg/darnit/issues/192).
+To change the full-audit cache lifetime, set a positive integer in operator
+configuration (`~/.config/darnit/config.toml`, or the file selected by
+`--operator-config`):
+
+```toml
+schema_version = 1
+
+[cache]
+ttl_seconds = 300
+```
+
+Full-audit readers use this lifetime across frameworks. Retained pending-question
+results use the same lifetime and keep the original audit timestamp. `[cache]` controls
+expiry independently of `[stores.cache]`, which selects the storage backend.
+Repository settings cannot override the lifetime. There is no TTL-specific CLI
+flag or `DARNIT_CACHE_TTL` environment override. Per-control TTL overrides and
+disabling expiry are not supported (see
+[issue #192](https://github.com/darnitdevorg/darnit/issues/192)).
+
+Python callers of `read_audit_cache()` can still pass `ttl_seconds` for an
+individual read.
 
 ## Forcing a fresh audit
 

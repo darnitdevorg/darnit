@@ -212,7 +212,7 @@ version = "0.1.0"
 description = "My Compliance Standard checks for darnit"
 requires-python = ">=3.11"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 [project.entry-points."darnit.implementations"]
@@ -966,6 +966,7 @@ registry.register(
     phase="deterministic",         # Phase affinity (deterministic, pattern, llm, manual)
     handler_fn=license_header_handler,
     description="Check source files for license headers",
+    ceiling={"fail"},               # What the step may conclude
 )
 ```
 
@@ -994,12 +995,20 @@ def register_handlers(self):
 
     registry.register("license_header", "deterministic", license_header_handler,
                        description="Check source files for license headers",
+                       ceiling={"fail"},
                        settings={"file_extensions", "header_pattern", "min_files"})
     registry.register("scorecard", "deterministic", scorecard_handler,
-                       description="Run OpenSSF Scorecard checks")
+                       description="Run OpenSSF Scorecard checks",
+                       ceiling={"fail"})
 
     registry.set_plugin_context(None)  # Always clear when done
 ```
+
+`ceiling` is the most a step type may conclude. Without it, results are evidence
+only (unless a TOML step records a `promotion`), and a control that nothing else
+concludes ends as WARN. Steps that decide from file presence or text register
+`{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
+step measures the whole requirement, such as a platform API call.
 
 A plugin cannot replace a step type core or another plugin already registered. If you
 register a handler named `"exec"`, the registration is refused, logged at WARNING, and
@@ -1205,7 +1214,8 @@ from .handlers.license_check import license_header_handler
 registry = get_sieve_handler_registry()
 registry.set_plugin_context("mystandard")
 registry.register("license_header", "deterministic", license_header_handler,
-                   description="Check source files for license headers")
+                   description="Check source files for license headers",
+                   ceiling={"fail"})
 registry.set_plugin_context(None)
 ```
 
@@ -1230,9 +1240,9 @@ steps = ["Review source files for license headers", "Verify header matches proje
 
 **4. Expected audit output**:
 
-Pass case:
+All headers present. The step can only fail the control, so it goes on to `manual`:
 ```
-MS-LE-01  PASS  License header found in 15/15 files  (deterministic, confidence=1.0)
+MS-LE-01  WARN  License header found in 15/15 files (evidence only)
 ```
 
 Fail case:
@@ -1311,7 +1321,8 @@ def register_handlers(self) -> None:
     registry = get_sieve_handler_registry()
     registry.set_plugin_context(self.name)
     registry.register("api_check", "deterministic", handlers.api_check_handler,
-                       "Check repository via API")
+                       "Check repository via API",
+                       ceiling={"pass", "fail"})
     registry.set_plugin_context(None)
 ```
 
@@ -1800,6 +1811,24 @@ conflict in one of three ways:
 | Strict (default) | Registration fails; the error names both sources and the conflicting ID | The conservative default. If you don't know which source you want, you don't have a posture yet — fix that first. |
 | `allow_conflicts = true` at the composition root | Later `[[compose]]` block in TOML file order wins; INFO log emitted naming both sources | Use sparingly. The log line is your audit trail. |
 | `[overrides."ID"]` block | Override fields layer onto the **earliest** compose block's contribution; mode-independent (works in strict AND under `allow_conflicts`) | When you've made an explicit decision about which source's behavior wins. The override block IS your per-control acknowledgement. |
+
+### Templates and context keys come with the controls
+
+Controls refer to `[templates]` and `[context]` entries by name, so a composite
+also gets every template and context key of each source that has at least one
+control in the resolved set.
+
+- The composite's own `[templates.X]` or `[context.X]` replaces the source's.
+- Two sources that define the same name differently are refused, like a control
+  ID conflict. Declare the name in the composite, or set `allow_conflicts = true`
+  (later compose block wins, for every control that uses the name). An
+  `[overrides."ID"]` block does not settle a definition conflict.
+- A context key's `affects` lists are combined. Sources may also word a question
+  differently (`hint`, `no_detect_hint`, `presentation_hint`, `examples`); the
+  later compose block's wording is used.
+- The composite's own definition also applies to the inherited controls that use
+  the name, not only to the composite's own controls.
+- A source's `file =` template is read from the source's folder.
 
 ### Provenance traces to the originating implementation
 

@@ -26,7 +26,7 @@ class ToolSpec:
         handler: Import path in format "module.path:function_name" (or empty for builtins)
         description: Human-readable description of what the tool does
         parameters: Optional parameter overrides or metadata
-        builtin: Built-in tool name (e.g., "audit", "remediate", "list_controls")
+        builtin: Built-in tool name ("audit" or "list_controls")
     """
 
     name: str

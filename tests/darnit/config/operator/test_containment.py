@@ -43,7 +43,11 @@ def test_symlink_pointing_into_repo_is_refused(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     inside = _cfg(repo / "operator.toml")
     link = tmp_path / "link.toml"
-    os.symlink(inside, link)
+    try:
+        os.symlink(inside, link)
+    except OSError as exc:
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
     with pytest.raises(OperatorConfigError, match="inside the audited repository"):
         load_operator_config(link, audit_target=repo)
 

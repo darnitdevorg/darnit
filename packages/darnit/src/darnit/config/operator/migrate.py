@@ -105,7 +105,8 @@ def _split(data: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, A
         elif key != "controls" or not isinstance(value, dict):
             unsupported[key] = value
 
-    for control_id, entry in (data.get("controls") or {}).items():
+    controls = data.get("controls")
+    for control_id, entry in (controls if isinstance(controls, dict) else {}).items():
         if not isinstance(entry, dict):
             unsupported.setdefault("controls", {})[control_id] = entry
             continue
@@ -142,6 +143,8 @@ def _fragment(operator: dict[str, Any], unsupported: dict[str, Any]) -> str:
             lines.append("# Select the framework with the --framework option instead of extends.")
         if "plugins" in unsupported:
             lines.append("# darnit does not verify plugin signatures; restrict plugins with [plugins] allowed.")
+        if not isinstance(unsupported.get("controls", {}), dict):
+            lines.append("# controls must be a table of control ids, so no claims were read from it.")
         lines.extend(f"# {line}" if line else "#" for line in _toml(unsupported))
     while lines[-1] in ("", "#"):
         lines.pop()
@@ -151,7 +154,10 @@ def _fragment(operator: dict[str, Any], unsupported: dict[str, Any]) -> str:
 def _unsupported_names(unsupported: dict[str, Any]) -> list[str]:
     names = [k for k in unsupported if k not in ("controls", "plugins")]
     names.extend(f"plugins.{k}" for k in unsupported.get("plugins") or {})
-    for control_id, entry in (unsupported.get("controls") or {}).items():
+    controls = unsupported.get("controls", {})
+    if not isinstance(controls, dict):
+        return [*names, "controls"]
+    for control_id, entry in controls.items():
         if isinstance(entry, dict):
             names.extend(f"controls.{control_id}.{k}" for k in entry)
         else:

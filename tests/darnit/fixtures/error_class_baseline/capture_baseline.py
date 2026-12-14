@@ -144,6 +144,7 @@ def main() -> int:
         format_results_markdown,
         run_sieve_audit,
     )
+    from darnit_baseline.tools import OSPS_REMEDIATION_MAP
 
     config = load_effective_config_by_name("openssf-baseline")
     all_controls = load_controls_from_effective(config)
@@ -179,6 +180,9 @@ def main() -> int:
         compliance=compliance,
         level=1,
         local_path=str(fixture),
+        # As audit_openssf_baseline renders it: the report names only the
+        # tools the implementation's map gives (#932).
+        remediation_map=OSPS_REMEDIATION_MAP,
         framework_name="openssf-baseline",
     )
     md = scrub(md, fixture)

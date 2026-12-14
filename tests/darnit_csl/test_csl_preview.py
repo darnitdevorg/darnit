@@ -98,6 +98,39 @@ def test_missing_readme_is_created(tmp_path: Path) -> None:
     assert (tmp_path / "README.md").read_text(encoding="utf-8").startswith("# Specification\n")
 
 
+@pytest.mark.parametrize(
+    ("name", "link"),
+    [
+        ("README.adoc", "- link:governance/02-scope.md[Scope]"),
+        ("README", "- [Scope](governance/02-scope.md)"),
+    ],
+)
+def test_existing_readme_the_check_reads_is_edited_in_place(tmp_path: Path, name: str, link: str) -> None:
+    """A README.adoc or bare README gets the links; no README.md is added beside it (#957)."""
+    (tmp_path / name).write_text(README, encoding="utf-8")
+    before = snapshot(tmp_path)
+
+    out = _run(tmp_path)
+
+    assert_unchanged(tmp_path, before)
+    assert f"CSL-06.01: modify {name}\n" in out
+    assert link in out
+    assert "README.md" not in out
+
+
+def test_readme_candidates_cover_every_file_the_check_reads() -> None:
+    """The remediation edits a README the CSL-06.01 regex step reads, never one beside it (#957)."""
+    from darnit_csl import get_framework_path
+    from darnit_csl.mcp_tools import _README_CANDIDATES
+
+    from darnit.config import load_framework_config
+
+    passes = load_framework_config(get_framework_path()).controls["CSL-06.01"].passes
+    files = next(p.files for p in passes if p.handler == "regex")
+    assert files
+    assert set(files) <= set(_README_CANDIDATES)
+
+
 def test_replacing_an_existing_scope_needs_the_previewed_digest(tmp_path: Path) -> None:
     """CSL-02.01 overwrites an existing scope document, so it is ``safe = false`` (FR-024)."""
     import re

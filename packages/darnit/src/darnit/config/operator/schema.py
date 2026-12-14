@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
 from darnit.config.framework_schema import (
     ControlConfig,
@@ -57,12 +57,36 @@ class OperatorControlOverride(BaseModel):
     passes: list[HandlerInvocation] | None = None
 
 
+class CacheSettings(BaseModel):
+    """Lifetime of full-audit results, separate from cache store selection."""
+
+    model_config = _FORBID
+
+    ttl_seconds: StrictInt = Field(default=3600, gt=0)
+
+
 class LlmSettings(BaseModel):
     model_config = _FORBID
 
     provider: StrictStr | None = None
     model: StrictStr | None = None
+    base_url: StrictStr | None = None
     max_cost_usd_per_run: float | None = Field(default=None, ge=0)
+
+    @field_validator("base_url")
+    @classmethod
+    def _validate_base_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(v if "://" in v else f"http://{v}")
+        if parsed.username or parsed.password:
+            raise ValueError(
+                "operator configuration llm.base_url must not contain credentials (username or password); "
+                "API keys belong in the environment"
+            )
+        return v
 
 
 class CiTrustRule(BaseModel):
@@ -120,6 +144,7 @@ class OperatorConfig(BaseModel):
     controls: dict[str, OperatorControlOverride] = Field(default_factory=dict)
     custom_controls: dict[str, ControlConfig] = Field(default_factory=dict)
     stores: StoresConfig = Field(default_factory=StoresConfig)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
     llm: LlmSettings = Field(default_factory=LlmSettings)
     trust: TrustSettings = Field(default_factory=TrustSettings)
     policy: PolicySettings = Field(default_factory=PolicySettings)

@@ -217,10 +217,17 @@ def register_handlers(self):
     registry.set_plugin_context(self.name)
 
     registry.register("my_check", "deterministic", my_handler,
-                       description="My custom check")
+                       description="My custom check",
+                       ceiling={"fail"})
 
     registry.set_plugin_context(None)  # Always clear when done
 ```
+
+`ceiling` is the most a step type may conclude. Without it, results are evidence
+only (unless a TOML step records a `promotion`), and a control that nothing else
+concludes ends as WARN. Steps that decide from file presence or text register
+`{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
+step measures the whole requirement, such as a platform API call.
 
 Then reference in TOML:
 

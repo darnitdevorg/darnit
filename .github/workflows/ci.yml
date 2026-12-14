@@ -34,7 +34,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -111,6 +111,42 @@ jobs:
               sys.exit("A gittuf test skipped; this job requires the entire suite to run")
           PY
 
+  threat-model-language-pack:
+    # The lock pins tree-sitter-language-pack 1.5.x, which the Test job covers.
+    # Releases 1.8.1+ and 2.x ship a different binding; the threat model must
+    # give the same results on them (#268).
+    name: Threat model with tree-sitter-language-pack ${{ matrix.language-pack }}
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        language-pack: ["1.8.1", "2.1.0"]
+    env:
+      LANGUAGE_PACK: ${{ matrix.language-pack }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Install dependencies with tree-sitter-language-pack ${{ matrix.language-pack }}
+        run: |
+          uv sync --all-extras
+          uv pip install "tree-sitter-language-pack==$LANGUAGE_PACK"
+          .venv/bin/python - "$LANGUAGE_PACK" <<'PY'
+          import sys
+          from importlib.metadata import version
+          installed = version("tree-sitter-language-pack")
+          if installed != sys.argv[1]:
+              sys.exit(f"expected tree-sitter-language-pack {sys.argv[1]}, found {installed}")
+          PY
+      - name: Run threat model tests
+        run: .venv/bin/python -m pytest tests/darnit_baseline/threat_model tests/darnit_baseline/test_implementation.py -v --tb=short
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -125,7 +161,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -170,7 +206,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -211,7 +247,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -240,7 +276,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -268,7 +304,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -347,7 +383,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v4
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true

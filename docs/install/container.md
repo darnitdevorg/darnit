@@ -95,11 +95,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run darnit audit
         run: |
+          mkdir -p .audit
           docker run --rm \
             -v "$PWD:/repo" \
-            -v "${{ github.workspace }}/.audit:/audit-out" \
             ghcr.io/darnitdevorg/darnit:v0.1.0 \
-            audit --output /audit-out/report.md
+            audit --output json > .audit/report.json
 ```
 
 ### GitLab CI

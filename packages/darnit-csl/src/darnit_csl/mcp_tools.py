@@ -72,7 +72,9 @@ _PARAMETERS = {
 
 _ORDER = ["CSL-01.01", "CSL-01.02", "CSL-02.01", "CSL-03.01", "CSL-04.01", "CSL-05.01"]
 
-_README_CANDIDATES = ("README.md", "README.rst", "readme.md", "Readme.md", "README.txt")
+# Every README the CSL-06.01 regex step reads must be here, so the links go
+# into the README the check reads rather than a new README.md beside it (#957).
+_README_CANDIDATES = ("README.md", "README.rst", "readme.md", "Readme.md", "README.txt", "README.adoc", "README")
 _MARKDOWN_LINKS = (
     "\n## Governance & Licensing\n"
     "- [Scope](governance/02-scope.md)\n"
@@ -86,6 +88,13 @@ _RST_LINKS = (
     "- `Notices <governance/03-notices.md>`_\n"
     "- `License <governance/04-license.md>`_\n"
     "- `Governance <governance/05-governance.md>`_\n"
+)
+_ASCIIDOC_LINKS = (
+    "\n== Governance & Licensing\n\n"
+    "- link:governance/02-scope.md[Scope]\n"
+    "- link:governance/03-notices.md[Notices]\n"
+    "- link:governance/04-license.md[License]\n"
+    "- link:governance/05-governance.md[Governance]\n"
 )
 
 
@@ -104,7 +113,8 @@ def _readme_links(repo: Path) -> RemediationConfig | None:
     if "02-scope.md" in text:
         return None
     path = readme or "README.md"
-    block = _RST_LINKS if path.lower().endswith(".rst") else _MARKDOWN_LINKS
+    suffix = Path(path).suffix.lower()
+    block = {".rst": _RST_LINKS, ".adoc": _ASCIIDOC_LINKS}.get(suffix, _MARKDOWN_LINKS)
     return RemediationConfig(
         handlers=[HandlerInvocation(handler="file_create", path=path, content=text + block, overwrite=True)]
     )

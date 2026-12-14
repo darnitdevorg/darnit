@@ -1,8 +1,8 @@
 # Darnit Framework Design Specification
 
-> **Version**: 1.0.0-alpha.39
+> **Version**: 1.0.0-alpha.40
 > **Status**: Authoritative
-> **Last Updated**: 2026-12-06
+> **Last Updated**: 2026-12-07
 
 This specification defines the authoritative design of the Darnit framework, including the sieve orchestrator, TOML schema, built-in pass types, remediation actions, and plugin protocol.
 
@@ -92,6 +92,13 @@ url = "https://..."               # OPTIONAL: Spec URL
 Each ID in a `[[compose]]` block's `include_controls` list must exist in that block's source framework.
 An unknown ID fails framework loading and the error names the source and the missing ID.
 Other filters can still narrow a valid selection to zero controls.
+
+A composite also takes the `[templates]` and `[context]` definitions of every source that contributes at least one control, because controls refer to both by name.
+
+- A definition declared by the composite itself SHALL replace the source's, and the replacement SHALL be logged.
+- Two sources that define the same name differently SHALL fail framework loading, naming the table and both sources, unless `allow_conflicts = true`, in which case the later `[[compose]]` block wins. Context definitions that differ only in `hint`, `no_detect_hint`, `presentation_hint`, `examples` or `affects` do not conflict.
+- A context key's `affects` lists SHALL be combined.
+- A source's `file =` template SHALL be read from the source's folder.
 
 ### 2.2 Control Definition
 
@@ -239,7 +246,7 @@ Every step type registers a **ceiling**: the set of outcomes (`pass`, `fail`) it
 | `manual`, `manual_steps` | `{}` | -- |
 | remediation handlers (`file_create`, `platform_setting`, `project_update`, `yaml_inject`, and plugin remediation handlers such as `generate_threat_model`) | `{}` | -- |
 
-A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: a Sigstore-verified in-toto runtime-trace attestation for the audited commit can show that the build accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
+A plugin handler registers its ceiling with the handler (`registry.register(..., ceiling={"pass", "fail"})`). A plugin handler that registers no ceiling has the ceiling `{}`: its results are evidence only. A step type that decides from text or file-presence signals registers `{fail}`; the reproducibility framework's five such step types (`repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit`) do, so they conclude PASS only with a promotion, and their signals reach the control's later steps as evidence (feature 044, section 12). Its sixth, `repro_witness_attestation`, registers `{fail}` for a different reason: the verified Witness attestation of a `darnit-amber run` of the audited commit can show that the run accessed the network, but cannot yet show that it did not. Under the in-toto parsing rules an absent optional list is equivalent to an empty one, and what `monitorLog.network` records depends on the monitor's type and trace policy, so a monitor that does not trace sockets produces the same empty log as a build with no network access. A verified clean trace is therefore evidence, and PASS waits for an allowlist of monitor types backed by real attestations (#553).
 
 **Step fields** (on any `[[controls."ID".passes]]` entry; none are passed to the handler except `fail_on_miss` and `fail_on_status`):
 
@@ -280,10 +287,10 @@ The orchestrator computes the effective set from the registry at dispatch time a
 - **THEN** loading the framework configuration MUST fail with an error naming the framework, control, step index, and outcome
 
 #### Scenario: A runtime trace proves only network access
-- **WHEN** a `repro_witness_attestation` step verifies an attestation for the audited commit whose runtime-trace `monitorLog.network` records one or more events
+- **WHEN** a `repro_witness_attestation` step reads the verified Witness attestation of a `darnit-amber run` of the audited commit whose runtime-trace `monitorLog.network` records one or more events
 - **THEN** its FAIL MUST conclude the control
 - **AND** when the verified trace records no network events, the step MUST NOT report PASS; its result MUST be recorded as evidence and evaluation MUST continue
-- **AND** an attestation whose signing identity is not bound to the audited repository and the audited commit MUST NOT be used
+- **AND** an attestation of a run that does not verify, or whose statement does not name the audited commit, MUST NOT be used
 
 ### 3.0.2 Step Disposition Table
 
@@ -485,7 +492,7 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
-**Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL.
+**Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL. An unusable working directory produces ERROR, class `unavailable`.
 
 **No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
 
@@ -1543,7 +1550,7 @@ Plugins are appropriate when:
 openssf-baseline = "darnit_baseline:register"
 ```
 
-> **For third-party plugin authors**: a step-by-step packaging guide lives at [`docs/packaging-plugins.md`](../../../docs/packaging-plugins.md), and a minimum-viable copy-paste starter at [`packages/darnit-hello/`](../../../packages/darnit-hello/). Both are kept in sync with this spec by CI (`plugin_discovery_smoke` job in `.github/workflows/ci.yml`).
+> **For third-party plugin authors**: a step-by-step packaging guide lives at [`docs/packaging-plugins.md`](../packaging-plugins.md), and a minimum-viable copy-paste starter at [`packages/darnit-hello/`](../../packages/darnit-hello/). Both are kept in sync with this spec by CI (`plugin_discovery_smoke` job in `.github/workflows/ci.yml`).
 
 ### 6.3 Implementation Protocol
 
@@ -1894,17 +1901,30 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 
 ### 7.12 OpenSSF Security Insights
 
-An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` from it:
+An OpenSSF Security Insights file is evidence for project context, never a source of it. The context sieve reads the first of `security-insights.yml`, `SECURITY-INSIGHTS.yml`, `.github/security-insights.yml`, and `.gitlab/security-insights.yml` that exists in the repository (read inside the repository, 3.0.4) and proposes `security_contact` and `maintainers` from it. For `security_contact`:
 
 - schema 1.x: the primary `security-contacts` entry of type `email` or `url`, else the first such entry, else `vulnerability-reporting.email-contact`;
 - schema 2.x: `project.vulnerability-reporting.contact.email`;
 - any other schema version, an unreadable file, or a contact with no email or URL proposes nothing.
 
-The value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
+For `maintainers`, stored as GitHub handles (`@user`):
+
+- schema 1.x: the entries of `project-lifecycle.core-maintainers`;
+- schema 2.x: the `social` link of each `repository.core-team` member (`project.administrators` is not read);
+- an entry is read only when it names a GitHub account unambiguously, as `https://github.com/<user>` or `github:<user>`; a name, an email address, a bare `@handle`, or any other link is left out, and handles are deduplicated case-insensitively in file order;
+- no entry naming a GitHub account, any other schema version, or an unreadable file proposes nothing.
+
+The maintainers signal has confidence 0.9, below `MAINTAINERS` files. When several files propose the same list in a different order, the origin method names each of them.
+
+Each value is a sieve hint for a judgment key, so it is a `candidate` (7.4) whose origin method names the file by its repository-relative path, and the key's `detect_filter` applies to it. It is never written into the loaded project configuration, never replaces a value stored in `.project/`, and is never usable until a person confirms it. A Security Insights policy link is not imported: `security.policy` names a file in the repository, and the file gives a URL.
 
 #### Scenario: Security Insights contact is proposed
 - **WHEN** a repository has no stored `security_contact` and `.github/security-insights.yml` (schema 2.0.0) names `project.vulnerability-reporting.contact.email: security@foobar.dev`
 - **THEN** `get_pending_data` offers `security@foobar.dev` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from .github/security-insights.yml`, and `security_contact` is absent from the usable mapping
+
+#### Scenario: Security Insights maintainers are proposed
+- **WHEN** a repository has no stored `maintainers` and `security-insights.yml` (schema 2.2.0) lists `repository.core-team` members with `social: https://github.com/alicewhite` and `social: https://bsky.com/bobblack`
+- **THEN** `get_pending_data` offers `["@alicewhite"]` as an unconfirmed candidate with origin `sieve_hint` and method `context_sieve (1 signals) from security-insights.yml`, and `maintainers` is absent from the usable mapping
 
 #### Scenario: Stored value is kept
 - **WHEN** `.project/project.yaml` has `security.contact` and the repository also has a Security Insights file naming a different contact
@@ -2067,6 +2087,14 @@ The canonical `run_sieve_audit()` function SHALL write audit results to a cache 
 
 Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>/audit-cache.json`), keyed by a hash of the repository's absolute path. This avoids writing any files into the repository itself.
 
+#### Requirement: Operator-controlled cache lifetime (#192)
+- The operator MAY set `[cache] ttl_seconds` to a positive integer in operator configuration (section 14.1); the default SHALL remain 3600 seconds.
+- `read_full_audit_cache()` SHALL pass this value to `read_audit_cache()` for every framework, using the same resolved operator configuration that selects the cache store.
+- `question_audit()` SHALL use the same resolved operator configuration and TTL for its full-audit and retained pending-data reads. Retaining results SHALL preserve the original audit timestamp.
+- A cache SHALL expire when its age exceeds that TTL. The existing version, scope, commit and dirty-state checks SHALL still apply.
+- Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
+- Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
+
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
@@ -2175,6 +2203,7 @@ Implementation-registered sieve handlers (non-exhaustive):
 | `gittuf_verify_policy`, `gittuf_commits_signed` | `darnit-gittuf` | `{pass, fail}` (cryptographic verification) |
 | `repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit` | `darnit-amber` | `{fail}`: they decide from text and file-presence signals, so PASS needs a corpus-backed promotion (section 3.0.1) |
 | `repro_witness_attestation` | `darnit-amber` | `{fail}`: a verified runtime-trace attestation can show network access but, until monitor types are allowlisted, cannot show its absence (section 3.0.1, #553) |
+| `repro_run_verified` | `darnit-amber` | `{pass, fail}` (cryptographic verification of a `darnit-amber run` record of the audited commit; PASS only for a signer in its `trusted_keys` or `trusted_identities` setting) |
 | `csl_llm_if_present` | `darnit-csl` | `{fail}` |
 
 The reproducibility ceilings are part of that framework's own registration, not its package name, so they hold under a rename of the package.
@@ -2215,14 +2244,27 @@ Design principle: **the audited repository is untrusted input in its entirety, i
 - Every report records the operator configuration source and a digest of its content.
 - The `[remediation]` section sets the remediation policy for platform changes (section 15.1).
 - The `[plugins]` section restricts which installed plugins darnit loads (section 6.6).
-- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. The API key comes only from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts after `[llm]` is applied, and again when the model is first called. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (evidence `llm_model`, with the provider's `llm_model_version` when it returns one). The provider does not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
+- The `[cache]` section sets the lifetime of cached full-audit results with `ttl_seconds` (section 10.4), independently of the `[stores.cache]` backend selection.
+- The `[llm]` section selects the model the harness calls for `llm_eval` steps. `provider` is `anthropic` (default) or `openai`; any other value is a setup error. `model` is the provider's model name; `openai` has no default model, so `provider = "openai"` without `model` is a setup error. `base_url` is an optional HTTP or HTTPS URL directing model calls to an OpenAI-compatible endpoint (e.g. a local server such as Ollama, LM Studio, or vLLM); it comes strictly from operator configuration, never from the repository or ambient environment. Credentials (username or password) in `base_url` are rejected as a setup error. To prevent ambient environment variables (`OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL`) from redirecting requests away from what the evidence records, the provider is constructed explicitly every time with the configured `base_url` or the provider's hosted default; hosted OpenAI calls use the Responses API regardless of model name, while configured `base_url` OpenAI endpoints use Chat Completions. When `base_url` is configured, the provider API key in the environment is optional, and preflight verifies endpoint reachability (<2s) rather than checking credentials. When `base_url` is omitted, the API key comes from the environment variable for the configured provider (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), checked before the audit starts. The report (`llm_calls.provider`) and every model judgment result, whatever its outcome, record the model as `<provider>:<model>` (with `llm_model_version` when returned). Every model judgment result also records the endpoint host in evidence `llm_endpoint`, and whether the endpoint was hosted or local in `llm_endpoint_kind`. The provider and endpoint do not change what a model judgment can conclude (section 3.0.1). `max_cost_usd_per_run` is accepted and not enforced.
 
 #### Scenario: OpenAI provider
 - **WHEN** operator configuration has `[llm] provider = "openai"` and `model = "gpt-5"`, `OPENAI_API_KEY` is set and `ANTHROPIC_API_KEY` is not
 - **THEN** the harness starts, calls `openai:gpt-5` for model judgments, and records `openai:gpt-5` in the report and in each judgment's evidence
 
+#### Scenario: Local model via base_url
+- **WHEN** operator configuration has `[llm] provider = "openai"`, `model = "qwen2.5-coder:1.5b"`, and `base_url = "http://127.0.0.1:11434/v1"`, and neither `OPENAI_API_KEY` nor `ANTHROPIC_API_KEY` is set
+- **THEN** the harness verifies reachability of the endpoint, queries the local model without requiring an API key, and records the model, `llm_endpoint = "127.0.0.1:11434"`, and `llm_endpoint_kind = "local"` in each judgment's evidence
+
+#### Scenario: Credentials in base_url
+- **WHEN** operator configuration has `[llm] base_url = "http://user:s3cret@127.0.0.1:18799/v1"`
+- **THEN** the harness stops before the audit starts with a setup error stating that base_url must not contain credentials
+
+#### Scenario: Unreachable base_url
+- **WHEN** operator configuration has `[llm] base_url` set to an unreachable endpoint
+- **THEN** the harness stops before the audit starts with a setup error naming the unreachable base_url
+
 #### Scenario: Missing key for the configured provider
-- **WHEN** operator configuration has `[llm] provider = "openai"` and `OPENAI_API_KEY` is not set
+- **WHEN** operator configuration has `[llm] provider = "openai"` and `OPENAI_API_KEY` is not set and `base_url` is not set
 - **THEN** the harness stops before the audit with a setup error naming `OPENAI_API_KEY` and the provider, even if `ANTHROPIC_API_KEY` is set
 
 ### 14.2 Trusted repositories and CI
@@ -2743,6 +2785,8 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
+| 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
 | 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
 | 1.0.0-alpha.37 | 2026-12-06 | An `exec` command or `mcp` string argument that uses `$OWNER` or `$REPO` with no value for it is ERROR, class `unavailable`, before anything runs, as `gh_api` already was (Sections 3.3, 3.8; #334) |
