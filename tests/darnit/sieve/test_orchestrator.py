@@ -595,9 +595,7 @@ class TestExecutionContextPropagation:
         # ExecutionContext propagation, not the verdict rule, so dispositive
         # is the honest label for a spy that observes ground truth.
         registry.register(
-            "spy_tool",
-            phase="deterministic",
-            handler_fn=spy_handler,
+            "spy_tool", phase="deterministic", handler_fn=spy_handler,
             ceiling={"pass", "fail"},
         )
 

@@ -97,7 +97,9 @@ def _make_pool_and_ctx(
 @pytest.fixture()
 def mock_pool_ctx(tmp_path, mock_mcp_server_command, mcp_counter_file, request):
     """Yield a pool+ctx pair, guaranteeing teardown after each test."""
-    pool, ctx = _make_pool_and_ctx(tmp_path, mock_mcp_server_command, mcp_counter_file)
+    pool, ctx = _make_pool_and_ctx(
+        tmp_path, mock_mcp_server_command, mcp_counter_file
+    )
 
     def _finalize() -> None:
         pool.teardown_all()
@@ -129,7 +131,8 @@ def test_pass_evaluates_expr_over_result(mock_pool_ctx):
         ctx,
     )
     assert result.status == HandlerResultStatus.PASS, (
-        f"handler said {result.status}: {result.message} evidence={result.evidence}"
+        f"handler said {result.status}: {result.message} "
+        f"evidence={result.evidence}"
     )
     call = result.evidence["mcp_calls"][0]
     assert call["raw_response"]["score"] == 8.5
@@ -322,7 +325,9 @@ def test_env_toml_block_substitutes_from_parent(monkeypatch):
 
 def test_env_unset_var_substitutes_empty(monkeypatch):
     monkeypatch.delenv("DARNIT_TEST_UNSET_VAR", raising=False)
-    env = McpPool.build_child_env(McpServerConfig(command=["true"], env={"X": "$DARNIT_TEST_UNSET_VAR"}))
+    env = McpPool.build_child_env(
+        McpServerConfig(command=["true"], env={"X": "$DARNIT_TEST_UNSET_VAR"})
+    )
     assert env["X"] == ""
 
 
@@ -345,7 +350,9 @@ def test_unknown_server_produces_error(tmp_path, mcp_counter_file):
         execution_context=execution_context,
         mcp_pool=pool,
     )
-    result = mcp_handler({"server": "rogue", "tool": "anything", "args": {}}, ctx)
+    result = mcp_handler(
+        {"server": "rogue", "tool": "anything", "args": {}}, ctx
+    )
     assert result.status == HandlerResultStatus.ERROR
     assert "unknown MCP server: rogue" in result.message
     assert not mcp_counter_file.exists() or _read_counter(mcp_counter_file) == []
@@ -356,7 +363,9 @@ def test_unknown_server_produces_error(tmp_path, mcp_counter_file):
 # ---------------------------------------------------------------------------
 
 
-def test_verification_failure_produces_error_no_evidence(tmp_path, mock_mcp_server_command, mcp_counter_file, request):
+def test_verification_failure_produces_error_no_evidence(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, request
+):
     def _fail_verify(_binary, _tp):
         return False, "TEST verification failed"
 
@@ -395,7 +404,9 @@ def test_verification_failure_produces_error_no_evidence(tmp_path, mock_mcp_serv
 # ---------------------------------------------------------------------------
 
 
-def test_verification_success_trust_label(tmp_path, mock_mcp_server_command, mcp_counter_file, request):
+def test_verification_success_trust_label(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, request
+):
     def _ok_verify(_binary, _tp):
         return True, "verified against https://github.com/example/example"
 
@@ -485,7 +496,9 @@ def test_binary_absent_optional_true_inconclusive(tmp_path, mcp_counter_file):
         execution_context=execution_context,
         mcp_pool=pool,
     )
-    result = mcp_handler({"server": "missing", "tool": "echo", "args": {}}, ctx)
+    result = mcp_handler(
+        {"server": "missing", "tool": "echo", "args": {}}, ctx
+    )
     assert result.status == HandlerResultStatus.INCONCLUSIVE
     assert "MCP server binary not found: definitelynotarealthing_xyzq_abc" in result.message
     assert "Install with: brew install thing" in result.message
@@ -518,7 +531,9 @@ def test_binary_absent_optional_false_errors(tmp_path, mcp_counter_file):
         execution_context=execution_context,
         mcp_pool=pool,
     )
-    result = mcp_handler({"server": "missing", "tool": "echo", "args": {}}, ctx)
+    result = mcp_handler(
+        {"server": "missing", "tool": "echo", "args": {}}, ctx
+    )
     assert result.status == HandlerResultStatus.ERROR
     assert result.error_class == "missing_tool"
     assert "MCP server binary not found: definitelynotarealthing_xyzq_abc" in result.message
@@ -529,8 +544,12 @@ def test_binary_absent_optional_false_errors(tmp_path, mcp_counter_file):
 # ---------------------------------------------------------------------------
 
 
-def test_tool_timeout_produces_error_marks_broken(tmp_path, mock_mcp_server_command, mcp_counter_file, request):
-    pool, ctx = _make_pool_and_ctx(tmp_path, mock_mcp_server_command, mcp_counter_file)
+def test_tool_timeout_produces_error_marks_broken(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, request
+):
+    pool, ctx = _make_pool_and_ctx(
+        tmp_path, mock_mcp_server_command, mcp_counter_file
+    )
     request.addfinalizer(pool.teardown_all)
 
     result = mcp_handler(
@@ -565,7 +584,9 @@ def test_tool_timeout_produces_error_marks_broken(tmp_path, mock_mcp_server_comm
     # only to the no-crash path (see test_teardown_on_success_path).
     events = _read_counter(mcp_counter_file)
     spawn_events = [e for e in events if e.get("kind") == "spawn"]
-    assert len(spawn_events) == 2, f"expected 2 spawn events (initial + respawn), got {len(spawn_events)}"
+    assert len(spawn_events) == 2, (
+        f"expected 2 spawn events (initial + respawn), got {len(spawn_events)}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -573,8 +594,12 @@ def test_tool_timeout_produces_error_marks_broken(tmp_path, mock_mcp_server_comm
 # ---------------------------------------------------------------------------
 
 
-def test_tool_side_error_produces_error_no_broken(tmp_path, mock_mcp_server_command, mcp_counter_file, request):
-    pool, ctx = _make_pool_and_ctx(tmp_path, mock_mcp_server_command, mcp_counter_file)
+def test_tool_side_error_produces_error_no_broken(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, request
+):
+    pool, ctx = _make_pool_and_ctx(
+        tmp_path, mock_mcp_server_command, mcp_counter_file
+    )
     request.addfinalizer(pool.teardown_all)
 
     result = mcp_handler(
@@ -627,7 +652,9 @@ def test_handshake_failure_produces_inconclusive_no_evidence(tmp_path, mcp_count
         mcp_pool=pool,
     )
     try:
-        result = mcp_handler({"server": "deadbin", "tool": "anything", "args": {}}, ctx)
+        result = mcp_handler(
+            {"server": "deadbin", "tool": "anything", "args": {}}, ctx
+        )
     finally:
         pool.teardown_all()
 
@@ -644,7 +671,9 @@ def test_handshake_failure_produces_inconclusive_no_evidence(tmp_path, mcp_count
 # ---------------------------------------------------------------------------
 
 
-def test_pool_survives_captured_sys_stderr(tmp_path, mock_mcp_server_command, mcp_counter_file, request, monkeypatch):
+def test_pool_survives_captured_sys_stderr(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, request, monkeypatch
+):
     """PR #380 review finding 3.
 
     ``mcp.client.stdio.stdio_client`` binds its ``errlog=sys.stderr``
@@ -663,7 +692,9 @@ def test_pool_survives_captured_sys_stderr(tmp_path, mock_mcp_server_command, mc
 
     monkeypatch.setattr("sys.stderr", _NoFilenoStream())
 
-    pool, ctx = _make_pool_and_ctx(tmp_path, mock_mcp_server_command, mcp_counter_file)
+    pool, ctx = _make_pool_and_ctx(
+        tmp_path, mock_mcp_server_command, mcp_counter_file
+    )
     request.addfinalizer(pool.teardown_all)
 
     result = mcp_handler(
@@ -675,10 +706,14 @@ def test_pool_survives_captured_sys_stderr(tmp_path, mock_mcp_server_command, mc
         },
         ctx,
     )
-    assert result.status == HandlerResultStatus.PASS, f"handler said {result.status}: {result.message}"
+    assert result.status == HandlerResultStatus.PASS, (
+        f"handler said {result.status}: {result.message}"
+    )
 
 
-def test_progress_log_line_emitted(tmp_path, mock_mcp_server_command, mcp_counter_file, caplog, request):
+def test_progress_log_line_emitted(
+    tmp_path, mock_mcp_server_command, mcp_counter_file, caplog, request
+):
     """The orchestrator emits `[N/M] <control_id> dispatching_mcp <server>.<tool>`."""
     import logging
 
@@ -751,7 +786,9 @@ class TestMcpStrictCelExpressions:
     """Feature 044 FR-001: mcp expr must be boolean, catch syntax errors, and set error_class."""
 
     @pytest.mark.parametrize("expr", ["result.score", '"non-empty"', "result"])
-    def test_non_boolean_expr_returns_evaluation_error_and_preserves_mcp_calls(self, mock_pool_ctx, expr: str) -> None:
+    def test_non_boolean_expr_returns_evaluation_error_and_preserves_mcp_calls(
+        self, mock_pool_ctx, expr: str
+    ) -> None:
         _, ctx, _ = mock_pool_ctx
         result = mcp_handler(
             {
@@ -771,7 +808,9 @@ class TestMcpStrictCelExpressions:
         assert "not a boolean" in result.evidence["expr_error"]
 
     @pytest.mark.parametrize("expr", ["result.score ==", "result.score &&"])
-    def test_cel_syntax_error_returns_evaluation_error_and_preserves_mcp_calls(self, mock_pool_ctx, expr: str) -> None:
+    def test_cel_syntax_error_returns_evaluation_error_and_preserves_mcp_calls(
+        self, mock_pool_ctx, expr: str
+    ) -> None:
         _, ctx, _ = mock_pool_ctx
         result = mcp_handler(
             {

@@ -166,7 +166,9 @@ def _excerpt(text: str) -> str:
     return line.encode("ascii", "replace").decode("ascii")
 
 
-def _log_environmental_failure(control_id: str, handler: str, error_class: ErrorClass, message: str) -> None:
+def _log_environmental_failure(
+    control_id: str, handler: str, error_class: ErrorClass, message: str
+) -> None:
     """Emit the contract-section-7 WARN line for an environmental failure.
 
     WARN rather than DEBUG so a degraded audit is visible at the default log
@@ -658,7 +660,9 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
-def _evaluate_boolean_cel_expr(expr: str, cel_context: dict[str, Any]) -> tuple[bool | None, str | None]:
+def _evaluate_boolean_cel_expr(
+    expr: str, cel_context: dict[str, Any]
+) -> tuple[bool | None, str | None]:
     """Evaluate a step's CEL ``expr`` and require a boolean result (feature 044 FR-001).
 
     Returns ``(verdict, error)``:
@@ -944,14 +948,15 @@ def _regex_exclude_evidence(
                 cand = os.path.join(context.local_path, candidate_rel)
                 if not os.path.exists(cand):
                     continue
-                if not within_repository(context.local_path, cand) or resolve_case_exact_path(
-                    candidate_rel, context.local_path
-                ):
+                if not within_repository(
+                    context.local_path, cand
+                ) or resolve_case_exact_path(candidate_rel, context.local_path):
                     found.append(cand)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
             if os.path.exists(cand) and (
-                not within_repository(context.local_path, cand) or resolve_case_exact_path(pattern, context.local_path)
+                not within_repository(context.local_path, cand)
+                or resolve_case_exact_path(pattern, context.local_path)
             ):
                 found.append(cand)
 
@@ -1053,9 +1058,7 @@ def _resolve_regex_files(
                             seen_file_ids.add(fid)
                             resolved.append(cand)
             else:
-                cand = (
-                    os.path.join(context.local_path, file_pattern) if not os.path.isabs(file_pattern) else file_pattern
-                )
+                cand = os.path.join(context.local_path, file_pattern) if not os.path.isabs(file_pattern) else file_pattern
                 if os.path.isfile(cand):
                     if not within_repository(context.local_path, cand):
                         resolved.append(cand)
@@ -1616,7 +1619,9 @@ def platform_setting_handler(config: dict[str, Any], context: HandlerContext) ->
             config.get("require") or {},
             context.usable_project,
         )
-        request = PlatformRequirement(target=config.get("target"), require=require, branch=config.get("branch"))
+        request = PlatformRequirement(
+            target=config.get("target"), require=require, branch=config.get("branch")
+        )
     except UnresolvedContextError as e:
         from darnit.remediation.executor import ConfirmationRequired
 
@@ -2019,7 +2024,9 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
 
     if server_config is not None:
         trust_label = (
-            "sigstore-verified" if getattr(server_config, "trusted_publisher", None) else "operator-trusted-path"
+            "sigstore-verified"
+            if getattr(server_config, "trusted_publisher", None)
+            else "operator-trusted-path"
         )
     else:
         trust_label = "operator-trusted-path"
@@ -2030,7 +2037,9 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
 
     if error_info is not None:
         status, message, error_class = error_info
-        _log_environmental_failure(context.control_id, f"mcp:{server_name}.{tool_name}", error_class, message)
+        _log_environmental_failure(
+            context.control_id, f"mcp:{server_name}.{tool_name}", error_class, message
+        )
         invocation_record = {
             "server": server_name,
             "tool": tool_name,
@@ -2136,7 +2145,9 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
     return out
 
 
-def _eval_cel_over_result(expr: str, raw_response: dict[str, Any]) -> tuple[bool, bool | None, str | None]:
+def _eval_cel_over_result(
+    expr: str, raw_response: dict[str, Any]
+) -> tuple[bool, bool | None, str | None]:
     """Evaluate ``expr`` against ``{"result": raw_response}``, requiring a boolean result.
 
     Returns ``(ok, value, error)``. ``ok=False`` means compilation or evaluation
