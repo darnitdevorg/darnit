@@ -29,7 +29,7 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     results: list[Path] = []
 
     def _find(directory: Path, depth: int) -> None:
-        for entry in sorted(directory.iterdir()):
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
             if entry.is_symlink() or entry.name in _SKIP_DIRS or entry.name in {"docs", "examples"}:
                 continue
             if entry.is_file() and any(entry.match(pattern) for pattern in patterns):

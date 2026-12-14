@@ -13,6 +13,7 @@ from darnit_amber.handlers import (
     _iter_build_files,
     _iter_composite_action_files,
     _iter_container_files,
+    _iter_evidence_files,
     _iter_other_ci_files,
     _iter_workflow_files,
     _scan_line,
@@ -244,6 +245,20 @@ class TestFileCollectors:
 
     def test_container_files_none_present(self, tmp_path: Path) -> None:
         assert _iter_container_files(tmp_path) == []
+
+    def test_iter_evidence_files_uses_case_sensitive_name_order(self, tmp_path: Path) -> None:
+        """Directory traversal uses code-point name order on both POSIX and Windows."""
+        sub = tmp_path / "app"
+        sub.mkdir()
+        upper_file = tmp_path / "Requirements.txt"
+        nested_file = sub / "requirements.txt"
+        upper_file.write_text("")
+        nested_file.write_text("")
+        assert _iter_evidence_files(tmp_path, ("*requirements*.txt", "*Requirements*.txt")) == [
+            upper_file,
+            nested_file,
+        ]
+
 
 
 class TestDetectStrongSignal:
