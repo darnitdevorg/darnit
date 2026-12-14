@@ -2296,7 +2296,7 @@ def register_builtin_handlers() -> None:
         handler_fn=mcp_handler,
         description="Call a tool on an external MCP server; evaluate CEL over result.*",
         ceiling={"pass", "fail"},
-        settings={"server", "tool", "args", "timeout"},
+        settings={"server", "tool", "args", "timeout", "optional"},
         expression_names={"result"},
     )
 
