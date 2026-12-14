@@ -1,8 +1,11 @@
 """Tests for the sieve orchestrator."""
 
+import json
+
 import pytest
 
-from darnit.config.framework_schema import HandlerInvocation
+from darnit.config.framework_schema import HandlerInvocation, McpServerConfig
+from darnit.core.models import ExecutionContext
 from darnit.sieve.models import (
     CheckContext,
     ControlSpec,
@@ -24,6 +27,74 @@ def _make_context(
         control_id="TEST-01",
         project_context=project_context or {},
     )
+
+
+def test_mcp_cache_reuses_one_scorecard_call_across_controls(tmp_path, mock_mcp_server_command, mcp_counter_file):
+    server_config = McpServerConfig(
+        command=mock_mcp_server_command,
+        env={"DARNIT_MOCK_MCP_COUNTER_FILE": str(mcp_counter_file)},
+    )
+    execution_context = ExecutionContext(
+        owner="test-org",
+        repo="test-repo",
+        local_path=str(tmp_path),
+        mcp_servers={"scorecard": server_config},
+    )
+    orchestrator = SieveOrchestrator()
+    try:
+        for control_id in ("TEST-SCORECARD-01", "TEST-SCORECARD-02"):
+            spec = ControlSpec(
+                control_id=control_id,
+                level=1,
+                domain="TEST",
+                name="ScorecardEvidence",
+                description="Attach optional Scorecard evidence.",
+                metadata={
+                    "handler_invocations": [
+                        HandlerInvocation.model_validate(
+                            {
+                                "handler": "mcp",
+                                "server": "scorecard",
+                                "tool": "get_repo_score",
+                                "args": {
+                                    "platform": "github.com",
+                                    "org": "$OWNER",
+                                    "repo": "$REPO",
+                                },
+                                "cache_key": "scorecard-repository-report",
+                                "optional": True,
+                                "concludes": [],
+                            }
+                        ),
+                    ],
+                },
+            )
+            result = orchestrator.verify(
+                spec,
+                CheckContext(
+                    owner="test-org",
+                    repo="test-repo",
+                    local_path=str(tmp_path),
+                    default_branch="main",
+                    control_id=control_id,
+                    execution_context=execution_context,
+                ),
+            )
+            assert result.status == "WARN"
+            assert result.evidence is not None
+            assert result.evidence["result"]["repo"] == {
+                "platform": "github.com",
+                "org": "test-org",
+                "name": "test-repo",
+            }
+    finally:
+        orchestrator.reset_caches()
+
+    events = [json.loads(line) for line in mcp_counter_file.read_text().splitlines() if line]
+    scorecard_calls = [
+        event for event in events if event.get("kind") == "tool_call" and event.get("tool") == "get_repo_score"
+    ]
+    assert len(scorecard_calls) == 1
 
 
 class TestVerifyWithLlmResponse:
@@ -524,7 +595,9 @@ class TestExecutionContextPropagation:
         # ExecutionContext propagation, not the verdict rule, so dispositive
         # is the honest label for a spy that observes ground truth.
         registry.register(
-            "spy_tool", phase="deterministic", handler_fn=spy_handler,
+            "spy_tool",
+            phase="deterministic",
+            handler_fn=spy_handler,
             ceiling={"pass", "fail"},
         )
 

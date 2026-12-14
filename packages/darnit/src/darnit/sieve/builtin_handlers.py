@@ -21,6 +21,7 @@ never write; the remediation executor is the single writer):
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -165,9 +166,7 @@ def _excerpt(text: str) -> str:
     return line.encode("ascii", "replace").decode("ascii")
 
 
-def _log_environmental_failure(
-    control_id: str, handler: str, error_class: ErrorClass, message: str
-) -> None:
+def _log_environmental_failure(control_id: str, handler: str, error_class: ErrorClass, message: str) -> None:
     """Emit the contract-section-7 WARN line for an environmental failure.
 
     WARN rather than DEBUG so a degraded audit is visible at the default log
@@ -529,8 +528,6 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     output_format = config.get("output_format", "text")
     if output_format == "json" and proc.stdout:
         try:
-            import json
-
             evidence["json"] = json.loads(proc.stdout)
         except (json.JSONDecodeError, ValueError):
             logger.debug("Failed to parse JSON output from command")
@@ -599,6 +596,7 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
             message='Cannot be previewed exactly: exec needs effects = "working_tree" and offline = true',
             evidence={"command": command, "previewable": False},
         )
+
     def leaving(escaping: list[str]) -> HandlerResult:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -660,9 +658,7 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
-def _evaluate_boolean_cel_expr(
-    expr: str, cel_context: dict[str, Any]
-) -> tuple[bool | None, str | None]:
+def _evaluate_boolean_cel_expr(expr: str, cel_context: dict[str, Any]) -> tuple[bool | None, str | None]:
     """Evaluate a step's CEL ``expr`` and require a boolean result (feature 044 FR-001).
 
     Returns ``(verdict, error)``:
@@ -948,15 +944,14 @@ def _regex_exclude_evidence(
                 cand = os.path.join(context.local_path, candidate_rel)
                 if not os.path.exists(cand):
                     continue
-                if not within_repository(
-                    context.local_path, cand
-                ) or resolve_case_exact_path(candidate_rel, context.local_path):
+                if not within_repository(context.local_path, cand) or resolve_case_exact_path(
+                    candidate_rel, context.local_path
+                ):
                     found.append(cand)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
             if os.path.exists(cand) and (
-                not within_repository(context.local_path, cand)
-                or resolve_case_exact_path(pattern, context.local_path)
+                not within_repository(context.local_path, cand) or resolve_case_exact_path(pattern, context.local_path)
             ):
                 found.append(cand)
 
@@ -1058,7 +1053,9 @@ def _resolve_regex_files(
                             seen_file_ids.add(fid)
                             resolved.append(cand)
             else:
-                cand = os.path.join(context.local_path, file_pattern) if not os.path.isabs(file_pattern) else file_pattern
+                cand = (
+                    os.path.join(context.local_path, file_pattern) if not os.path.isabs(file_pattern) else file_pattern
+                )
                 if os.path.isfile(cand):
                     if not within_repository(context.local_path, cand):
                         resolved.append(cand)
@@ -1619,9 +1616,7 @@ def platform_setting_handler(config: dict[str, Any], context: HandlerContext) ->
             config.get("require") or {},
             context.usable_project,
         )
-        request = PlatformRequirement(
-            target=config.get("target"), require=require, branch=config.get("branch")
-        )
+        request = PlatformRequirement(target=config.get("target"), require=require, branch=config.get("branch"))
     except UnresolvedContextError as e:
         from darnit.remediation.executor import ConfirmationRequired
 
@@ -1851,6 +1846,11 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         args: Dict of tool arguments; ``$OWNER``, ``$REPO``, ``$BRANCH``,
             and ``$PATH`` placeholders in string values are substituted
             from the ``HandlerContext``.
+        cache_key: Optional per-audit cache namespace. Identical calls
+            (server, tool, and substituted args) with the same namespace share
+            one MCP invocation.
+        optional: When true, MCP failures are reported as INCONCLUSIVE so an
+            optional evidence source cannot fail the control.
         expr: Optional CEL expression evaluated over ``{"result": <response>}``.
             When absent, PASS iff the tool returned successfully.
         timeout: Optional per-call timeout override in seconds. Defaults
@@ -1866,6 +1866,25 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     args = dict(config.get("args") or {})
     expr = config.get("expr")
     timeout = float(config.get("timeout", MCP_DEFAULT_TIMEOUT_SECONDS))
+    cache_namespace = config.get("cache_key")
+    optional_source = config.get("optional", False)
+    execution_context = context.execution_context
+
+    if cache_namespace is not None and (not isinstance(cache_namespace, str) or not cache_namespace.strip()):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="mcp handler 'cache_key' must be a non-empty string",
+        )
+    if not isinstance(optional_source, bool):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="mcp handler 'optional' must be a boolean",
+        )
+    if cache_namespace is not None and execution_context is None:
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="mcp handler 'cache_key' requires a shared execution context",
+        )
 
     if not isinstance(server_name, str) or not server_name:
         return HandlerResult(
@@ -1881,8 +1900,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     pool = context.mcp_pool
     if pool is None:
         return HandlerResult(
-            status=HandlerResultStatus.ERROR,
-            message="mcp handler invoked without pool wiring (internal error)",
+            status=HandlerResultStatus.INCONCLUSIVE if optional_source else HandlerResultStatus.ERROR,
+            message=(
+                "Optional MCP evidence is unavailable: handler invoked without pool wiring"
+                if optional_source
+                else "mcp handler invoked without pool wiring (internal error)"
+            ),
         )
 
     if unknown := _unknown_repository(
@@ -1892,6 +1915,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         f"MCP tool {server_name}/{tool_name}",
         {"server": server_name, "tool": tool_name},
     ):
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {unknown.message}",
+                evidence=unknown.evidence,
+            )
         return unknown
 
     server_config = _lookup_mcp_server(context, server_name)
@@ -1911,17 +1940,37 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     )
 
     call_start = _time.time()
-    error_info: tuple[HandlerResultStatus, str] | None = None
+    error_info: tuple[HandlerResultStatus, str, str] | None = None
     raw_response: dict[str, Any] | None = None
     trust_label: str
 
     try:
-        raw_response = pool.call_tool(server_name, tool_name, substituted_args, timeout)
+
+        def run_tool() -> dict[str, Any]:
+            return pool.call_tool(server_name, tool_name, substituted_args, timeout)
+
+        if cache_namespace is None:
+            raw_response = run_tool()
+        else:
+            assert execution_context is not None
+            tool_cache_key = json.dumps(
+                {
+                    "namespace": cache_namespace,
+                    "server": server_name,
+                    "tool": tool_name,
+                    "args": substituted_args,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+            )
+            raw_response = execution_context.get_or_run_tool(tool_cache_key, run_tool)
     except UnknownMcpServer as err:
         # A control names a server the operator never configured. Not
         # strictly environmental, but the operator fix is the same shape as
         # a missing binary: make the server available.
-        error_info = (HandlerResultStatus.ERROR, str(err), "not_found")
+        status = HandlerResultStatus.INCONCLUSIVE if optional_source else HandlerResultStatus.ERROR
+        error_info = (status, str(err), "not_found")
     except McpServerBinaryMissing as err:
         # optional=true (default) -> INCONCLUSIVE; optional=false -> ERROR.
         # A missing server is a broken measurement, never FAIL (feature 041).
@@ -1970,9 +2019,7 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
 
     if server_config is not None:
         trust_label = (
-            "sigstore-verified"
-            if getattr(server_config, "trusted_publisher", None)
-            else "operator-trusted-path"
+            "sigstore-verified" if getattr(server_config, "trusted_publisher", None) else "operator-trusted-path"
         )
     else:
         trust_label = "operator-trusted-path"
@@ -1983,9 +2030,7 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
 
     if error_info is not None:
         status, message, error_class = error_info
-        _log_environmental_failure(
-            context.control_id, f"mcp:{server_name}.{tool_name}", error_class, message
-        )
+        _log_environmental_failure(context.control_id, f"mcp:{server_name}.{tool_name}", error_class, message)
         invocation_record = {
             "server": server_name,
             "tool": tool_name,
@@ -1995,6 +2040,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
             "elapsed_ms": elapsed_ms,
         }
         evidence: dict[str, Any] = {"mcp_calls": [invocation_record]}
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {message}",
+                evidence=evidence,
+            )
         return HandlerResult(
             status=status,
             message=message,
@@ -2085,9 +2136,7 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
     return out
 
 
-def _eval_cel_over_result(
-    expr: str, raw_response: dict[str, Any]
-) -> tuple[bool, bool | None, str | None]:
+def _eval_cel_over_result(expr: str, raw_response: dict[str, Any]) -> tuple[bool, bool | None, str | None]:
     """Evaluate ``expr`` against ``{"result": raw_response}``, requiring a boolean result.
 
     Returns ``(ok, value, error)``. ``ok=False`` means compilation or evaluation

@@ -1,7 +1,9 @@
 """Core data models for the baseline MCP server."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -63,6 +65,35 @@ class ExecutionContext:
     # after resolving the effective stores config; None on paths that
     # bypass the audit driver (legacy or unit-test constructions).
     stores: Any = None
+
+    _tool_results: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _tool_locks: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _tool_results_lock: Any = field(default_factory=Lock, init=False, repr=False, compare=False)
+    _tool_locks_lock: Any = field(default_factory=Lock, init=False, repr=False, compare=False)
+
+    def get_or_run_tool(self, key: str, run_func: Callable[[], Any]) -> Any:
+        """Return a cached tool result or run and cache it once for this audit.
+
+        Calls for the same key are serialized, while tools with different keys
+        can run concurrently. A failing call is not cached, so a later caller
+        may retry it.
+        """
+        if not key:
+            raise ValueError("tool cache key must not be empty")
+
+        with self._tool_locks_lock:
+            key_lock = self._tool_locks.setdefault(key, Lock())
+
+        with key_lock:
+            with self._tool_results_lock:
+                if key in self._tool_results:
+                    return self._tool_results[key]
+
+            result = run_func()
+
+            with self._tool_results_lock:
+                self._tool_results[key] = result
+            return result
 
 
 @dataclass

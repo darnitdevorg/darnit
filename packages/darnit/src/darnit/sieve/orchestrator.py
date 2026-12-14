@@ -316,11 +316,7 @@ class SieveOrchestrator:
             return None
 
         source_result = self._dependency_results.get(inferred_from)
-        if (
-            source_result
-            and source_result.status == "PASS"
-            and source_result.authority in ("dispositive", "asserted")
-        ):
+        if source_result and source_result.status == "PASS" and source_result.authority in ("dispositive", "asserted"):
             return SieveResult(
                 control_id=control_spec.control_id,
                 status="PASS",
@@ -441,6 +437,8 @@ class SieveOrchestrator:
             # Build handler config from invocation's extra fields
             handler_config = dict(invocation.model_extra or {})
             handler_config["handler"] = invocation.handler
+            if invocation.cache_key is not None:
+                handler_config["cache_key"] = invocation.cache_key
             # Feature 041: the two step declarations a handler reads.
             if getattr(invocation, "fail_on_miss", False):
                 handler_config["fail_on_miss"] = True

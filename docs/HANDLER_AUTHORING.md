@@ -137,6 +137,36 @@ Notes:
 - The handler returns evidence about matched files and patterns.
 - Pair it with `expr` when you need a more specific pass/fail rule.
 
+### `mcp` and shared tool results
+
+The built-in `mcp` handler can share a successful tool result across controls
+in the same audit. Give equivalent calls the same `cache_key`; darnit also
+includes the server, tool, and substituted arguments in the cache identity, so
+different queries do not collide. Failed calls are not cached.
+
+```toml
+[mcp_servers.scorecard]
+command = ["scorecard-mcp"]
+optional = true
+install_hint = "Install the scorecard-mcp executable"
+
+[[controls."MS-SEC-01".passes]]
+handler = "mcp"
+server = "scorecard"
+tool = "get_repo_score"
+args = { platform = "github.com", org = "$OWNER", repo = "$REPO" }
+cache_key = "scorecard-repository-report"
+optional = true
+concludes = []
+```
+
+`concludes = []` attaches the MCP response as evidence without allowing it to
+decide PASS or FAIL. `optional = true` on the pass makes unavailable server or
+tool results inconclusive; it is useful for evidence sources that should not
+block the normal control checks. An unconfigured server is also inconclusive
+for such a pass. Add the allowlist entry to the effective framework or
+operator MCP configuration before expecting a result.
+
 ### `manual`
 
 Use for the last mile when the framework can gather clues but not certainty:

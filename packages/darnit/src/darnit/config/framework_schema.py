@@ -79,8 +79,8 @@ Example:
 #
 # 7. Shared Execution Context (Batch Tool Runs)
 #    - Single tool run (e.g., Scorecard) serves multiple controls
-#    - Cache results with `cache_key` in adapter config
-#    - Extract per-control results with JSONPath
+#    - Handlers can opt into per-audit result reuse with `cache_key`
+#    - The cache key includes the handler's tool identity and arguments
 #
 # -----------------------------------------------------------------------------
 # LOWER PRIORITY
@@ -201,6 +201,10 @@ class HandlerInvocation(BaseModel):
     # Feature 044 (FR-015, framework-design 3.7): on a handler PASS the
     # step's ``expr`` alone decides, true PASS and false FAIL.
     expr_decides: bool = False
+
+    # Optional per-audit handler result cache namespace. The orchestrator
+    # forwards this explicitly to handlers that support shared tool results.
+    cache_key: str | None = Field(default=None, min_length=1)
 
     # All other fields pass through to the handler
     model_config = ConfigDict(extra="allow")

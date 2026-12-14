@@ -573,6 +573,15 @@ Requires the `gh` CLI to be authenticated with a token holding `repo` scope.
 location_hint = ".github/settings.yml"
 
 [[controls."OSPS-AC-03.01".passes]]
+handler = "mcp"
+server = "scorecard"
+tool = "get_repo_score"
+args = { platform = "github.com", org = "$OWNER", repo = "$REPO" }
+cache_key = "scorecard-repository-report"
+optional = true
+concludes = []
+
+[[controls."OSPS-AC-03.01".passes]]
 handler = "github_branch_protection"
 requirement = "require_pull_request"
 
@@ -1170,6 +1179,15 @@ help_md = """Sign releases or provide checksums.
 3. Include checksums in release notes
 4. Consider using GitHub artifact attestations
 """
+
+[[controls."OSPS-BR-06.01".passes]]
+handler = "mcp"
+server = "scorecard"
+tool = "get_repo_score"
+args = { platform = "github.com", org = "$OWNER", repo = "$REPO" }
+cache_key = "scorecard-repository-report"
+optional = true
+concludes = []
 
 [[controls."OSPS-BR-06.01".passes]]
 handler = "pattern"
@@ -2271,6 +2289,15 @@ kind = "file"
 search_for = "security policy, vulnerability reporting, security contact"
 check_files = ["README.md"]
 look_for_urls = true
+
+[[controls."OSPS-VM-02.01".passes]]
+handler = "mcp"
+server = "scorecard"
+tool = "get_repo_score"
+args = { platform = "github.com", org = "$OWNER", repo = "$REPO" }
+cache_key = "scorecard-repository-report"
+optional = true
+concludes = []
 
 [[controls."OSPS-VM-02.01".passes]]
 handler = "file_exists"
