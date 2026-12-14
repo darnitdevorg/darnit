@@ -512,6 +512,28 @@ def test_audit_tags_with_no_matching_control_fails(tmp_path, caplog):
     assert any("No controls match the filters (--tags ===broken===)" in record.message for record in caplog.records)
 
 
+def test_audit_bare_tag_matches_same_controls_as_plan(tmp_path, caplog, monkeypatch):
+    """Bare --tags filters select the same controls in audit as in plan (#1133)."""
+    plan_code, plan_controls = _run_plan(
+        ["plan", "-f", "openssf-baseline", "--tags", "security", str(tmp_path)],
+        caplog,
+    )
+    assert plan_code == 0
+    assert plan_controls
+
+    seen = {}
+
+    def fake_audit(**kwargs):
+        seen["controls"] = kwargs["controls"]
+        return [], {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+    audit_code = main(["audit", "-f", "openssf-baseline", "--tags", "security", "--no-fail", str(tmp_path)])
+
+    assert audit_code == 0
+    assert {c.control_id for c in seen["controls"]} == plan_controls
+
+
 def test_plan_profile_shows_exactly_level1_quick_controls(tmp_path, caplog):
     """openssf-baseline --profile level1_quick lists that profile and nothing else."""
     from darnit.cli import _resolve_profile_ids
