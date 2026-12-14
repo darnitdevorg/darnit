@@ -281,3 +281,170 @@ class TestDetectCheckoutIdentity:
             side_effect=NotADirectoryError("[WinError 267] The directory name is invalid"),
         ):
             assert detect_checkout_identity(str(tmp_path / "missing")) is None
+
+
+# ---------------------------------------------------------------------------
+# T1111: darnit #1111 — non-GitHub origin not audited as same-named GitHub repo
+# ---------------------------------------------------------------------------
+
+
+class Test1111NonGitHubOrigin:
+    """Regression tests for darnit #1111: non-GitHub origin must not be enriched
+    against GitHub, which could report a foreign same-named repo's PASS.
+
+    Fix: ``detect_repo_from_git`` only calls ``_gh_enrich`` when the remote
+    host is github.com. Non-GitHub remotes (e.g., GitLab) are not queried
+    against GitHub, so steps that need ``$OWNER`` / ``$REPO`` report
+    ``unavailable`` instead of a foreign PASS.
+    """
+
+    def test_github_https_still_enriched(self, temp_git_repo: Path):
+        """github.com HTTPS remote → _gh_enrich IS called (genuine behavior)."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "https://github.com/foo/bar.git"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {"url": "https://github.com/foo/bar", "is_private": False}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is not None
+        assert result["owner"] == "foo"
+        assert result["repo"] == "bar"
+        assert calls == [("foo", "bar")]
+
+    def test_github_ssh_still_enriched(self, temp_git_repo: Path):
+        """github.com SSH remote → _gh_enrich IS called (genuine behavior)."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "git@github.com:foo/bar.git"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is not None
+        assert result["owner"] == "foo"
+        assert result["repo"] == "bar"
+        assert calls == [("foo", "bar")]
+
+    def test_gitlab_https_not_enriched(self, temp_git_repo: Path):
+        """gitlab.com HTTPS remote → _gh_enrich is NOT called (bug fix)."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "https://gitlab.com/company/app.git"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is not None
+        assert result["owner"] == "company"
+        assert result["repo"] == "app"
+        assert result["identity"] == "gitlab.com/company/app"
+        assert result["spelled_identity"] == "gitlab.com/company/app"
+        assert calls == [], (
+            "BUG: _gh_enrich was called for a GitLab remote — foreign GitHub lookup possible"
+        )
+
+    def test_gitlab_ssh_not_enriched(self, temp_git_repo: Path):
+        """gitlab.com SSH remote → _gh_enrich is NOT called (bug fix)."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "git@gitlab.com:company/app.git"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is not None
+        assert result["owner"] == "company"
+        assert result["repo"] == "app"
+        assert calls == [], (
+            "BUG: _gh_enrich was called for a GitLab remote — foreign GitHub lookup possible"
+        )
+
+    def test_lookalike_host_not_enriched(self, temp_git_repo: Path):
+        """Lookalike host (github.com.evil.example) → _gh_enrich is NOT called."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "https://github.com.evil.example/foo/bar.git"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is not None
+        assert result["owner"] == "foo"
+        assert result["repo"] == "bar"
+        assert result["spelled_identity"] == "github.com.evil.example/foo/bar"
+        assert calls == [], (
+            "BUG: _gh_enrich was called for a lookalike host — foreign GitHub lookup possible"
+        )
+
+    def test_malformed_url_not_enriched(self, temp_git_repo: Path):
+        """Malformed remote URL → _gh_enrich is NOT called, no crash."""
+        calls = []
+
+        def fake_remote(name, cwd):
+            if name == "origin":
+                return "not-a-valid-url"
+            return None
+
+        def fake_enrich(owner, repo, cwd):
+            calls.append((owner, repo))
+            return {}
+
+        with (
+            patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
+            patch("darnit.core.utils._gh_enrich", side_effect=fake_enrich),
+        ):
+            result = detect_repo_from_git(str(temp_git_repo))
+
+        assert result is None
+        assert calls == []

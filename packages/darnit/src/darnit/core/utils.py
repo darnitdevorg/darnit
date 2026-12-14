@@ -553,8 +553,11 @@ def detect_repo_from_git(
     if (owner and not repo) or (repo and not owner):
         source = source or "explicit"
 
-    # Enrich with gh metadata
-    metadata = _gh_enrich(final_owner, final_repo, resolved_path)
+    # Enrich with gh metadata only for GitHub hosts. A non-GitHub remote
+    # (e.g., GitLab) must not be queried against GitHub — that would report
+    # a foreign same-named repo's PASS as if it were the audited tree.
+    is_github = spelled is not None and spelled.startswith("github.com/")
+    metadata = _gh_enrich(final_owner, final_repo, resolved_path) if is_github else {}
 
     return {
         "owner": final_owner,
