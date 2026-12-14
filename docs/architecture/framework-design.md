@@ -1596,6 +1596,10 @@ All control definitions MUST originate from the framework TOML and be loaded by 
 - **WHEN** an object returned by a `darnit.implementations` entry point has no `get_framework_config_path`
 - **THEN** discovery MUST NOT register it as an implementation
 
+#### Scenario: Implementation name differs from its entry point name
+- **WHEN** an implementation's `name` is not its `darnit.implementations` entry point name, or a second entry point returns an implementation with a name already discovered
+- **THEN** discovery SHALL log a warning naming both, and register the implementation under its `name` as before
+
 #### Scenario: Plugin extends checking with custom handler
 - **WHEN** a plugin needs custom checking logic beyond built-in pass types
 - **THEN** it SHALL register a named handler via `register_handlers()`
