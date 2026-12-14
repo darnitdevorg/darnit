@@ -1789,34 +1789,66 @@ def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> Hand
         if content is None:
             continue
 
-        # Skip if key already exists at the top level (not indented)
-        if re.search(rf"^{re.escape(key)}\s*:", content, re.MULTILINE):
+        # Skip if key already exists at the top level (not indented or inside a block scalar)
+        lines = content.split("\n")
+        already_exists = False
+        block_scalar_indent: int | None = None
+        key_pattern = re.compile(rf"^{re.escape(key)}\s*:")
+        block_scalar_pattern = re.compile(r"^(\s*)[^#\s].*:\s*[|>][+-]?\d*(?:\s+#.*)?$")
+        for line in lines:
+            if block_scalar_indent is not None:
+                if not line.strip():
+                    continue
+                if len(line) - len(line.lstrip()) > block_scalar_indent:
+                    continue
+                block_scalar_indent = None
+            if key_pattern.match(line):
+                already_exists = True
+                break
+            block_match = block_scalar_pattern.match(line)
+            if block_match:
+                block_scalar_indent = len(block_match.group(1))
+        if already_exists:
             skipped.append(relative)
             changes.append(FileChange(path=relative, action="none", reason="already_exists"))
             continue
 
-        # Find insertion point: after the insert_after key's block
-        lines = content.split("\n")
-        insert_idx = 0
+        # Find insertion point: after the insert_after key's block (ending only
+        # at the next top-level mapping key, not on blank lines inside it).
+        insert_idx: int | None = None
         in_target_block = False
         for i, line in enumerate(lines):
-            if re.match(rf"^{re.escape(insert_after)}\s*:", line):
-                in_target_block = True
+            if not in_target_block:
+                if re.match(rf"^{re.escape(insert_after)}\s*:", line):
+                    in_target_block = True
                 continue
-            if in_target_block:
-                # End of block: next top-level key or blank line after content
-                if line and not line[0].isspace() and not line.startswith("#"):
-                    insert_idx = i
-                    break
-                if not line.strip() and i > 0 and lines[i - 1].strip():
-                    insert_idx = i + 1
-                    break
-        else:
+            stripped = line.strip()
+            if (
+                line
+                and not line[0].isspace()
+                and not line.startswith("#")
+                and not line.startswith("- ")
+                and stripped not in ("-", "---", "...")
+            ):
+                insert_idx = i
+                break
+
+        if insert_idx is None:
             if in_target_block:
                 insert_idx = len(lines)
+                while insert_idx > 0 and not lines[insert_idx - 1].strip():
+                    insert_idx -= 1
+            else:
+                insert_idx = 0
+                while insert_idx < len(lines):
+                    stripped = lines[insert_idx].strip()
+                    if not stripped or stripped.startswith("#") or stripped == "---":
+                        insert_idx += 1
+                    else:
+                        break
 
-        injection = f"\n{key}: {value}\n"
-        lines.insert(insert_idx, injection.rstrip())
+        injection_line = f"{key}: {value}" if insert_idx == 0 else f"\n{key}: {value}"
+        lines.insert(insert_idx, injection_line)
         changes.append(
             FileChange(path=relative, action="modify", content="\n".join(lines), before_digest=content_digest(content))
         )
