@@ -880,7 +880,14 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     max_depth = int(config.get("max_depth", 0) or 0)
     exclude_files = config.get("exclude_files", [])
     if exclude_files:
-        return _regex_exclude_evidence(exclude_files, context, max_depth)
+        ci_val = config.get("case_insensitive")
+        return _regex_exclude_evidence(
+            exclude_files,
+            context,
+            max_depth=max_depth,
+            case_insensitive=bool(ci_val),
+            detect_magic_executables=bool(config.get("detect_magic_executables")),
+        )
 
     # --- Resolve file list ---
     skipped: list[str] = []
@@ -916,10 +923,48 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
+_EXECUTABLE_MAGIC_HEADERS = (
+    b"\x7fELF",
+    b"MZ",
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+)
+
+def _has_executable_magic(filepath: str) -> bool:
+    try:
+        if not os.path.isfile(filepath) or os.path.islink(filepath):
+            return False
+        with open(filepath, "rb") as fh:
+            header = fh.read(4)
+        return any(header.startswith(magic) for magic in _EXECUTABLE_MAGIC_HEADERS)
+    except OSError:
+        return False
+
+def _case_insensitive_glob_pattern(pattern: str) -> str:
+    out: list[str] = []
+    in_bracket = False
+    for ch in pattern:
+        if ch == "[":
+            in_bracket = True
+            out.append(ch)
+        elif ch == "]":
+            in_bracket = False
+            out.append(ch)
+        elif not in_bracket and ch.isalpha():
+            out.append(f"[{ch.lower()}{ch.upper()}]")
+        else:
+            out.append(ch)
+    return "".join(out)
+
 def _regex_exclude_evidence(
     exclude_globs: list[str],
     context: HandlerContext,
     max_depth: int = 0,
+    case_insensitive: bool = False,
+    detect_magic_executables: bool = False,
 ) -> HandlerResult:
     """Glob for excluded files and return evidence. CEL ``expr`` decides pass/fail.
 
@@ -932,11 +977,27 @@ def _regex_exclude_evidence(
     found: list[str] = []
     for pattern in exclude_globs:
         if "*" in pattern or "?" in pattern:
+            eff_pattern = _case_insensitive_glob_pattern(pattern) if case_insensitive else pattern
             matches = globmod.glob(
-                os.path.join(context.local_path, pattern),
+                os.path.join(context.local_path, eff_pattern),
                 recursive=True,
             )
-            found.extend(m for m in matches if resolve_case_exact_path(m, context.local_path))
+            if case_insensitive:
+                repo_real = os.path.realpath(context.local_path)
+                for m in matches:
+                    rel = os.path.relpath(m, context.local_path)
+                    parts = rel.split(os.sep)
+                    cur = context.local_path
+                    has_symlink = False
+                    for p in parts:
+                        cur = os.path.join(cur, p)
+                        if os.path.islink(cur):
+                            has_symlink = True
+                            break
+                    if not has_symlink and os.path.realpath(m).startswith(repo_real + os.sep):
+                        found.append(m)
+            else:
+                found.extend(m for m in matches if resolve_case_exact_path(m, context.local_path))
         elif max_depth > 0:
             # Depth-limited walk for plain filenames (no wildcards).
             # dirs.clear() at the boundary depth means directory entries AT
@@ -959,6 +1020,17 @@ def _regex_exclude_evidence(
                 or resolve_case_exact_path(pattern, context.local_path)
             ):
                 found.append(cand)
+
+    if detect_magic_executables:
+        for dirpath, _depth in _walk_depth_limited(context.local_path, max_depth=10):
+            try:
+                entries = os.listdir(dirpath)
+            except OSError:
+                continue
+            for fname in entries:
+                fpath = os.path.join(dirpath, fname)
+                if within_repository(context.local_path, fpath) and _has_executable_magic(fpath):
+                    found.append(fpath)
 
     deduped_found: list[str] = []
     seen_ids: set[tuple[int, int] | str] = set()
@@ -2108,7 +2180,9 @@ def _eval_cel_over_result(
 # Feature 044 (framework-design 3.0.3): the step keys each step type reads,
 # beyond the common step fields, and the names its ``expr`` may use.
 _POST_STEP_EXPRESSION_NAMES = frozenset({"output", "project"})
-_REGEX_SETTINGS = frozenset({"file", "files", "pattern", "pass_if_any", "min_matches", "exclude_files", "max_depth"})
+_REGEX_SETTINGS = frozenset({"file", "files", "pattern", "pass_if_any", "min_matches", "exclude_files",
+        "case_insensitive",
+        "detect_magic_executables", "max_depth"})
 # docs_url is read by the remediation report, not the handler.
 _MANUAL_SETTINGS = frozenset({"steps", "docs_url"})
 

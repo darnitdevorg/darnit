@@ -2173,6 +2173,8 @@ help_md = """Remove generated executables from repository.
 [[controls."OSPS-QA-05.01".passes]]
 handler = "pattern"
 exclude_files = ["**/*.exe", "**/*.dll", "**/*.so", "**/*.dylib", "**/*.bin"]
+case_insensitive = true
+detect_magic_executables = true
 expr = 'output.files_found == 0'
 existence = true
 
@@ -2215,6 +2217,7 @@ help_md = """Remove unreviewable binary files from repository.
 # Existence requirement (feature 041), as for OSPS-QA-05.01.
 [[controls."OSPS-QA-05.02".passes]]
 handler = "pattern"
+case_insensitive = true
 exclude_files = ["**/*.jar", "**/*.war", "**/*.pyc", "**/*.class", "**/*.o", "**/*.exe", "**/*.dll", "**/*.so", "**/*.dylib", "**/*.whl", "**/*.egg", "**/*.bin", "**/*.db", "**/*.sqlite"]
 expr = 'output.files_found == 0'
 existence = true
