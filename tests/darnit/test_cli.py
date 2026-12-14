@@ -855,6 +855,24 @@ def test_profiles_command_rejects_an_unknown_implementation(caplog):
     assert any("Unknown implementation 'no-such-impl'" in m and "openssf-baseline" in m for m in errors)
 
 
+def test_profiles_command_rejects_an_empty_implementation_name(caplog):
+    code = main(["profiles", "--impl", ""])
+
+    assert code == 1
+    errors = [r.message for r in caplog.records if r.levelname == "ERROR"]
+    assert any("Unknown implementation ''" in m for m in errors)
+
+
+def test_profiles_command_rejects_an_implementation_when_none_are_installed(monkeypatch, caplog):
+    monkeypatch.setattr("darnit.core.discovery.discover_implementations", lambda: {})
+
+    code = main(["profiles", "--impl", "openssf-baseline"])
+
+    assert code == 1
+    errors = [r.message for r in caplog.records if r.levelname == "ERROR"]
+    assert any("Unknown implementation 'openssf-baseline'. Available: none" in m for m in errors)
+
+
 def test_audit_with_an_unknown_profile_fails_before_running(tmp_path):
     assert main(["audit", "-f", "openssf-baseline", "--profile", "no-such-profile", "--no-fail", str(tmp_path)]) == 1
 
