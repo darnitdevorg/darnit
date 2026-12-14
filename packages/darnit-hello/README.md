@@ -46,7 +46,7 @@ The audit reports `FAIL` if the repository has no top-level README. If it finds 
 
 ## Where to go next
 
-`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first. Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
+`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first. Before writing custom checks, read the [Control Conclusion Guide](https://github.com/darnitdevorg/darnit/blob/main/docs/HANDLER_AUTHORING.md#8-how-control-results-are-concluded) in `docs/HANDLER_AUTHORING.md` (covering handler outcomes, step ceilings, corpus promotions, empty scans, `when`-gated `N/A`, and keeping audits read-only). Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
 
 ## License
 
