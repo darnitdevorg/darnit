@@ -129,6 +129,17 @@ def test_mcp_walks_loop_to_termination(tmp_path: Path) -> None:
     assert len(final.audit_results) > 0
 
 
+def test_audit_without_framework_stops_with_error(tmp_path: Path) -> None:
+    state = HarnessState(local_path=str(tmp_path)).model_dump(mode="json")
+
+    plan = _run(run_next_action_tool(state))
+    state = _run(submit_action_result_tool(state, plan["step"]["id"], {}))
+
+    assert state["audit_results"] == []
+    assert "framework_name" in state["error"]
+    assert _run(run_next_action_tool(state)) is None
+
+
 # ===========================================================================
 # T038: three-way equality (direct == CLI == MCP)
 # ===========================================================================

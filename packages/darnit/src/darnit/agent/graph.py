@@ -65,6 +65,12 @@ def audit(state: AuditState) -> AuditState:
     Returns:
         Updated state with audit_results populated.
     """
+    # Without a framework the audit checks no controls (or whatever an earlier
+    # audit left in the process registry), which reads as a clean run.
+    if not state.framework_name:
+        state.error = "no framework selected: set framework_name to a registered framework (see 'darnit list')"
+        return state
+
     owner, repo, resolved_path, default_branch, error = prepare_audit(
         state.owner, state.repo, state.local_path
     )
