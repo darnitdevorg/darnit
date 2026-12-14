@@ -2175,13 +2175,16 @@ help_md = """Remove generated executables from repository.
 [[controls."OSPS-QA-05.01".passes]]
 handler = "pattern"
 exclude_files = ["**/*.exe", "**/*.dll", "**/*.so", "**/*.dylib", "**/*.bin"]
+# A compiled program often has no extension, or an upper-case one (#1131).
+exclude_ignore_case = true
+exclude_executables = true
 expr = 'output.files_found == 0'
 existence = true
 
 [[controls."OSPS-QA-05.01".passes]]
 handler = "manual"
 steps = [
-    "Search repository for executable files (.exe, .dll, .so, .dylib)",
+    "Search repository for executable files (.exe, .dll, .so, .dylib, and compiled programs with no extension)",
     "Verify no generated executables are committed",
     "Check .gitignore excludes build output directories",
 ]
@@ -2218,6 +2221,8 @@ help_md = """Remove unreviewable binary files from repository.
 [[controls."OSPS-QA-05.02".passes]]
 handler = "pattern"
 exclude_files = ["**/*.jar", "**/*.war", "**/*.pyc", "**/*.class", "**/*.o", "**/*.exe", "**/*.dll", "**/*.so", "**/*.dylib", "**/*.whl", "**/*.egg", "**/*.bin", "**/*.db", "**/*.sqlite"]
+exclude_ignore_case = true
+exclude_executables = true
 expr = 'output.files_found == 0'
 existence = true
 

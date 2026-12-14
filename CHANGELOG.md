@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OpenSSF Baseline `OSPS-QA-05.01` and `OSPS-QA-05.02` now fail on a committed compiled program with no extension (ELF, Mach-O or PE, found by its header) or with an upper-case extension such as `SETUP.EXE`, which passed before; a committed executable script is still not reported. The `regex`/`pattern` step gains `exclude_ignore_case` and `exclude_executables` (fixes #1131).
 - OpenSSF Baseline `OSPS-QA-05.01` and `OSPS-QA-05.02` match `exclude_files` globs against the files git tracks, so a binary committed under a hidden directory such as `.tools/` now fails instead of passing, and ignored build output no longer fails the control; outside a git working tree every file is checked, hidden ones included (fixes #841).
 - OSPS-LE-01.01 and OSPS-LE-03.01 find a license file named `LICENSE-MIT` or `LICENSE-APACHE` (the names the Rust API Guidelines recommend) or `MIT-LICENSE` (Rails, Rack), instead of reporting that the project has no license file.
 - RE-01.01 (`darnit-amber`) recognizes `npm-shrinkwrap.json` and `pylock.toml` as lock files, so a project that commits one is no longer failed for having no lock file.

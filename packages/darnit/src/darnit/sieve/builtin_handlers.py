@@ -899,6 +899,11 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     **Exclude mode** (returns evidence for CEL evaluation)::
 
         exclude_files: list[str] - Globs to check for presence
+        exclude_ignore_case: bool - Match ``exclude_files`` globs
+            case-insensitively (default: false)
+        exclude_executables: bool - Also report files whose content is an
+            executable format (ELF, Mach-O, PE), whatever their name
+            (default: false)
 
     Common fields:
         min_matches: int - Minimum matches per pattern per file (default: 1)
@@ -922,12 +927,21 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
             ``files_to_include`` produces no content (issue #402).
         files_found: int - (exclude mode) number of files matching globs
         found_files: list[str] - (exclude mode) matched file paths
+        executable_files: list[str] - (exclude mode, ``exclude_executables``)
+            files found by their executable header
     """
     # --- Exclude mode: glob files and return evidence (CEL does pass/fail) ---
     max_depth = int(config.get("max_depth", 0) or 0)
     exclude_files = config.get("exclude_files", [])
-    if exclude_files:
-        return _regex_exclude_evidence(exclude_files, context, max_depth)
+    exclude_executables = bool(config.get("exclude_executables", False))
+    if exclude_files or exclude_executables:
+        return _regex_exclude_evidence(
+            exclude_files,
+            context,
+            max_depth,
+            ignore_case=bool(config.get("exclude_ignore_case", False)),
+            executables=exclude_executables,
+        )
 
     # --- Resolve file list ---
     skipped: list[str] = []
@@ -963,11 +977,12 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
     )
 
 
-def _exclude_glob_regex(pattern: str) -> re.Pattern[str]:
+def _exclude_glob_regex(pattern: str, ignore_case: bool = False) -> re.Pattern[str]:
     """Compile an ``exclude_files`` glob into a regex over repository-relative paths.
 
-    Returns a case-sensitive pattern for POSIX-style relative paths, matching
-    names exactly as git or the directory listing gives them.
+    Returns a pattern for POSIX-style relative paths, matching names exactly
+    as git or the directory listing gives them; case-insensitive when
+    ``ignore_case`` (``exclude_ignore_case``, #1131).
     ``**/`` matches zero or more directories, ``**`` matches anything, and
     ``*`` and ``?`` match within a single path segment.
     """
@@ -990,7 +1005,51 @@ def _exclude_glob_regex(pattern: str) -> re.Pattern[str]:
         else:
             out.append(re.escape(p[i]))
             i += 1
-    return re.compile("".join(out) + r"\Z")
+    return re.compile("".join(out) + r"\Z", re.IGNORECASE if ignore_case else 0)
+
+
+def _is_executable_header(head: bytes) -> bool:
+    """Whether ``head`` (a file's first bytes) starts with an executable file format.
+
+    ELF, Mach-O (thin and universal) and DOS/PE (``MZ``). The universal Mach-O
+    magic is also the Java class file magic: a universal binary has a small
+    architecture count where a class file has its version (major >= 45).
+    ``MZ`` counts only with a NUL byte in the header, so a text file that
+    starts with "MZ" is not an executable (#1131).
+    """
+    if head.startswith(b"\x7fELF"):
+        return True
+    if head[:4] in (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"):
+        return True
+    if head[:4] in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf") and len(head) >= 8:
+        return 0 < int.from_bytes(head[4:8], "big") < 45
+    return head.startswith(b"MZ") and b"\0" in head[2:64]
+
+
+def _executable_files(root: str, candidates: list[str], skipped: list[str]) -> list[str]:
+    """The ``candidates`` (repository-relative) whose content is an executable format.
+
+    Reads the first 64 bytes of each file. A path that resolves outside the
+    repository is not read; its entry is added to ``skipped``
+    (framework-design.md 3.0.4). Only regular files are opened: a listed file
+    missing from the working tree or a directory is not an executable, and
+    opening a named pipe would block.
+    """
+    found: list[str] = []
+    for rel in candidates:
+        full = os.path.join(root, rel)
+        if not within_repository(root, full):
+            entry = escaping_entry(root, full)
+            if entry not in skipped:
+                skipped.append(entry)
+            continue
+        if not os.path.isfile(full):
+            continue
+        with open_in_repository(root, full, "rb") as f:
+            head = f.read(64)
+        if _is_executable_header(head):
+            found.append(rel)
+    return found
 
 
 def _exclude_candidate_files(root: str) -> tuple[list[str], str, list[str]]:
@@ -1035,6 +1094,8 @@ def _regex_exclude_evidence(
     exclude_globs: list[str],
     context: HandlerContext,
     max_depth: int = 0,
+    ignore_case: bool = False,
+    executables: bool = False,
 ) -> HandlerResult:
     """Find excluded files and return evidence. CEL ``expr`` decides pass/fail.
 
@@ -1042,7 +1103,9 @@ def _regex_exclude_evidence(
     against every file when the path is not the top of a git working tree;
     see :func:`_exclude_candidate_files` (#841). When ``max_depth > 0``,
     plain filename patterns are resolved with a depth-bounded walk instead of
-    only checking the root.
+    only checking the root. ``ignore_case`` makes glob patterns
+    case-insensitive; ``executables`` also reports the same files whose content
+    is an executable format, whatever their name (#1131).
     """
     found: list[str] = []
     candidates: list[str] | None = None
@@ -1052,7 +1115,7 @@ def _regex_exclude_evidence(
         if "*" in pattern or "?" in pattern:
             if candidates is None:
                 candidates, source, unscanned = _exclude_candidate_files(context.local_path)
-            rx = _exclude_glob_regex(pattern)
+            rx = _exclude_glob_regex(pattern, ignore_case)
             found.extend(os.path.join(context.local_path, p) for p in candidates if rx.match(p))
         elif max_depth > 0:
             # Depth-limited walk for plain filenames (no wildcards).
@@ -1077,6 +1140,14 @@ def _regex_exclude_evidence(
             ):
                 found.append(cand)
 
+    skipped: list[str] = []
+    executable_rel: list[str] = []
+    if executables:
+        if candidates is None:
+            candidates, source, unscanned = _exclude_candidate_files(context.local_path)
+        executable_rel = _executable_files(context.local_path, candidates, skipped)
+        found.extend(os.path.join(context.local_path, p) for p in executable_rel)
+
     deduped_found: list[str] = []
     seen_ids: set[tuple[int, int] | str] = set()
     for f in found:
@@ -1086,7 +1157,6 @@ def _regex_exclude_evidence(
             deduped_found.append(f)
     found = deduped_found
 
-    skipped: list[str] = []
     found = _skip_outside(found, context, skipped)
     skipped.extend(entry for entry in unscanned if entry not in skipped)
     rel_paths = [os.path.relpath(f, context.local_path).replace(os.sep, "/") for f in found[:10]]
@@ -1096,6 +1166,8 @@ def _regex_exclude_evidence(
         "found_files": rel_paths,
         "file_source": source,
     }
+    if executables:
+        evidence["executable_files"] = executable_rel[:10]
     if skipped:
         evidence["skipped_outside_repository"] = skipped
     # Return PASS with evidence — if an expr is present the orchestrator
@@ -2238,7 +2310,19 @@ def _eval_cel_over_result(
 # Feature 044 (framework-design 3.0.3): the step keys each step type reads,
 # beyond the common step fields, and the names its ``expr`` may use.
 _POST_STEP_EXPRESSION_NAMES = frozenset({"output", "project"})
-_REGEX_SETTINGS = frozenset({"file", "files", "pattern", "pass_if_any", "min_matches", "exclude_files", "max_depth"})
+_REGEX_SETTINGS = frozenset(
+    {
+        "file",
+        "files",
+        "pattern",
+        "pass_if_any",
+        "min_matches",
+        "exclude_files",
+        "exclude_ignore_case",
+        "exclude_executables",
+        "max_depth",
+    }
+)
 # docs_url is read by the remediation report, not the handler.
 _MANUAL_SETTINGS = frozenset({"steps", "docs_url"})
 
