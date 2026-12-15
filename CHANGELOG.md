@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
+  `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTP(S) URL or
+  local file path in addition to Git checkouts, unpack safely against path
+  traversal and escaping links, record the archive's SHA-256 digest in the
+  statement's subject (`sha256`), skip the Witness Git attestor (`--attestations
+  product`), and refuse `rerun` when the archive digest differs (fixes #746).
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock

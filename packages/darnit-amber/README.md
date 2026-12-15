@@ -10,14 +10,14 @@ Scientific reproducibility for darnit. Two parts:
 Requirements: git, [Witness](https://github.com/in-toto/witness) on `PATH`, and Docker or Podman to rerun in an image.
 
 ```
-darnit-amber run --results results/ -- python train.py     # in the experiment's clean git checkout
+darnit-amber run --results results/ -- python train.py               # clean git checkout, URL, or archive (.zip/.tar.gz)
 darnit-amber verify --pubkey researcher.pub               # check the newest run (or --identity/--issuer)
 darnit-amber rerun --pubkey researcher.pub                # verify it, run it again, compare
 ```
 
 **`run`** _(Linux support only for now)_
 
-- Clones the checkout. Only changed committed to git are used for further steps.
+- Clones the checkout (only committed changes are used) or safely unpacks an archive artifact (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) and records its `sha256` subject digest.
 - Runs the experiment under `witness` in order to record:
     - the command used to run this experiments along with its exit code.
     - the files that are opened by the experiment. This allows us to understand what implicit dependecies
@@ -41,7 +41,7 @@ It prints each check and exits 0 only when all pass.
 
 1. Verifies the run against the signer you name (it never runs anything from a run that does not verify).
 2. Shows the command and asks before running it. `--yes` skips the question, and is needed when stdin is not a terminal. It asks in an image too: there the command still runs with the checkout mounted and with network access, and building the image runs its install steps.
-3. Rebuilds the run's environment as a Docker image from the lock and runs the same command at the same commit inside it. `--host-environment` runs it on this machine instead, as you. Only a run on Debian or Ubuntu can be rebuilt as an image for now; for another distribution, `--host-environment` is the only way.
+3. Rebuilds the run's environment as a Docker image from the lock and runs the same command inside it at the same commit (or matching archive SHA-256). `--host-environment` runs it on this machine instead, as you. Only a run on Debian or Ubuntu can be rebuilt as an image for now; for another distribution, `--host-environment` is the only way.
 4. Compares the results and the exit code.
 5. Opens a shell where it ran (`--no-shell` to skip). `--sign` also records the rerun as a signed run of its own.
 
