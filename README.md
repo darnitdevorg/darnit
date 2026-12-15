@@ -29,7 +29,7 @@ This repository includes an MCP (Model Context Protocol) server for AI assistant
 
 This repository includes `darnit-baseline`, an implementation of the [OpenSSF Baseline](https://baseline.openssf.org/) (OSPS v2026.02.19). The Baseline defines best practices for open source projects across security, quality, and governance:
 
-- **62 Controls** across 3 maturity levels
+- **64 Controls** across 3 maturity levels
 - **8 Control Categories**: Access Control, Build & Release, Documentation, Governance, Legal, Quality, Security Architecture, Vulnerability Management
 - **Automated Remediation** for common compliance gaps
 
@@ -214,7 +214,7 @@ The project uses a plugin architecture with two main packages:
 | Package | Description |
 |---------|-------------|
 | `darnit` | Core framework — plugin system, sieve pipeline, configuration, MCP server |
-| `darnit-baseline` | OpenSSF Baseline implementation — 62 controls across 3 maturity levels |
+| `darnit-baseline` | OpenSSF Baseline implementation — 64 controls across 3 maturity levels |
 
 ## Project Configuration
 
