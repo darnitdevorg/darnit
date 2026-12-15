@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `substitute_dollar_vars` now expands braced `${VAR}` environment references consistently with `darnit config show`, and `_ENV_REFERENCE` in `darnit config show` only treats properly paired `${VAR}` or unbraced `$VAR` syntax as variable references (fixes #1241).
+- `darnit serve <file.toml>` now serves the passed TOML file in the built-in `audit`, `list_controls`, and neutral `confirm_project_data` tools (and refuses a framework file inside the audited repository), instead of resolving only installed `darnit.frameworks` entry points (#1157).
 - The handler authoring guide warns that an `exec` step wrapping a shell pipeline in `sh -c` sees only the last command's exit code, so a pipeline whose input is missing can PASS, and shows how to guard it (fixes #1253).
 - `darnit init` now checks the repository path as `darnit audit` and `darnit plan` do: a missing path fails with "Repository path not found" and a file fails with "Repository path is not a directory", both with exit 1. Before, it exited 0 and named a `.project/darnit.yaml` under the missing path or the file (fixes #1259).
 - `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
