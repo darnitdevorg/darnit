@@ -8,23 +8,25 @@ They catch issues like:
 """
 
 import json
-import os
 import re
 import tempfile
 from pathlib import Path
 
 import pytest
 
+from tests.conftest_helpers import git
+
 
 @pytest.fixture
 def temp_git_repo():
     """Create a temporary git repository for testing."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        os.system(f"cd {tmpdir} && git init -q")
-        os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-        os.system(f"cd {tmpdir} && git config user.name 'Test'")
+        git(tmpdir, "init", "-q")
+        git(tmpdir, "config", "user.email", "test@test.com")
+        git(tmpdir, "config", "user.name", "Test")
         (Path(tmpdir) / "README.md").write_text("# Test Project")
-        os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+        git(tmpdir, "add", ".")
+        git(tmpdir, "commit", "-q", "-m", "init")
         yield tmpdir
 
 

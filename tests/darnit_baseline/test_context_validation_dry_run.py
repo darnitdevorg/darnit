@@ -16,22 +16,24 @@ These tests explicitly verify that:
 4. After confirmation, both dry_run modes proceed correctly
 """
 
-import os
 import tempfile
 from pathlib import Path
 
 import pytest
+
+from tests.conftest_helpers import git
 
 
 @pytest.fixture
 def temp_repo():
     """Create a temporary directory that looks like a git repo."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        os.system(f"cd {tmpdir} && git init -q")
-        os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-        os.system(f"cd {tmpdir} && git config user.name 'Test'")
+        git(tmpdir, "init", "-q")
+        git(tmpdir, "config", "user.email", "test@test.com")
+        git(tmpdir, "config", "user.name", "Test")
         (Path(tmpdir) / "README.md").write_text("# Test")
-        os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+        git(tmpdir, "add", ".")
+        git(tmpdir, "commit", "-q", "-m", "init")
         yield tmpdir
 
 
@@ -181,12 +183,13 @@ class TestFileReferenceRecommendation:
     def temp_repo_with_codeowners(self):
         """Create a temp repo that has a CODEOWNERS file."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            os.system(f"cd {tmpdir} && git init -q")
-            os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-            os.system(f"cd {tmpdir} && git config user.name 'Test'")
+            git(tmpdir, "init", "-q")
+            git(tmpdir, "config", "user.email", "test@test.com")
+            git(tmpdir, "config", "user.name", "Test")
             (Path(tmpdir) / "README.md").write_text("# Test")
             (Path(tmpdir) / "CODEOWNERS").write_text("* @existingowner\n")
-            os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+            git(tmpdir, "add", ".")
+            git(tmpdir, "commit", "-q", "-m", "init")
             yield tmpdir
 
     @pytest.mark.unit

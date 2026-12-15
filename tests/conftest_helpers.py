@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import pytest
+
+
+def git(repo: str | Path, *args: str) -> None:
+    """Run git in ``repo`` and fail the test if it fails.
+
+    Use this instead of ``os.system(f"cd {repo} && git ...")``. On Windows,
+    cmd.exe's ``cd`` does not change drive, so when ``repo`` is on another
+    drive git runs in the current directory: the darnit checkout.
+    """
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
 def snapshot(root: Path) -> dict[str, str | None]:

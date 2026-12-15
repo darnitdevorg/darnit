@@ -7,7 +7,6 @@ These tests verify that:
 4. Missing context returns appropriate results
 """
 
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -22,17 +21,19 @@ from darnit.context import (
     calculate_confidence,
     get_context_sieve,
 )
+from tests.conftest_helpers import git
 
 
 @pytest.fixture
 def temp_repo():
     """Create a temporary directory that looks like a git repo."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        os.system(f"cd {tmpdir} && git init -q")
-        os.system(f"cd {tmpdir} && git config user.email 'test@test.com'")
-        os.system(f"cd {tmpdir} && git config user.name 'Test'")
+        git(tmpdir, "init", "-q")
+        git(tmpdir, "config", "user.email", "test@test.com")
+        git(tmpdir, "config", "user.name", "Test")
         (Path(tmpdir) / "README.md").write_text("# Test")
-        os.system(f"cd {tmpdir} && git add . && git commit -q -m 'init'")
+        git(tmpdir, "add", ".")
+        git(tmpdir, "commit", "-q", "-m", "init")
         yield tmpdir
 
 
