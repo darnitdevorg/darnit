@@ -283,9 +283,11 @@ class TestStalenessThroughConfiguredStore:
         assert envelope_after_dirty is None, "cache MUST miss after tree becomes dirty (SC-005)"
 
         _run_audit_with_stores_config(temp_git_repo, stores_config)
-        envelope_run2 = read_audit_cache(str(temp_git_repo), store=store, cache_key=cache_key)
+        # Dirty audits may be stored, but cannot be safely reused.
+        envelope_run2 = store.read(cache_key)
         assert envelope_run2 is not None
         assert envelope_run2["commit_dirty"] is True
+        assert read_audit_cache(str(temp_git_repo), store=store, cache_key=cache_key) is None
 
 
 # ---------------------------------------------------------------------------
