@@ -79,18 +79,18 @@ def _resolve_categories_to_control_ids(
     Categories must be domain names (e.g., "vulnerability_management",
     "governance").  See DOMAIN_PREFIXES for valid names.
     """
+    unknown = [cat for cat in categories if cat not in DOMAIN_PREFIXES]
+    if unknown:
+        raise ValueError(
+            f"Unknown remediation category/categories: {', '.join(repr(cat) for cat in unknown)}. "
+            f"Valid categories: {', '.join(sorted(DOMAIN_PREFIXES))}"
+        )
     ids: set[str] = set()
     all_control_ids = set(framework.controls.keys()) if framework else set()
 
     for cat in categories:
-        if cat in DOMAIN_PREFIXES:
-            prefix = DOMAIN_PREFIXES[cat]
-            ids.update(cid for cid in all_control_ids if cid.startswith(prefix))
-        else:
-            logger.warning(
-                f"Unknown category '{cat}' — ignored. "
-                f"Valid: {sorted(DOMAIN_PREFIXES.keys())}"
-            )
+        prefix = DOMAIN_PREFIXES[cat]
+        ids.update(cid for cid in all_control_ids if cid.startswith(prefix))
 
     return ids
 
@@ -1301,6 +1301,8 @@ def _format_no_failures_report(
         scoped = [r for r in scoped if r.get("id") in profile_set]
 
     if not scoped:
+        if audit_results and (allowed_ids is not None or profile_ids is not None):
+            return RemediationReport("No controls matched the requested scope; nothing to remediate.")
         return RemediationReport("No remediations needed - all controls are passing.")
 
     errors: list[dict[str, Any]] = []
@@ -1429,6 +1431,15 @@ def run_remediation(
     framework = _get_framework_config()
     if not framework:
         return RemediationReport("Error: Could not load framework TOML config")
+
+    if categories and categories != ["all"]:
+        unknown = [cat for cat in categories if cat not in DOMAIN_PREFIXES]
+        if unknown:
+            return RemediationReport(
+                f"Error: unknown remediation category/categories: "
+                f"{', '.join(repr(cat) for cat in unknown)}. "
+                f"Valid categories: {', '.join(sorted(DOMAIN_PREFIXES))}. Nothing was changed."
+            )
 
     # Apply profile filtering if specified
     profile_ids: set[str] | None = None

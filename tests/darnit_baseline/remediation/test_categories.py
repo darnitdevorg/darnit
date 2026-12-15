@@ -1,0 +1,61 @@
+"""Unknown remediation categories fail loudly instead of claiming all controls pass."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from darnit_baseline.remediation.orchestrator import (
+    DOMAIN_PREFIXES,
+    _format_no_failures_report,
+    _resolve_categories_to_control_ids,
+    remediate_audit_findings,
+)
+
+
+@pytest.mark.unit
+def test_resolve_unknown_category_raises_with_valid_names() -> None:
+    from darnit_baseline.remediation.orchestrator import _get_framework_config
+
+    framework = _get_framework_config()
+    assert framework is not None
+    with pytest.raises(ValueError, match="Unknown remediation category") as excinfo:
+        _resolve_categories_to_control_ids(["typo"], framework)
+    text = str(excinfo.value)
+    assert "'typo'" in text
+    assert all(name in text for name in DOMAIN_PREFIXES)
+
+
+@pytest.mark.unit
+def test_empty_scope_does_not_claim_all_controls_passing() -> None:
+    results = [{"id": "OSPS-DO-01.01", "status": "FAIL"}]
+
+    report = _format_no_failures_report(results, allowed_ids=set())
+
+    assert "all controls are passing" not in report.markdown
+    assert "No controls matched the requested scope" in report.markdown
+
+
+@pytest.mark.unit
+def test_remediate_unknown_category_returns_error_without_running_audit(tmp_path: Path) -> None:
+    with (
+        patch(
+            "darnit_baseline.remediation.orchestrator.validate_local_path",
+            return_value=(str(tmp_path), None),
+        ),
+        patch("darnit.core.utils.detect_owner_repo", return_value=("org", "repo")),
+        patch(
+            "darnit_baseline.remediation.orchestrator._run_baseline_checks",
+            side_effect=AssertionError("audit must not run for an unknown category"),
+        ),
+    ):
+        report = remediate_audit_findings(
+            local_path=str(tmp_path), categories=["documentation", "typo"], dry_run=True
+        )
+
+    assert "unknown remediation category" in report.lower()
+    assert "'typo'" in report
+    assert "access_control" in report
+    assert "all controls are passing" not in report
