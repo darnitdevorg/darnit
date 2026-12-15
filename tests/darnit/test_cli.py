@@ -1388,6 +1388,48 @@ def test_missing_framework_file_is_reported_as_not_found(command, missing, tmp_p
 
 @pytest.mark.unit
 @pytest.mark.parametrize("command", ["audit", "plan"])
+def test_controls_that_fail_to_load_are_reported_without_a_traceback(command, tmp_path, caplog):
+    """A step the control loader refuses exits 1 with the loader's message, not a traceback."""
+    import logging
+
+    framework = tmp_path / "typo.toml"
+    framework.write_text(
+        """[metadata]
+name = "typo"
+display_name = "Typo"
+version = "0.1.0"
+description = "A file_exists step with a misspelled key"
+
+[controls."TYPO-01"]
+name = "ReadmeExists"
+description = "Repository has a README"
+tags = { level = 1 }
+
+[[controls."TYPO-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+exsitence = true
+"""
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+    else:
+        # plan loads the controls only to resolve a profile
+        argv.insert(-1, "--profile")
+        argv.insert(-1, "any")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "unknown step key 'exsitence'" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
 def test_existing_framework_file_outside_the_repo_still_loads(command, tmp_path, monkeypatch):
     """A framework file given by path, outside the audited repository, is still loaded (#945)."""
     import shutil
