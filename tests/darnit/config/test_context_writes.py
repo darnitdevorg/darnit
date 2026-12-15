@@ -46,6 +46,9 @@ def _definitions() -> dict[str, ContextDefinition]:
         "ci_provider": ContextDefinition(
             type=ContextType.ENUM, prompt="?", auto_detect=True, values=["github", "gitlab", "other"]
         ),
+        "github_owner_type": ContextDefinition(
+            type=ContextType.ENUM, prompt="?", auto_detect=True, values=["User", "Organization"]
+        ),
         "required_status_checks": ContextDefinition(type=ContextType.LIST, prompt="?", auto_detect=True),
     }
 
@@ -200,6 +203,12 @@ class TestRecordInRepository:
 
         assert _darnit(repo)["context"] == {"ci_provider": "github"}
         assert "ci_provider" in _darnit(repo)["confirmations"]
+
+    def test_confirms_a_mixed_case_enum_in_its_declared_spelling(self, repo: Path) -> None:
+        result = _confirm(repo, "github_owner_type", "Organization")
+
+        assert result.outcome == "confirmed"
+        assert _darnit(repo)["context"]["github_owner_type"] == "Organization"
 
     def test_never_writes_the_project_file(self, repo: Path) -> None:
         project = _write(repo, "project.yaml", "# mine\nname: p\nsecurity:\n  contact: old@p.example.net\n")
