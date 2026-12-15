@@ -27,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
 
+### Added
+
+- `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
+  `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
+  local file path in addition to Git checkouts, unpack safely against path
+  traversal and escaping links, record the archive's SHA-256 digest in the
+  statement's subject (`sha256`), skip the Witness Git attestor (`--attestations
+  product`), and refuse `rerun` when the archive digest differs (fixes #746).
+
 ## [0.2.0] - 2026-12-23
 
 ### Security
