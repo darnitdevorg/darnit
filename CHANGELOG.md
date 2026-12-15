@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A plugin that registers its step types without calling `set_plugin_context` is no longer taken for core: its registration of a name core or another plugin registered, such as `manual` with a `pass` ceiling, replaced that step type for every framework audited in the process, including the other sources of a composite, so their controls could conclude PASS. The framework now attributes what an implementation's `register_handlers()` registers to that implementation, at the start of an audit and when the MCP server starts, so the registration is refused and reported as framework-design 3.0.3 requires (follow-up to #554).
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).

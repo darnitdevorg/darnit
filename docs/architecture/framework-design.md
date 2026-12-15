@@ -339,7 +339,7 @@ registry.register(
 1. a plugin registers a name a core step type uses; the core step type is unchanged;
 2. a plugin registers a name a different plugin registered; the first registration is unchanged.
 
-The same plugin registering its own name again is allowed. No setting lets a plugin replace a step type: a replacement could widen a ceiling, for example make `manual` conclude PASS.
+The same plugin registering its own name again is allowed. No setting lets a plugin replace a step type: a replacement could widen a ceiling, for example make `manual` conclude PASS. What an implementation's `register_handlers()` registers is that implementation's, whether or not it sets its plugin context (section 6.4); a plugin context it sets takes precedence.
 
 **Strict loading.** Loading a framework file fails, naming the framework file and control, and for a step the step (`pass[i]:<handler>`) and the offending key or name, when:
 
@@ -358,6 +358,10 @@ Unknown control keys fail loading as well (section 2.3). These checks run where 
 #### Scenario: Two plugins register the same name
 - **WHEN** a second plugin registers a step type name another plugin registered
 - **THEN** the second registration MUST be refused and reported naming both plugins
+
+#### Scenario: A plugin registers without setting its plugin context
+- **WHEN** a plugin's `register_handlers()` registers a step type named `manual` without setting its plugin context
+- **THEN** the registration MUST be refused and reported naming the plugin and core
 
 #### Scenario: Misspelled step setting
 - **WHEN** a step declares `fail_on_mis = true`
@@ -1624,7 +1628,7 @@ The global registry is process-wide and keyed by control id, so it holds every c
 
 ### 6.4 Handler Registration
 
-`register_handlers()` is the protocol hook through which an implementation registers its Python handlers: sieve step types and remediation handlers in `SieveHandlerRegistry` (section 3.0.3, section 12), and MCP tool handlers in the tool handler registry. It is optional, not one of the required members (section 6.3), so an implementation with no Python handlers may omit it; the reference template (`darnit-hello`) defines it as a documented no-op to show the shape. The framework calls it through `register_implementation_handlers` at the start of every audit and of `darnit list`, and while loading a framework whose steps name a step type not yet registered, whether or not plugin discovery has already run in the process. It MUST be safe to call more than once.
+`register_handlers()` is the protocol hook through which an implementation registers its Python handlers: sieve step types and remediation handlers in `SieveHandlerRegistry` (section 3.0.3, section 12), and MCP tool handlers in the tool handler registry. It is optional, not one of the required members (section 6.3), so an implementation with no Python handlers may omit it; the reference template (`darnit-hello`) defines it as a documented no-op to show the shape. The framework calls it through `register_implementation_handlers` at the start of every audit and of `darnit list`, when the MCP server starts, and while loading a framework whose steps name a step type not yet registered, whether or not plugin discovery has already run in the process. It MUST be safe to call more than once.
 
 A method named `register_sieve_handlers()` is called at the same points, as well as `register_handlers()` when both exist, for compatibility with plugins written before the hook was standardized (#451). It is not a supported choice for new plugins, and every in-tree plugin uses `register_handlers()`. Registering handlers as a side effect of importing the plugin's module also works, but the framework cannot see it: it cannot tell whether such a plugin has handlers, and a registry reset is not followed by a re-registration.
 

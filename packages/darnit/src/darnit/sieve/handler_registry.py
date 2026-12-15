@@ -26,7 +26,8 @@ Example:
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
@@ -275,6 +276,7 @@ class SieveHandlerRegistry:
     def __init__(self) -> None:
         self._handlers: dict[str, SieveHandlerInfo] = {}
         self._plugin_context: str | None = None
+        self._hook_plugin: str | None = None
         self.refused_registrations: list[RefusedRegistration] = []
 
     def set_plugin_context(self, plugin: str | None) -> None:
@@ -284,6 +286,22 @@ class SieveHandlerRegistry:
         associated with that plugin.
         """
         self._plugin_context = plugin
+
+    @contextmanager
+    def registering_for(self, plugin: str) -> Iterator[None]:
+        """Attribute registrations made inside the block to ``plugin`` (framework-design 3.0.3, 6.4).
+
+        The framework runs an implementation's ``register_handlers()`` inside
+        this block, so a plugin that does not set its plugin context, or
+        clears it before it is done, is not taken for core and cannot
+        replace a step type. A plugin context the plugin sets takes precedence.
+        """
+        previous = self._hook_plugin
+        self._hook_plugin = plugin
+        try:
+            yield
+        finally:
+            self._hook_plugin = previous
 
     def register(
         self,
@@ -331,26 +349,30 @@ class SieveHandlerRegistry:
         Feature 044 (framework-design 3.0.3): a registration from a plugin
         context under a name core or a different plugin already registered
         is refused, logged at WARNING, and recorded in
-        ``refused_registrations``; the existing step type is unchanged.
+        ``refused_registrations``; the existing step type is unchanged. A
+        registration made while the framework runs a plugin's hook
+        (:meth:`registering_for`) is that plugin's even without a plugin
+        context.
         """
         if isinstance(phase, str):
             phase = HandlerPhase(phase)
 
+        plugin = self._plugin_context or self._hook_plugin
         existing = self._handlers.get(name)
-        if existing and self._plugin_context and existing.plugin != self._plugin_context:
-            refusal = RefusedRegistration(name, self._plugin_context, existing.plugin or "core")
+        if existing and plugin and existing.plugin != plugin:
+            refusal = RefusedRegistration(name, plugin, existing.plugin or "core")
             if refusal not in self.refused_registrations:
                 self.refused_registrations.append(refusal)
             logger.warning(refusal.message())
             return
-        if existing and existing.plugin and not self._plugin_context:
+        if existing and existing.plugin and not plugin:
             logger.warning("Sieve handler '%s' re-registered by core (was '%s')", name, existing.plugin)
 
         info = SieveHandlerInfo(
             name=name,
             phase=phase,
             fn=handler_fn,
-            plugin=self._plugin_context,
+            plugin=plugin,
             description=description or handler_fn.__doc__ or "",
             ceiling=_outcome_set(ceiling, f"ceiling of handler {name!r}"),
             existence_ceiling=(
@@ -367,7 +389,7 @@ class SieveHandlerRegistry:
             "Registered sieve handler '%s' (phase=%s, plugin=%s)",
             name,
             phase.value,
-            self._plugin_context or "core",
+            plugin or "core",
         )
 
     def get(self, name: str) -> SieveHandlerInfo | None:
