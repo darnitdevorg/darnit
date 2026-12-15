@@ -14,7 +14,7 @@ from typing import Any
 
 from .environment import docker_run
 from .rerun import rerun, verify
-from .run import run
+from .run import _is_archive, _is_url, run
 from .utils import DEFAULT_BUNDLE, PUBLIC_KEY_FILE, TSA_URL, RunError, newest_run, read_run
 
 
@@ -77,7 +77,10 @@ def main(argv: list[str] | None = None) -> int:
         "run", help="run an experiment under Witness and record it: darnit-amber run [source] -- command"
     )
     run_args.add_argument(
-        "source", nargs="?", default=".", help="the experiment: a clean git checkout or URL (default: .)"
+        "source",
+        nargs="?",
+        default=".",
+        help="the experiment: a clean git checkout, archive (.zip/.tar.gz), or URL (default: .)",
     )
     run_args.add_argument(
         "--results",
@@ -85,7 +88,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="a file or directory the command writes that holds its results: recorded, copied, compared (repeatable)",
     )
-    run_args.add_argument("--output", type=Path, help="the bundle to record into (default: <source>/.amber)")
+    run_args.add_argument(
+        "--output",
+        type=Path,
+        help="the bundle to record into (default: .amber inside/beside local source, or ./.amber for URLs)",
+    )
     run_args.add_argument("--no-trace", action="store_true", help="do not trace, so record no environment lock")
     run_args.add_argument(
         "--record-failure", action="store_true", help="record the run even if the command fails (exits non-zero)"
@@ -102,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     rerun_args.add_argument("--no-shell", action="store_true", help="do not open a shell afterwards")
     rerun_args.add_argument("--host-environment", action="store_true", help="run in this machine's environment, traced")
-    rerun_args.add_argument("--source", help="the experiment's source (default: the folder the bundle is in)")
+    rerun_args.add_argument("--source", help="the experiment's source (default: bundle parent dir for git checkouts)")
 
     for q in (verify_args, rerun_args):
         q.add_argument("run_id", nargs="?", help="the run (default: the bundle's newest)")
@@ -129,8 +136,16 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "run":
             if not command:
                 raise RunError("nothing to run: give the command after --")
-            local = not a.source.startswith(("https://", "http://", "ssh://", "git@"))
-            bundle = a.output or (Path(a.source) / DEFAULT_BUNDLE if local else Path(DEFAULT_BUNDLE))
+            local = not _is_url(a.source)
+            source_path = Path(a.source)
+            if a.output:
+                bundle = a.output
+            elif local and not source_path.is_dir() and _is_archive(a.source):
+                bundle = source_path.parent / DEFAULT_BUNDLE
+            elif local:
+                bundle = source_path / DEFAULT_BUNDLE
+            else:
+                bundle = Path(DEFAULT_BUNDLE)
             recorded = run(
                 a.source,
                 a.key,
@@ -162,7 +177,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["verified"] else 2
 
         if a.cmd == "rerun":
-            source = a.source or (str(a.bundle.resolve().parent) if a.bundle.name == DEFAULT_BUNDLE else None)
+            default_source = None
+            if a.source is None and a.bundle.name == DEFAULT_BUNDLE:
+                stmt = read_run(a.bundle, run_id)[0]
+                if not (stmt["subject"][0].get("digest") or {}).get("sha256"):
+                    default_source = str(a.bundle.resolve().parent)
+            source = a.source or default_source
             result = rerun(
                 a.bundle,
                 run_id,

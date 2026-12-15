@@ -22,9 +22,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .environment import build_image, diff_locks, dockerfile, lock_matches_trace
-from .run import is_local_subject, observe, record
+from .run import _is_archive, _is_url, is_local_subject, observe, record
 from .utils import (
     PAYLOAD_TYPE,
     PUBLIC_KEY_FILE,
@@ -215,12 +216,25 @@ def rerun(
     signer = report["signer"].get("identity") or report["signer"].get("key_fingerprint", "")[:16]
     print(f"amber: run {run_id[:12]} verified (signed by {signer})", file=sys.stderr)
 
-    # 2. What it ran: the command, the commit, the environment.
+    # 2. What it ran: the command, the commit or archive digest, the environment.
     statement, _, _ = read_run(bundle, run_id)
     subject, first = statement["subject"][0], statement["predicate"]
+    digest = subject.get("digest") or {}
+    commit = digest.get("gitCommit")
+    archive_sha256 = digest.get("sha256")
+    if not commit and not archive_sha256:
+        raise RunError("bundle records neither a commit nor an archive digest; nothing to rerun")
     lock = first["environment"]
     if source is None and is_local_subject(subject["name"]):
-        raise RunError("the run was of a checkout with no remote, so it names no source; pass --source")
+        kind = "local archive" if archive_sha256 else "checkout with no remote"
+        raise RunError(f"the run was of a {kind}, so it names no source; pass --source")
+    effective_source = source or subject["name"]
+    if (
+        archive_sha256
+        and not _is_url(effective_source)
+        and not (Path(effective_source).is_file() and _is_archive(effective_source))
+    ):
+        raise RunError(f"{effective_source} is not an archive file")
     if lock is None and not host_environment:
         raise RunError("the run has no environment lock to rebuild (it was not traced); pass --host-environment")
 
@@ -230,9 +244,19 @@ def rerun(
         raise RunError("rerun not confirmed")
 
     # 4. Run it again in its own directory, built image first.
-    here = (bundle / "reruns" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{run_id[:12]}").resolve()
+    reruns_root = (bundle / "reruns").resolve()
+    stem = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{run_id[:12]}"
+    here = reruns_root / stem
+    suffix = 1
+    while here.exists():
+        suffix += 1
+        here = reruns_root / f"{stem}-{suffix}"
     here.mkdir(parents=True)
-    name = "checkout" if is_local_subject(subject["name"]) else Path(subject["name"].rstrip("/")).name
+    if is_local_subject(subject["name"]):
+        name = "checkout"
+    else:
+        raw_path = urlsplit(subject["name"]).path if _is_url(subject["name"]) else subject["name"]
+        name = Path(raw_path.rstrip("/")).name or "checkout"
     checkout = here / (name.removesuffix(".git") or "checkout")
     log = here / "commands.log"
     if recipe:
@@ -244,11 +268,12 @@ def rerun(
             image = build_image(lock, log)
             print("done", file=sys.stderr)
         observed = observe(
-            source or subject["name"],
+            effective_source,
             first["command"],
             key,
             checkout,
-            commit=subject["digest"]["gitCommit"],
+            commit=commit,
+            archive_sha256=archive_sha256,
             results=list(first["outputs"]),
             tsa=tsa,
             image=image,
