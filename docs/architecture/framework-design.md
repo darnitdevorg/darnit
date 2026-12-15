@@ -437,6 +437,8 @@ files = ["SECURITY.md", ".github/SECURITY.md"]
 1. If any file in `files` matches → PASS
 2. If no file matches → FAIL
 
+With `max_depth > 0`, every entry is tried at the repository root first, in list order; subdirectories are then searched shallowest first, trying each non-glob entry in list order. The first match is the reported evidence, so a root file always wins over a nested one.
+
 File paths in `files` are resolved case-exactly on every filesystem; candidate paths that do not match the on-disk directory entry case verbatim are not matched.
 
 **Ceiling**: `{fail}`; `{pass, fail}` with `existence = true` (section 3.0.1). A file being present says nothing about its content, so a presence step concludes PASS only for a control whose requirement is literally that the file exists.
