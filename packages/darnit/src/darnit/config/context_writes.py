@@ -234,7 +234,10 @@ def record_value_confirmation(
 
     if decision.trusted:
         record = _repository_record(local_path, key, digest, confirmed_by, now, expires_at, basis)
-        update_extension_file(local_path, _set_value_and_record(key, value, record))
+        try:
+            update_extension_file(local_path, _set_value_and_record(key, value, record))
+        except OSError as exc:
+            return WriteResult(key, "refused", reason=f"cannot write {EXTENSION_FILE}: {exc}")
         return WriteResult(
             key,
             "confirmed",
@@ -531,7 +534,10 @@ def delete_stored_value(local_path: str, key: str) -> WriteResult:
             if isinstance(data.get("confirmations"), dict):
                 data["confirmations"].pop(key, None)
 
-        update_extension_file(local_path, mutate)
+        try:
+            update_extension_file(local_path, mutate)
+        except OSError as exc:
+            return WriteResult(key, "refused", reason=f"cannot write {EXTENSION_FILE}: {exc}")
         return WriteResult(key, "deleted", file=EXTENSION_FILE)
 
     security = (files.project.data or {}).get("security")
@@ -544,5 +550,8 @@ def create_extension_file(local_path: str) -> WriteResult:
     """Create an empty ``.project/darnit.yaml`` when ``.project/`` does not exist."""
     if os.path.exists(os.path.join(local_path, PROJECT_DIR)):
         return WriteResult("", "refused", reason=f"{PROJECT_DIR}/ already exists")
-    update_extension_file(local_path, lambda data: None)
+    try:
+        update_extension_file(local_path, lambda data: None)
+    except OSError as exc:
+        return WriteResult("", "refused", reason=f"cannot create {EXTENSION_FILE}: {exc}")
     return WriteResult("", "created", file=EXTENSION_FILE)

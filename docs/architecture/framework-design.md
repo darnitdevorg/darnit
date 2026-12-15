@@ -381,6 +381,8 @@ Every read of a file's content, and every presence check made by a built-in step
 
 The rule applies to every reader of the audited repository during verification, judgment, context detection, and remediation planning: the built-in step types (`file_exists`, `regex`/`pattern`, `llm_eval`, `llm_extract`), the re-gathered content a submitted judgment is checked against (section 3.5), the reading of `.project/` files and of hint files for context candidates (section 7), framework helpers offered to plugins (`darnit.core.utils.read_file`, `file_contains`, `file_exists`), and the in-tree plugins' readers. It is one helper (`darnit.core.repo_files`), the same check the remediation executor applies before it writes (section 15); a plugin that reads repository files uses it too. A symbolic link that resolves inside the repository is followed as usual. Commands run by `exec` steps are external programs; this rule does not govern what they read.
 
+The same containment applies to writes: a `.project/` directory or file that resolves outside the repository is invalid project state, and no writer (context confirmation, migration, `DotProjectWriter`, threat-model sidecar) follows it to read or write outside the root.
+
 The CEL function `file_exists(path)` (section 3.7) follows the same rule: a path that resolves outside the repository, including a symbolic link inside it whose target is outside, is not an existing file and the function returns false.
 
 #### Scenario: A document linked to a file outside the repository
