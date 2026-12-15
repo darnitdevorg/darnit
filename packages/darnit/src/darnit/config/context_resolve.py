@@ -317,7 +317,9 @@ def _resolve_key(
     threshold: float,
     now: datetime,
 ) -> ResolvedValue:
-    candidates = stored or ([(operator_value, None)] if operator_value is not None else [])
+    candidates = list(stored)
+    if operator_value is not None:
+        candidates.append((operator_value, None))
     stale: ConfirmationRecord | None = None
     expired: tuple[Any, str | None] | None = None
     for value, location in candidates:
