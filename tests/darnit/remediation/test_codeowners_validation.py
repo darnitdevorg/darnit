@@ -20,7 +20,9 @@ from darnit.remediation.executor import RemediationExecutor, TemplateRenderError
         ("docs/CODEOWNERS", "* @my-org/maintainers\n"),
         ("CODEOWNERS", "* alice@example.com\n"),
         ("CODEOWNERS", "* @alice @org/team_1 alice+dev@sub.example.co.uk\n"),
-        ("CODEOWNERS", r"docs/my\ file.md @alice" + "\n"),
+        ("CODEOWNERS", "*.js @js-owner #This is an inline comment.\n"),
+        ("CODEOWNERS", "* @alice @bob # team leads\n"),
+        ("CODEOWNERS", r"docs/my\ file.md @alice # inline comment" + "\n"),
     ],
 )
 def test_check_structured_accepts_valid_codeowners(path: str, content: str) -> None:
@@ -39,7 +41,7 @@ def test_check_structured_accepts_valid_codeowners(path: str, content: str) -> N
         ("* (alice@example.com)\n", "'(alice@example.com)'"),
         ("* .alice@example.com\n", "'.alice@example.com'"),
         ("* alice..bob@example.com\n", "'alice..bob@example.com'"),
-        ("* @alice # inline comment\n", "'#', 'inline', 'comment'"),
+        ("* @alice bad-owner # inline comment\n", "'bad-owner'"),
         ("* @alice Alice\n", "'Alice'"),
         ("* @foo--bar\n", "'@foo--bar'"),
         ("* @org/\n", "'@org/'"),
@@ -57,6 +59,8 @@ def test_check_structured_rejects_invalid_codeowners_owners(content: str, expect
 def test_check_structured_rejects_codeowners_without_any_owners() -> None:
     with pytest.raises(TemplateRenderError, match="no valid CODEOWNERS owners"):
         _check_structured("codeowners_template", "CODEOWNERS", "# comment only\n* \n")
+    with pytest.raises(TemplateRenderError, match="no valid CODEOWNERS owners"):
+        _check_structured("codeowners_template", "CODEOWNERS", "* # inline comment without owners\n")
 
 
 @pytest.mark.parametrize(

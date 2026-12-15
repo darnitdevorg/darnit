@@ -174,6 +174,7 @@ def _check_codeowners(template: str, path: str, content: str) -> None:
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
+        line = re.split(r"\s+#", line, maxsplit=1)[0].strip()
         tokens = re.split(r"(?<!\\)\s+", line)
         owners = tokens[1:]
         if not owners:
