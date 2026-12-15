@@ -26,8 +26,7 @@ Example:
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal
@@ -287,21 +286,18 @@ class SieveHandlerRegistry:
         """
         self._plugin_context = plugin
 
-    @contextmanager
-    def registering_for(self, plugin: str) -> Iterator[None]:
-        """Attribute registrations made inside the block to ``plugin`` (framework-design 3.0.3, 6.4).
+    def set_hook_plugin(self, plugin: str | None) -> str | None:
+        """Set the plugin whose hook the framework is running; return the previous one (framework-design 3.0.3, 6.4).
 
-        The framework runs an implementation's ``register_handlers()`` inside
-        this block, so a plugin that does not set its plugin context, or
-        clears it before it is done, is not taken for core and cannot
-        replace a step type. A plugin context the plugin sets takes precedence.
+        The framework sets it around an implementation's
+        ``register_handlers()``, so a plugin that does not set its plugin
+        context, or clears it before it is done, is not taken for core and
+        cannot replace a step type. A plugin context the plugin sets takes
+        precedence.
         """
         previous = self._hook_plugin
         self._hook_plugin = plugin
-        try:
-            yield
-        finally:
-            self._hook_plugin = previous
+        return previous
 
     def register(
         self,
@@ -351,7 +347,7 @@ class SieveHandlerRegistry:
         is refused, logged at WARNING, and recorded in
         ``refused_registrations``; the existing step type is unchanged. A
         registration made while the framework runs a plugin's hook
-        (:meth:`registering_for`) is that plugin's even without a plugin
+        (:meth:`set_hook_plugin`) is that plugin's even without a plugin
         context.
         """
         if isinstance(phase, str):
