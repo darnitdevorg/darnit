@@ -273,3 +273,22 @@ class TestAuditStateCompat:
         assert a.local_path == "/tmp"
         assert a.owner == "acme"
         assert len(a.audit_results) == 1
+
+    def test_round_trip_preserves_target(self) -> None:
+        from darnit.agent.state import AuditState
+
+        target = "github.com/example-org/project"
+        audit_state = AuditState(local_path="/tmp", target=target)
+        harness_state = HarnessState.from_audit_state(audit_state)
+
+        assert harness_state.target == target
+        assert harness_state.to_audit_state().target == target
+        assert HarnessState.model_validate_json(harness_state.model_dump_json()).target == target
+
+    def test_target_must_be_a_repository_identity(self) -> None:
+        import pytest as pytest_mod
+        from pydantic import ValidationError
+
+        with pytest_mod.raises(ValidationError, match="not a repository identity"):
+            HarnessState(local_path="/tmp", target="not-a-repository")
+        assert HarnessState(local_path="/tmp", target="github.com/Example/Project").target == "github.com/example/project"
