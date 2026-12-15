@@ -2310,7 +2310,7 @@ darnit does not read a repository's `.baseline.toml` for anything: no per-contro
 
 A framework is a set of steps darnit runs, so only the operator chooses where one comes from.
 
-- A framework named by an MCP client, agent or harness state (`HarnessState.framework_name`), or a tool argument SHALL be the name of a registered framework (a `darnit.frameworks` entry point, as listed by `darnit list`). A value that reads as a path (it contains `/` or `\`, ends in `.toml`, starts with `.` or `~`, or is absolute) or a name that is not registered SHALL be refused with an error naming the value, before any framework is loaded or any step runs. `run_next_action` and `submit_action_result` refuse such a state as invalid (`Invalid HarnessState: framework_name: ...`), and the audit pipeline refuses a framework name that reads as a path.
+- A framework named by an MCP client, agent or harness state (`HarnessState.framework_name`), or a tool argument SHALL be the name of a registered framework (a `darnit.frameworks` entry point, as listed by `darnit list`). A value that reads as a path (it contains `/` or `\`, ends in `.toml`, starts with `.` or `~`, or is absolute) or a name that is not registered SHALL be refused with an error naming the value, before any framework is loaded or any step runs. `run_next_action` and `submit_action_result` refuse such a state as invalid (`Invalid HarnessState: framework_name: ...`), and the audit pipeline refuses a framework name that reads as a path. A state with no `framework_name` selects no framework: its audit step SHALL end the loop with an error, never report an empty audit as a clean run.
 - A framework file given by path is accepted only from the operator at launch: `darnit audit --framework PATH`, `darnit plan --framework PATH`, `darnit serve PATH`, and `darnit validate PATH`.
 - `darnit audit` and `darnit plan` SHALL refuse a framework file given by path whose resolved location (symbolic links followed) lies inside the repository they audit, as operator configuration there is refused (14.1). `refuse_framework_inside_checkout` is the check; any other caller that loads a framework file by path for an audit applies it first.
 - A registered framework is loaded from where its package is installed. Registering one is an installation the operator performs; nothing in the audited repository registers a framework.
@@ -2323,6 +2323,11 @@ A framework is a set of steps darnit runs, so only the operator chooses where on
 #### Scenario: Client names an unregistered framework
 - **WHEN** a state's `framework_name` is a name no installed package registers
 - **THEN** the call MUST fail with an error listing the registered frameworks
+
+#### Scenario: Client names no framework
+- **WHEN** `submit_action_result` receives the audit step for a state without `framework_name`
+- **THEN** the returned state MUST carry an error naming `framework_name` and no audit results
+- **AND** `run_next_action` MUST return no further step
 
 #### Scenario: Operator names a framework file inside the audited repository
 - **WHEN** `darnit audit --framework PATH REPO` names a file inside `REPO`

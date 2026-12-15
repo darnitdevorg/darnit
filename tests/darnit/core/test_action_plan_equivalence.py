@@ -126,7 +126,7 @@ def _run_cmd_run(fixture_path: Path) -> AuditState:
     from darnit.agent.graph import audit, collect_context, remediate, route
     from darnit.agent.state import AuditState
 
-    state = AuditState(local_path=str(fixture_path))
+    state = AuditState(local_path=str(fixture_path), framework_name="openssf-baseline")
     feedback = get_feedback_handler("noninteractive")
     state = audit(state)
     for _ in range(10):  # MAX_AGENT_ITERATIONS
@@ -174,11 +174,14 @@ def test_action_plan_equals_cmd_run(tmp_path: Path) -> None:
     fixture = _copy_minimal_repo(tmp_path)
 
     # Path 1: ActionPlan protocol driving
-    initial_ap = HarnessState(local_path=str(fixture))
+    initial_ap = HarnessState(local_path=str(fixture), framework_name="openssf-baseline")
     final_ap = _drive_action_plan(initial_ap)
 
     # Path 2: cmd_run's internal loop
     final_cli = _run_cmd_run(fixture)
+
+    assert final_ap.error is None and final_cli.error is None
+    assert final_ap.audit_results
 
     ap_key = _results_key(final_ap.audit_results)
     cli_key = _results_key(final_cli.audit_results)

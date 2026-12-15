@@ -24,6 +24,7 @@ from darnit.agent.state import AuditState, FeedbackQuestion
 
 
 def _make_state(**kwargs) -> AuditState:
+    kwargs.setdefault("framework_name", "my-framework")
     return AuditState(local_path="/repo", **kwargs)
 
 
@@ -102,6 +103,18 @@ class TestAuditNode:
 
         _, kwargs = mock_run.call_args
         assert kwargs.get("framework_name") == "my-framework"
+
+    def test_sets_error_without_framework(self):
+        with (
+            patch("darnit.agent.graph.prepare_audit") as mock_prepare,
+            patch("darnit.agent.graph.run_checks") as mock_run,
+        ):
+            state = audit(_make_state(framework_name=None))
+
+        assert "framework_name" in state.error
+        assert state.audit_results == []
+        mock_prepare.assert_not_called()
+        mock_run.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
