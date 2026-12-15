@@ -346,7 +346,8 @@ The same plugin registering its own name again is allowed. No setting lets a plu
 1. a step, a verification pass or a remediation handler, has a key that is neither a common step field nor in its step type's declared `settings`;
 2. a step names a step type that is not registered;
 3. a step has `expr` and its step type declares no expression names, the expression does not compile, or it references a name its step type does not provide (section 3.7), or a step sets `expr_decides` without `expr` or on a step type that evaluates its own expression or accepts none;
-4. a `gh_api` step reads a personal record without `evidence_fields`, or an `exec` step runs `gh api` against a personal record (section 3.8).
+4. a `gh_api` step reads a personal record without `evidence_fields`, or an `exec` step runs `gh api` against a personal record (section 3.8);
+5. an `exec` step declares `pass_exit_codes` or `fail_exit_codes` that is not a list of integers, or declares the same exit code in both (including the default pass code `0`).
 
 Unknown control keys fail loading as well (section 2.3). These checks run where 3.0.1's validation runs: on every control-loading path, after plugin step types register. The plugin step types registered for a control are those of the framework being loaded and, for a control a composite takes from another framework (`[[compose]]`, feature 013), those of that source framework. No step is silently skipped. The one exception to rule 2 is a step from operator configuration (a pass override or custom control, section 14.1) that names the step type of a plugin that is not installed: that control loads, and the audit reports it ERROR, class `missing_tool`, with the cause "step type X is not registered".
 
