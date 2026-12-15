@@ -80,16 +80,24 @@ def _run_mcp_tool(fixture_dir: Path) -> tuple[str, AuditResult]:
     return raw, AuditResult.from_mcp_json(json.loads(raw))
 
 
+def _dry_run_summary(mcp_result: AuditResult) -> str:
+    """Repeat the MCP result so a dry-run reaches the parser and the diff (#1019)."""
+    passed = sum(c.status == "PASS" for c in mcp_result.controls)
+    lines = [f"- {c.id}: {c.status}" for c in mcp_result.controls]
+    return f"# Dry-Run Skill Output\n\nPassed: {passed}\n\n" + "\n".join(lines) + "\n"
+
+
 async def _run_skill(
     fixture_dir: Path,
     backend_cls: type[SkillInvocationBackend] | None,
     model: str,
     max_turns: int,
     dry_run: bool,
+    mcp_result: AuditResult,
 ) -> SkillInvocationResult:
     if dry_run:
         return SkillInvocationResult(
-            final_message=("# Dry-Run Skill Output\n\nPassed: 0\nFailed: 0\nWarned: 0\n\nNo controls to summarize."),
+            final_message=_dry_run_summary(mcp_result),
             model="dry-run",
             turn_count=0,
             metadata={"dry_run": True},
@@ -138,6 +146,7 @@ async def _run_one_fixture(
         model,
         max_turns,
         dry_run,
+        mcp_result,
     )
 
     # Feature 029 T012: turn_cap_exhausted is a distinct outcome that
