@@ -176,10 +176,11 @@ def register_implementation_handlers(framework_name: str | None) -> bool:
     # What the hook registers is this implementation's whether or not it sets
     # its plugin context: otherwise it is taken for core and may replace a
     # core or another plugin's step type (framework-design 3.0.3).
+    registry = get_sieve_handler_registry()
+    previous = registry.set_hook_plugin(framework_name)
     try:
-        with get_sieve_handler_registry().registering_for(framework_name):
-            for method in methods:
-                method()
+        for method in methods:
+            method()
     except Exception as err:  # noqa: BLE001 - a bad plugin must not kill the audit
         _registration_errors[framework_name] = err
         logger.warning(
@@ -189,6 +190,8 @@ def register_implementation_handlers(framework_name: str | None) -> bool:
             err,
         )
         return False
+    finally:
+        registry.set_hook_plugin(previous)
 
     _registration_errors.pop(framework_name, None)
     logger.debug("Registered handlers for '%s'", framework_name)
