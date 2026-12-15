@@ -171,9 +171,15 @@ def register_implementation_handlers(framework_name: str | None) -> bool:
     if not methods:
         return False
 
+    from darnit.sieve.handler_registry import get_sieve_handler_registry
+
+    # What the hook registers is this implementation's whether or not it sets
+    # its plugin context: otherwise it is taken for core and may replace a
+    # core or another plugin's step type (framework-design 3.0.3).
     try:
-        for method in methods:
-            method()
+        with get_sieve_handler_registry().registering_for(framework_name):
+            for method in methods:
+                method()
     except Exception as err:  # noqa: BLE001 - a bad plugin must not kill the audit
         _registration_errors[framework_name] = err
         logger.warning(
