@@ -1,5 +1,6 @@
 """Tests for CEL expression evaluator."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -701,3 +702,57 @@ class TestIssue220HasGuards:
         """The chained-has() case: outer present, leaf missing."""
         ctx = {"output": {"json": {"allow_deletions": {}}}}
         assert self._eval(self.OSPS_AC_03_02_EXPR, ctx) is False
+
+
+class TestTomlLiteralRegexEscapes:
+    """The escaping table in docs/getting-started/cel-reference.md.
+
+    Each expression is read from a TOML literal string, as a framework TOML
+    would give it, so the test covers both layers: TOML, then the CEL string
+    literal passed to matches().
+    """
+
+    @staticmethod
+    def _matches(toml_expr: str, text: str) -> bool:
+        expr = tomllib.loads(f"expr = '{toml_expr}'")["expr"]
+        result = CELEvaluator().evaluate(compile_cel(expr), {"output": {"stdout": text}})
+        assert result.success is True, result.error
+        return result.value
+
+    @pytest.mark.parametrize(
+        "toml_expr",
+        [
+            r'output.stdout.matches("^a\.b$")',
+            r'output.stdout.matches("^a\\.b$")',
+        ],
+        ids=["one-backslash", "two-backslashes"],
+    )
+    def test_one_or_two_backslashes_match_a_literal_dot(self, toml_expr: str) -> None:
+        assert self._matches(toml_expr, "a.b") is True
+        assert self._matches(toml_expr, "axb") is False
+        assert self._matches(toml_expr, "a\\xb") is False
+
+    def test_four_backslashes_match_a_backslash_and_any_character(self) -> None:
+        toml_expr = r'output.stdout.matches("^a\\\\.b$")'
+        assert self._matches(toml_expr, "a\\xb") is True
+        assert self._matches(toml_expr, "a.b") is False
+
+    def test_two_backslash_b_is_a_word_boundary(self) -> None:
+        toml_expr = r'output.stdout.matches("\\bfoo\\b")'
+        assert self._matches(toml_expr, "a foo b") is True
+        assert self._matches(toml_expr, "afoob") is False
+
+    def test_one_backslash_b_is_a_backspace_not_a_word_boundary(self) -> None:
+        # CEL expands \b in its string literal, so the regex gets a backspace.
+        toml_expr = r'output.stdout.matches("\bfoo\b")'
+        assert self._matches(toml_expr, "a foo b") is False
+        assert self._matches(toml_expr, "\bfoo\b") is True
+
+    @pytest.mark.parametrize(
+        "toml_expr",
+        [r'output.stdout.matches("a\nb")', r'output.stdout.matches("a\\nb")'],
+        ids=["one-backslash", "two-backslashes"],
+    )
+    def test_n_escape_matches_a_newline(self, toml_expr: str) -> None:
+        assert self._matches(toml_expr, "a\nb") is True
+        assert self._matches(toml_expr, "a\\nb") is False
