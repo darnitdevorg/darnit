@@ -17,12 +17,12 @@ darnit-amber rerun --pubkey researcher.pub                # verify it, run it ag
 
 **`run`** _(Linux support only for now)_
 
-- Clones the checkout. Only changed committed to git are used for further steps.
+- Clones the checkout. Only changes committed to git are used for further steps.
 - Runs the experiment under `witness` in order to record:
-    - the command used to run this experiments along with its exit code.
-    - the files that are opened by the experiment. This allows us to understand what implicit dependecies
+    - the command used to run this experiment along with its exit code.
+    - the files that are opened by the experiment. This allows us to understand what implicit dependencies
       are required in order to run a given experiment.
-    - each opened file get mapped to a _source_ which stores information about how to recreate this file in
+    - each opened file gets mapped to a _source_ which stores information about how to recreate this file in
       a fresh environment.
 - Signs `amber.intoto.json` and `witness.intoto.json` in-toto attestations that record this information. These
   along with the results and outputs get bundled into the `--output` directory.
