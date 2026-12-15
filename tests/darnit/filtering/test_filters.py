@@ -805,6 +805,25 @@ class TestControlSpecBareTagFiltering:
         assert matches_filter(legacy, parse_filter("security")) is True
         assert matches_filter(legacy, parse_filter("tags!=security")) is False
 
+    def test_explicit_false_in_control_tags_does_not_fall_back_to_metadata(self):
+        """Explicit False in .tags overrides legacy metadata['tags']."""
+        from darnit.sieve.models import ControlSpec
+
+        overridden = ControlSpec(
+            control_id="C-4",
+            level=1,
+            domain="AC",
+            name="Overridden",
+            description="desc",
+            tags={"security": False},
+            metadata={"tags": ["security", "ci-cd"]},
+        )
+
+        assert matches_filter(overridden, parse_filter("security")) is False
+        assert matches_filter(overridden, parse_filter("tags=security")) is False
+        assert matches_filter(overridden, parse_filter("tags!=security")) is True
+        assert matches_filter(overridden, parse_filter("ci-cd")) is True
+
     def test_combined_level_and_bare_tag_on_control_spec(self):
         """Combined --tags level<=2,security works on ControlSpec objects."""
         from darnit.sieve.models import ControlSpec

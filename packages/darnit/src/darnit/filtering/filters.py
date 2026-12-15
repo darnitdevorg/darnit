@@ -206,7 +206,10 @@ def _tags_contain(tags: Any, tag: Any) -> bool:
 
 def _control_has_tag(control: Any, tag: Any) -> bool:
     """Check whether ``control`` carries ``tag`` in ``tags`` or ``metadata['tags']``."""
-    if _tags_contain(getattr(control, "tags", None), tag):
+    tags = getattr(control, "tags", None)
+    if isinstance(tags, Mapping) and tag in tags:
+        return bool(tags[tag])
+    if _tags_contain(tags, tag):
         return True
     metadata = getattr(control, "metadata", None)
     if isinstance(metadata, Mapping):
