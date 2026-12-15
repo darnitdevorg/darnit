@@ -252,7 +252,8 @@ def read_audit_cache(
     Returns the full cache envelope (including ``results`` and
     ``summary``) when the cache exists, has a supported version, is
     within the TTL, matches expected scope (framework, level, target),
-    and its git commit + dirty state match the current repository state.
+    and its git commit matches the current repository with both the cached
+    and current working trees clean.
 
     Returns ``None`` on any mismatch, missing file, or corruption --
     callers should fall back to running a fresh audit. Never raises.
@@ -344,12 +345,14 @@ def read_audit_cache(
         )
         return None
 
-    # Staleness: dirty state
-    cached_dirty = data.get("commit_dirty", False)
+    # A dirty flag cannot identify the contents that were audited: further
+    # edits can leave both HEAD and git status unchanged. Only reuse results
+    # when both snapshots are clean (also fail closed for missing metadata).
+    cached_dirty = data.get("commit_dirty")
     current_dirty = _is_working_tree_dirty(local_path)
-    if cached_dirty != current_dirty:
+    if cached_dirty is not False or current_dirty:
         logger.debug(
-            "Audit cache stale: dirty %s != current %s",
+            "Audit cache requires clean trees: cached dirty=%s, current dirty=%s",
             cached_dirty,
             current_dirty,
         )
