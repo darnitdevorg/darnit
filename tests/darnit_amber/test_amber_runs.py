@@ -233,3 +233,174 @@ def test_a_run_cannot_be_made_without_a_timestamp(command):
     with pytest.raises(SystemExit) as exit_:
         cli.main([command, "--no-timestamp", "--", "true"] if command == "run" else [command, "--no-timestamp"])
     assert exit_.value.code == 2  # argparse: unrecognized argument
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda s: s.pop("subject", None),
+        lambda s: s.__setitem__("subject", []),
+        lambda s: s.__setitem__("subject", ["not-an-object"]),
+        lambda s: s.pop("predicate", None),
+        lambda s: s.__setitem__("predicate", None),
+        lambda s: s["predicate"].__setitem__("witness", "bad-witness"),
+        lambda s: s["predicate"]["witness"].pop("payload_sha256", None),
+        lambda s: s["predicate"].__setitem__("command", 123),
+        lambda s: s["predicate"].__setitem__("runner", "sh"),
+        lambda s: s["predicate"].__setitem__("outputs", []),
+        lambda s: s["predicate"].__setitem__("signing", None),
+    ],
+)
+def test_malformed_statement_fails_safely_across_all_surfaces(amber, mutator, capsys):
+    _tamper(amber, mutator)
+    bundle, run_id, pub = amber["bundle"], amber["id"], amber["pub"]
+
+    with pytest.raises(RunError, match="invalid statement"):
+        read_run(bundle, run_id)
+
+    with pytest.raises(RunError, match="invalid statement"):
+        amber_rerun.verify(bundle, run_id, pubkey=pub)
+
+    assert cli.main(["verify", "--bundle", str(bundle), run_id, "--pubkey", str(pub)]) == 1
+    assert "invalid statement" in capsys.readouterr().err
+
+    mcp_out = json.loads(verify_amber_run(str(amber["art"]), run_id=run_id, bundle=".amber", pubkey=str(pub)))
+    assert mcp_out["verified"] is False
+    assert "invalid statement" in mcp_out["error"]
+
+
+def test_verify_commit_runs_isolates_malformed_run_and_verifies_valid_runs(amber, tmp_path):
+    valid_statement = read_run(amber["bundle"], amber["id"])[0]
+    commit = valid_statement["subject"][0]["digest"]["gitCommit"]
+    shutil_dst = amber["bundle"] / "runs" / ("0" * 64)
+    shutil_dst.mkdir()
+    bad_stmt = {"predicateType": valid_statement["predicateType"], "subject": [], "predicate": None}
+    bad_env = {
+        "payload": base64.b64encode(json.dumps(bad_stmt).encode()).decode(),
+        "payloadType": PAYLOAD_TYPE,
+        "signatures": [],
+    }
+    (shutil_dst / "amber.intoto.json").write_text(json.dumps(bad_env))
+    (shutil_dst / "witness.intoto.json").write_text(
+        json.dumps({"payload": "", "payloadType": "witness", "signatures": []})
+    )
+
+    runs = amber_rerun.verify_commit_runs(amber["bundle"], commit)
+    assert runs["0" * 64]["report"]["verified"] is False
+    assert "error" in runs["0" * 64]["report"]
+    assert runs[amber["id"]]["report"]["verified"] is True
+
+
+def test_credential_routing_ignores_untrusted_signing_method(amber, capsys, monkeypatch):
+    bundle, run_id, pub = amber["bundle"], amber["id"], amber["pub"]
+    monkeypatch.setattr(amber_rerun, "verify_keyless", lambda record, identity, issuer: None)
+
+    # Tamper bundle to claim sigstore while caller explicitly verifies with --pubkey.
+    _tamper(amber, lambda s: s["predicate"]["signing"].__setitem__("method", "sigstore"))
+    report = amber_rerun.verify(bundle, run_id, pubkey=pub)
+    assert report["verified"] is False
+    assert report["signatures_verified"] is False
+    assert cli.main(["verify", "--bundle", str(bundle), run_id, "--pubkey", str(pub)]) == 2
+    mcp_res = json.loads(verify_amber_run(str(amber["art"]), run_id=run_id, bundle=".amber", pubkey=str(pub)))
+    assert mcp_res["verified"] is False
+    assert mcp_res["signatures_verified"] is False
+
+    # Tamper bundle to claim key while caller explicitly verifies with keyless identity/issuer.
+    _tamper(amber, lambda s: s["predicate"]["signing"].__setitem__("method", "key"))
+    report_kl = amber_rerun.verify(bundle, run_id, identity="alice@example.com", issuer="https://accounts.google.com")
+    assert report_kl["verified"] is False
+    assert report_kl["signatures_verified"] is False
+    assert (
+        cli.main(
+            [
+                "verify",
+                "--bundle",
+                str(bundle),
+                run_id,
+                "--identity",
+                "alice@example.com",
+                "--issuer",
+                "https://accounts.google.com",
+            ]
+        )
+        == 2
+    )
+    mcp_kl = json.loads(
+        verify_amber_run(
+            str(amber["art"]),
+            run_id=run_id,
+            bundle=".amber",
+            identity="alice@example.com",
+            issuer="https://accounts.google.com",
+        )
+    )
+    assert mcp_kl["verified"] is False
+    assert mcp_kl["signatures_verified"] is False
+
+    # Unknown signing.method and missing caller credentials must also fail verification.
+    _tamper(amber, lambda s: s["predicate"]["signing"].__setitem__("method", "unknown-method"))
+    assert amber_rerun.verify(bundle, run_id, pubkey=pub)["signatures_verified"] is False
+    assert amber_rerun.verify(bundle, run_id)["verified"] is False
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "cli_flags", "expected_msg"),
+    [
+        (
+            {"pubkey_arg": True, "identity": "alice@example.com"},
+            ["--pubkey", "{pub}", "--identity", "alice@example.com"],
+            "not both",
+        ),
+        (
+            {"pubkey_arg": True, "issuer": "https://accounts.google.com"},
+            ["--pubkey", "{pub}", "--issuer", "https://accounts.google.com"],
+            "not both",
+        ),
+        (
+            {"identity": "alice@example.com"},
+            ["--identity", "alice@example.com"],
+            "keyless verification",
+        ),
+        (
+            {"issuer": "https://accounts.google.com"},
+            ["--issuer", "https://accounts.google.com"],
+            "keyless verification",
+        ),
+    ],
+)
+def test_mixed_and_partial_credentials_are_rejected_across_all_surfaces(
+    amber, kwargs, cli_flags, expected_msg, capsys, monkeypatch
+):
+    bundle, run_id, pub = amber["bundle"], amber["id"], amber["pub"]
+
+    def _forbid(*_a, **_kw):
+        raise AssertionError("verification must not run on invalid credential combinations")
+
+    monkeypatch.setattr(amber_rerun, "verify_keyless", _forbid)
+    monkeypatch.setattr(amber_rerun, "timestamps", _forbid)
+    monkeypatch.setattr(amber_rerun, "signature_ok", _forbid)
+
+    verify_kwargs = {k: v for k, v in kwargs.items() if k != "pubkey_arg"}
+    if kwargs.get("pubkey_arg"):
+        verify_kwargs["pubkey"] = pub
+
+    if expected_msg == "not both":
+        with pytest.raises(RunError, match="not both"):
+            amber_rerun.verify(bundle, run_id, **verify_kwargs)
+    else:
+        # verify() returns verified=False without triggering keyless/key crypto checks.
+        res = amber_rerun.verify(bundle, run_id, **verify_kwargs)
+        assert res["verified"] is False
+        assert res["signatures_verified"] is False
+
+    resolved_flags = [str(pub) if f == "{pub}" else f for f in cli_flags]
+    assert cli.main(["verify", "--bundle", str(bundle), run_id, *resolved_flags]) == 1
+    assert expected_msg in capsys.readouterr().err
+
+    mcp_kwargs = {k: v for k, v in kwargs.items() if k != "pubkey_arg"}
+    if kwargs.get("pubkey_arg"):
+        mcp_kwargs["pubkey"] = str(pub)
+    mcp_res = json.loads(verify_amber_run(str(amber["art"]), run_id=run_id, bundle=".amber", **mcp_kwargs))
+    assert mcp_res["verified"] is False
+    assert expected_msg in mcp_res["error"]
