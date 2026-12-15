@@ -2381,7 +2381,10 @@ help_md = """Document members with elevated access.
 
 [controls."OSPS-GV-01.01".locator]
 project_path = "governance.governance_doc"
-discover = ["GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", ".github/CODEOWNERS"]
+discover = [
+    "GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", ".github/CODEOWNERS",
+    "MAINTAINERS", "docs/MAINTAINERS.md", ".github/MAINTAINERS.md", "docs/CODEOWNERS",
+]
 kind = "file"
 
 [controls."OSPS-GV-01.01".locator.llm_hints]
@@ -3688,7 +3691,11 @@ help_md = """Enable automated dependency scanning.
 
 [controls."OSPS-VM-05.03".locator]
 project_path = "ci.github.dependabot"
-discover = [".github/dependabot.yml", ".github/dependabot.yaml", "renovate.json", ".renovaterc"]
+discover = [
+    ".github/dependabot.yml", ".github/dependabot.yaml", "renovate.json", ".renovaterc",
+    "renovate.json5", ".github/renovate.json", ".github/renovate.json5",
+    ".renovaterc.json", ".renovaterc.json5",
+]
 kind = "file"
 
 [[controls."OSPS-VM-05.03".passes]]
