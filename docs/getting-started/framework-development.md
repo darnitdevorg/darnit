@@ -4,7 +4,7 @@ This guide covers the darnit core framework architecture and how to contribute t
 
 ## Package Structure
 
-The project is a monorepo with three packages:
+The project is a monorepo with eight packages:
 
 ```mermaid
 graph TD
@@ -22,6 +22,7 @@ graph TD
 ```
 
 ```
+```
 packages/
 ├── darnit/                  # Core framework
 │   └── src/darnit/
@@ -34,15 +35,18 @@ packages/
 ├── darnit-baseline/         # OpenSSF Baseline implementation
 │   └── src/darnit_baseline/
 │       ├── attestation/     # In-toto attestation support
-│       ├── config/          # Project context configuration
 │       ├── formatters/      # Output formatting (Markdown, JSON, SARIF)
 │       ├── remediation/     # Remediation orchestration
-│       ├── rules/           # SARIF rule definitions (from TOML)
+│       ├── templates/       # Remediation file templates
 │       └── threat_model/    # Threat model generation
 │
+├── darnit-amber/            # Scientific reproducibility checks
+├── darnit-csl/              # Community Specification License (CSL 1.0) compliance
+├── darnit-gittuf/           # gittuf policy checks
+├── darnit-hello/            # Minimal worked example of a plugin
+├── darnit-reproducibility/  # Transitional package, now darnit-amber
 └── darnit-testchecks/       # Test implementation (for testing)
 ```
-
 ## Separation Rules
 
 The most important architectural rule in darnit:
