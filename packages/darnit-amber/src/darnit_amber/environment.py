@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import posixpath
 import re
 import shlex
 import shutil
@@ -35,6 +36,11 @@ _SITE = re.compile(r"^(?P<site>.*/(?:site|dist)-packages)/(?P<rel>.+)$")
 _STDLIB = re.compile(r"/lib/python(?P<ver>\d+\.\d+)/")
 
 
+def _normalize_trace_path(path: str) -> str:
+    """Normalize a traced path with POSIX separators so lock matching is host-independent."""
+    return posixpath.normpath(path.replace("\\", "/"))
+
+
 def traced_files(command_run: dict[str, Any], checkout: Path | None = None) -> dict[str, str]:
     """Path -> sha256 of every file a traced process opened or ran (running a program is not opening it)."""
     files: dict[str, str] = {}
@@ -45,9 +51,9 @@ def traced_files(command_run: dict[str, Any], checkout: Path | None = None) -> d
         for path, digest in [*opened, program]:
             if not path or not (digest or {}).get("sha256"):
                 continue
-            if checkout is not None and not path.startswith("/"):
+            if checkout is not None and not path.startswith("/") and not Path(path).is_absolute():
                 path = str(checkout / path)
-            files.setdefault(os.path.normpath(path), digest["sha256"])
+            files.setdefault(_normalize_trace_path(path), digest["sha256"])
     return files
 
 
@@ -94,12 +100,16 @@ def _resolve_python(paths: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
         cfg = Path(path).read_text(errors="replace")
         version = re.search(r"^version(?:_info)?\s*=\s*([0-9][0-9.]*)", cfg, re.M)
         home = re.search(r"^home\s*=\s*(.+)$", cfg, re.M)
-        root = str(Path(home[1].strip()).parent) if home else "/usr"
+        root = Path(home[1].strip()).parent.as_posix() if home else "/usr"
 
         # A distribution's interpreter is installed by its package (dpkg); any other one by uv, from the version.
         system = root in ("/usr", "/usr/local", "/")
-        interpreter |= {"version": version[1] if version else None, "venv": str(Path(path).parent), "system": system}
-        interpreter_files = () if system else (root + "/",)
+        interpreter |= {
+            "version": version[1] if version else None,
+            "venv": Path(path).parent.as_posix(),
+            "system": system,
+        }
+        interpreter_files = () if system else (root.rstrip("/") + "/",)
         claimed.add(path)
 
     # Sort the rest: files under a site-packages directory, and files of the interpreter itself.
@@ -168,7 +178,7 @@ def build_lock(command_run: dict[str, Any], checkout: Path, exclude: set[str], e
     # Offer the outside files to each resolver, by their real path: a venv's bin/python is the interpreter.
     left: dict[str, list[str]] = {}  # real path -> the traced paths that lead to it
     for path in sorted(outside):
-        left.setdefault(os.path.realpath(path), []).append(path)
+        left.setdefault(Path(os.path.realpath(path)).as_posix(), []).append(path)
     sources = []
     for resolver in RESOLVERS:
         found, claimed = resolver(sorted(left))
