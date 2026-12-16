@@ -1,0 +1,6 @@
+[fixture]
+description = "LICENSE.txt holds the full BSD-3-Clause text, copied from pallets/flask (#1109)"
+
+[labels."OSPS-LE-03.01"]
+expected = "PASS"
+why = "The complete BSD-3-Clause license text is in the root LICENSE.txt file."

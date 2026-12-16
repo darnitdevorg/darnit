@@ -1847,12 +1847,16 @@ use_locator = true
 
 # Existence requirement (feature 041): license grant language in the
 # license file concludes PASS. The file_exists step above does not, since
-# a LICENSE that says only TODO is not a license.
+# a LICENSE that says only TODO is not a license. BSD texts say
+# "Redistribution(s)" and ISC/0BSD say "... is hereby granted", so the
+# phrases are stems that also cover them. The two lookaheads require two
+# *different* phrases: min_matches counts occurrences, so one word repeated
+# ("redistribution ... redistribution") must not be enough.
 [[controls."OSPS-LE-03.01".passes]]
 handler = "regex"
 file = "$FOUND_FILE"
-pattern = '(?i)(licensed under|permission is hereby granted|redistribute|subject to the terms|provided "as is"|without warranty)'
-min_matches = 2
+pattern = '(?is)\A(?=.*?(licensed under|hereby granted|redistribut|subject to the terms|"as is"|without warrant))(?=.*?(?!\1)(?:licensed under|hereby granted|redistribut|subject to the terms|"as is"|without warrant))'
+min_matches = 1
 existence = true
 
 [[controls."OSPS-LE-03.01".passes]]
