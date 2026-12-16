@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "darnit-testkit"
+version = "0.1.0"
+description = "Framework-neutral offline testing utilities for Darnit implementations"
+requires-python = ">=3.11"
+dependencies = [
+    "darnit-core>=0.1.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/darnit_testkit"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/darnit_testkit",
+    "README.md",
+]

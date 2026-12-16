@@ -2,7 +2,7 @@
 
 Runs a framework's controls against every fixture under the corpus root,
 offline and deterministically, and measures each step against the fixture's
-human labels. See ``README.md`` in this directory for the fixture format.
+human labels. See the package README at ``packages/darnit-testkit/README.md`` for the fixture format.
 
 Offline means: platform calls made through ``gh_api_with_status`` are served
 by ``RecordedGhApi`` from the fixture's ``[fixture.platform]`` recordings, and
@@ -37,11 +37,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tests.conftest_helpers import write_stand_in_tool
+from darnit_testkit.tools import write_stand_in_tool
 
-CORPUS_ROOT = Path(__file__).resolve().parent
 LABELS_FILE = "labels.toml"
-KNOWN_FALSE_PASS_FILE = CORPUS_ROOT / "known_false_pass.toml"
 EXPECTED_VALUES = ("PASS", "FAIL", "NOT_PASS", "N/A")
 OWNER = "corpus"
 BRANCH = "main"
@@ -315,15 +313,15 @@ def load_fixture(path: Path) -> Fixture:
     )
 
 
-def fixture_dirs(root: Path = CORPUS_ROOT) -> list[Path]:
+def fixture_dirs(root: Path) -> list[Path]:
     return sorted(p for p in root.iterdir() if p.is_dir() and (p / LABELS_FILE).is_file())
 
 
-def load_fixtures(root: Path = CORPUS_ROOT) -> list[Fixture]:
+def load_fixtures(root: Path) -> list[Fixture]:
     return [load_fixture(p) for p in fixture_dirs(root)]
 
 
-def corpus_version(root: Path = CORPUS_ROOT) -> str:
+def corpus_version(root: Path) -> str:
     """Digest over every fixture file and label, in path order."""
     digest = hashlib.sha256()
     files = sorted(
@@ -339,7 +337,7 @@ def corpus_version(root: Path = CORPUS_ROOT) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def load_known_false_pass(path: Path = KNOWN_FALSE_PASS_FILE) -> list[KnownFalsePass]:
+def load_known_false_pass(path: Path) -> list[KnownFalsePass]:
     if not path.is_file():
         return []
     data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -769,5 +767,5 @@ def gate(report: CorpusReport, known: list[KnownFalsePass]) -> tuple[list[Violat
     return unexpected, stale
 
 
-def run_corpus(framework: Framework, root: Path = CORPUS_ROOT) -> CorpusReport:
+def run_corpus(framework: Framework, root: Path) -> CorpusReport:
     return measure(framework, load_fixtures(root), corpus_version(root))

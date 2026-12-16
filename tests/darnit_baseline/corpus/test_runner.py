@@ -14,8 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
-
-from tests.darnit_baseline.corpus.runner import (
+from darnit_testkit.corpus import (
     CorpusError,
     Framework,
     KnownFalsePass,
@@ -237,7 +236,7 @@ def test_stand_in_tool_writer_needs_no_monkeypatch(tmp_path: Path) -> None:
     """The runner and tests share one stand-in writer; the runner has no monkeypatch (044 review)."""
     import subprocess
 
-    from tests.conftest_helpers import write_stand_in_tool
+    from darnit_testkit.tools import write_stand_in_tool
 
     tool = write_stand_in_tool(tmp_path, "corpus-tool", stdout='{"ok": true}', exit_code=3)
     run = subprocess.run([str(tool)], capture_output=True, text=True, timeout=30, check=False)

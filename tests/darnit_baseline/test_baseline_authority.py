@@ -7,14 +7,10 @@ for ``openssf-baseline`` with an empty allowlist (SC-001).
 
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
 
-from darnit.config import load_controls_from_framework, load_framework_config
-from darnit.config.control_loader import load_controls_from_effective
-from darnit.config.merger import load_effective_config_by_name
-from darnit.core.discovery import get_implementation, register_implementation_handlers
-from darnit.sieve.handler_registry import effective_outcomes, get_sieve_handler_registry
-from tests.darnit_baseline.corpus.runner import (
+import pytest
+from darnit_testkit.corpus import (
     CorpusReport,
     gate,
     load_framework,
@@ -22,7 +18,15 @@ from tests.darnit_baseline.corpus.runner import (
     run_corpus,
 )
 
+from darnit.config import load_controls_from_framework, load_framework_config
+from darnit.config.control_loader import load_controls_from_effective
+from darnit.config.merger import load_effective_config_by_name
+from darnit.core.discovery import get_implementation, register_implementation_handlers
+from darnit.sieve.handler_registry import effective_outcomes, get_sieve_handler_registry
+
 FRAMEWORK = "openssf-baseline"
+CORPUS_ROOT = Path(__file__).resolve().parent / "corpus"
+KNOWN_FALSE_PASS_FILE = CORPUS_ROOT / "known_false_pass.toml"
 EXISTENCE_CONTROLS = {"OSPS-LE-03.01", "OSPS-QA-02.01", "OSPS-QA-05.01", "OSPS-QA-05.02"}
 PRESENCE_OR_PATTERN = {"file_exists", "regex", "pattern"}
 
@@ -97,7 +101,7 @@ def test_no_exec_step_calls_the_platform_api(controls: list) -> None:
 
 @pytest.fixture(scope="module")
 def report() -> CorpusReport:
-    return run_corpus(load_framework(FRAMEWORK))
+    return run_corpus(load_framework(FRAMEWORK), CORPUS_ROOT)
 
 
 def test_corpus_has_zero_false_pass(report: CorpusReport) -> None:
@@ -105,7 +109,7 @@ def test_corpus_has_zero_false_pass(report: CorpusReport) -> None:
 
 
 def test_known_false_pass_list_is_empty_for_baseline(report: CorpusReport) -> None:
-    known = [k for k in load_known_false_pass() if k.framework == FRAMEWORK]
+    known = [k for k in load_known_false_pass(KNOWN_FALSE_PASS_FILE) if k.framework == FRAMEWORK]
     assert not known
     unexpected, stale = gate(report, known)
     assert not unexpected and not stale

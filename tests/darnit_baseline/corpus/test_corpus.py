@@ -8,9 +8,10 @@ occurs.
 
 from __future__ import annotations
 
-import pytest
+from pathlib import Path
 
-from tests.darnit_baseline.corpus.runner import (
+import pytest
+from darnit_testkit.corpus import (
     CorpusReport,
     fixture_dirs,
     gate,
@@ -20,20 +21,22 @@ from tests.darnit_baseline.corpus.runner import (
 )
 
 FRAMEWORK = "openssf-baseline"
+CORPUS_ROOT = Path(__file__).resolve().parent
+KNOWN_FALSE_PASS_FILE = CORPUS_ROOT / "known_false_pass.toml"
 
 
 @pytest.fixture(scope="module")
 def report() -> CorpusReport:
-    return run_corpus(load_framework(FRAMEWORK))
+    return run_corpus(load_framework(FRAMEWORK), CORPUS_ROOT)
 
 
 def test_no_unexpected_false_pass(report: CorpusReport) -> None:
-    unexpected, _stale = gate(report, load_known_false_pass())
+    unexpected, _stale = gate(report, load_known_false_pass(KNOWN_FALSE_PASS_FILE))
     assert not unexpected, "false PASS on the corpus:\n" + "\n".join(v.describe() for v in unexpected)
 
 
 def test_known_false_pass_list_only_shrinks(report: CorpusReport) -> None:
-    _unexpected, stale = gate(report, load_known_false_pass())
+    _unexpected, stale = gate(report, load_known_false_pass(KNOWN_FALSE_PASS_FILE))
     assert not stale, "remove entries that no longer occur from known_false_pass.toml:\n" + "\n".join(
         f"{k.framework} {k.control_id} step {k.step_index} ({k.handler}) on '{k.fixture}'" for k in stale
     )
@@ -53,7 +56,7 @@ def test_labels_name_framework_controls(report: CorpusReport) -> None:
 
 def test_every_fixture_is_measured(report: CorpusReport) -> None:
     measured = {c.fixture for c in report.controls}
-    missing = sorted(p.name for p in fixture_dirs() if p.name not in measured)
+    missing = sorted(p.name for p in fixture_dirs(CORPUS_ROOT) if p.name not in measured)
     assert not missing, f"fixtures with no measured control: {missing}"
 
 
