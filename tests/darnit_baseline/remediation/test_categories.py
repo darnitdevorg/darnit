@@ -39,6 +39,18 @@ def test_empty_scope_does_not_claim_all_controls_passing() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"allowed_ids": set()}, {"profile_ids": set()}],
+)
+def test_empty_audit_results_do_not_claim_all_controls_passing(kwargs: dict[str, set[str]]) -> None:
+    report = _format_no_failures_report([], **kwargs)
+
+    assert "all controls are passing" not in report.markdown
+    assert "no controls were verified as passing" in report.markdown
+
+
+@pytest.mark.unit
 def test_remediate_unknown_category_returns_error_without_running_audit(tmp_path: Path) -> None:
     with (
         patch(
