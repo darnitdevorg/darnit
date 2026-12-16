@@ -2143,7 +2143,7 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
-- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results (assuming no commit change)
+- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results only while scope and TTL match, HEAD is unchanged, and both cached and current working trees are clean
 - **AND** audit failure (exception before completing) SHALL NOT write to the cache
 - **AND** a post-remediation re-check (`run_sieve_audit(controls=..., write_cache=False)`, section 15.5) SHALL NOT write to the cache
 
@@ -2152,6 +2152,11 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - **THEN** they SHALL extract only controls with `status == "FAIL"`
 - **AND** controls with `status == "WARN"` SHALL NOT be remediated (WARN means automated verification was inconclusive, not that the control is non-compliant)
 - **AND** controls with `status == "PASS"` SHALL NOT be remediated
+
+Retained pending-question snapshots MAY accept matching dirty states via
+`read_audit_cache(require_clean=False)` only when the consumer independently
+validates checkout and confirmation content digests before using results.
+This exception does not apply to reusable full audits.
 
 #### Requirement: The cache envelope records the audit's scope
 - **WHEN** `write_audit_cache()` is called

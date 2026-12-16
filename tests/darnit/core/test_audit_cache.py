@@ -210,6 +210,21 @@ class TestStalenessDetection:
         assert read_audit_cache(str(temp_git_repo)) is None
 
     @pytest.mark.unit
+    def test_digest_validating_caller_can_read_dirty_snapshot(
+        self, temp_git_repo: Path, sample_results, sample_summary
+    ):
+        dirty_file = temp_git_repo / "untracked.txt"
+        dirty_file.write_text("dirty")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is not None
+        # The opt-out still enforces scope, TTL and clean/dirty transitions.
+        assert read_audit_cache(str(temp_git_repo), require_clean=False, expected_framework="other") is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False, ttl_seconds=-1) is None
+        dirty_file.unlink()
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is None
+
+    @pytest.mark.unit
     def test_stale_when_tree_becomes_clean(self, temp_git_repo: Path, sample_results, sample_summary):
         # Make tree dirty, then write cache
         dirty_file = temp_git_repo / "dirty.txt"
@@ -234,11 +249,12 @@ class TestStalenessDetection:
     def test_cache_miss_when_git_status_fails(self, temp_git_repo: Path, sample_results, sample_summary):
         (temp_git_repo / "dirty.txt").write_text("changed")
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
-        assert read_audit_cache(str(temp_git_repo)) is not None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is not None
 
         (temp_git_repo / ".git" / "index").write_bytes(b"invalid index")
         assert _get_head_commit(str(temp_git_repo)) is not None
         assert read_audit_cache(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is None
 
     @pytest.mark.unit
     def test_cache_written_with_unknown_state_stays_a_miss(
@@ -256,6 +272,7 @@ class TestStalenessDetection:
         index.write_bytes(original)
         assert _is_working_tree_dirty(str(temp_git_repo)) is True
         assert read_audit_cache(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is None
 
 
 class TestNonGitRepo:
@@ -279,6 +296,23 @@ class TestNonGitRepo:
 
 class TestCorruptionHandling:
     """Tests for corrupt/invalid cache files."""
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("dirty_state", [None, "missing", 0])
+    def test_invalid_dirty_metadata_is_a_miss(
+        self, temp_git_repo: Path, sample_results, sample_summary, dirty_state
+    ):
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        cache_path = _get_cache_dir(str(temp_git_repo)) / CACHE_FILENAME
+        data = json.loads(cache_path.read_text())
+        if dirty_state == "missing":
+            del data["commit_dirty"]
+        else:
+            data["commit_dirty"] = dirty_state
+        cache_path.write_text(json.dumps(data))
+
+        assert read_audit_cache(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is None
 
     @pytest.mark.unit
     def test_corrupt_json(self, temp_git_repo: Path):
