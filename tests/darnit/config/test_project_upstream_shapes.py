@@ -1,5 +1,6 @@
 """A project.yaml in the current upstream CNCF format is read, not rejected (#498)."""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,11 @@ schema_version: "1.0.0"
 slug: widget
 name: widget
 description: A widget
+maturity_log:
+  - phase: sandbox
+    date: 2026-03-18T14:41:43Z
+  - phase: incubating
+    date: "2026-11-02T03:31:40Z"
 repositories:
   - url: https://github.com/acme/widget
     primary: true
@@ -45,6 +51,7 @@ def test_upstream_shapes_are_read(tmp_path: Path) -> None:
     config = files.config
     assert config.repositories == ["https://github.com/acme/widget", "https://github.com/acme/widget-docs"]
     assert config.project_lead == "alice"
+    assert [entry.date for entry in config.maturity_log] == [date(2026, 3, 18), date(2026, 11, 2)]
     assert config.package_managers == {"docker": "ghcr.io/acme/widget", "pypi": "widget"}
     assert config.get_path("security", "policy") == "SECURITY.md"
 

@@ -13,7 +13,7 @@ Reference:
     - OpenSSF Baseline: https://baseline.openssf.org/
 """
 
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 from typing import Any
 
@@ -137,6 +137,14 @@ class MaturityEntry(BaseModel):
     issue: str | None = None  # URL to maturity issue
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def _date_only(cls, value: Any) -> Any:
+        """Upstream writes these dates as timestamps (#498)."""
+        if isinstance(value, str) and "T" in value:
+            value = datetime.fromisoformat(value)
+        return value.date() if isinstance(value, datetime) else value
 
 
 class Audit(BaseModel):
