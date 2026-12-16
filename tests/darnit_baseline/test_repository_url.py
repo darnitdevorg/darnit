@@ -40,6 +40,7 @@ class TestRepositoryUrl:
     def test_gitlab_remote_keeps_host_and_subgroup(self, tmp_path: Path) -> None:
         repo = _checkout(tmp_path, origin="git@gitlab.com:group/sub/proj.git")
         detected = _detect_repository(repo)
+        assert detected == ("", "checkout", "gitlab.com/group/sub/proj")
         owner, name, _identity = detected
         assert _repository_url(None, owner, name, detected) == "https://gitlab.com/group/sub/proj"
 
@@ -74,6 +75,33 @@ class TestRepositoryUrl:
     def test_no_remote_falls_back_to_the_directory_name(self, tmp_path: Path) -> None:
         repo = _checkout(tmp_path)
         assert _detect_repository(repo) == ("", "checkout", None)
+
+
+@pytest.mark.unit
+def test_gitlab_audit_report_names_the_checkout_and_keeps_the_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A GitLab origin is not rendered as an empty owner/repo, and its URL is kept."""
+    repo = _checkout(tmp_path, origin="git@gitlab.com:group/sub/proj.git")
+    summary = {"PASS": 0, "FAIL": 0, "WARN": 0, "PENDING": 0, "N/A": 0, "ERROR": 0, "total": 0}
+    seen: dict[str, str | None] = {}
+    real_url = tools._repository_url
+
+    def record_url(*args, **kwargs):
+        url = real_url(*args, **kwargs)
+        seen["url"] = url
+        return url
+
+    monkeypatch.setattr(tools, "_repository_url", record_url)
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", lambda **_kwargs: ([], summary))
+    monkeypatch.setattr("darnit.tools.audit.calculate_compliance", lambda *_args, **_kwargs: {})
+
+    report = tools.audit_openssf_baseline(local_path=str(repo), level=1)
+
+    assert seen["url"] == "https://gitlab.com/group/sub/proj"
+    assert "**Repository:** checkout" in report
+    assert "**Repository:** /" not in report
+    assert "**Repository:** /checkout" not in report
 
 
 @pytest.mark.unit
