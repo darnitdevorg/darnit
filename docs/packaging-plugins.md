@@ -353,6 +353,7 @@ Composition keeps you upgrade-current on upstream changes (their pass logic and 
 
 ## See also
 
+- [Handler Authoring Guide](HANDLER_AUTHORING.md) -- Writing custom handlers and [how control results are concluded](HANDLER_AUTHORING.md#8-how-control-results-are-concluded)
 - [Project constitution](../.specify/memory/constitution.md) — TOML-First Architecture, Plugin Separation rules
 - [`CLAUDE.md`](../CLAUDE.md) — project-wide development guidelines
 - [`docs/install/pypi.md`](install/pypi.md) — Trusted Publishing + Sigstore signing setup
