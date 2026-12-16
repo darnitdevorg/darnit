@@ -51,6 +51,15 @@ spec_version = "1.0"
 """
 
 
+def test_load_framework_config_rejects_template_directory(tmp_path):
+    (tmp_path / "templates").mkdir()
+    config_file = tmp_path / "framework.toml"
+    config_file.write_text(_NAMED_FRAMEWORK.format(name="test") + '\n[templates.readme]\nfile = "templates/"\n')
+
+    with pytest.raises(ValueError, match="Template 'readme'.*'templates/'.*regular file"):
+        load_framework_config(config_file)
+
+
 def test_load_framework_config_rereads_a_rewrite_with_the_same_mtime(tmp_path):
     """A rewrite is picked up even when the file keeps its mtime and size."""
     config_file = tmp_path / "framework.toml"
