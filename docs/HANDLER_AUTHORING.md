@@ -3,7 +3,10 @@
 This guide is the shortest path from "I need a new control" to "I have a
 working control and a handler I can test." It complements
 [`docs/IMPLEMENTATION_GUIDE.md`](./IMPLEMENTATION_GUIDE.md), which covers the
-full plugin lifecycle in more detail.
+full plugin lifecycle in more detail, and
+[`docs/plugin-authoring/control-conclusions.md`](./plugin-authoring/control-conclusions.md),
+which explains how step outcomes, ceilings, promotions, `when`-based `N/A`, and
+artifact tools work.
 
 Use this guide when you are:
 
@@ -278,7 +281,16 @@ Guidelines for custom handlers:
 
 - Read all handler-specific values from `config`.
 - Read repository state from `context.local_path`.
-- Return `PASS`, `FAIL`, `INCONCLUSIVE`, or `ERROR` explicitly.
+- Return `PASS`, `FAIL`, `WARN`, `INCONCLUSIVE`, or `ERROR` explicitly:
+  - Return `WARN` only when the handler read the evidence and **determined it is
+    insufficient to pass** (it concludes under `"fail"` permission). Never return
+    `WARN` for "I am unsure" — return `INCONCLUSIVE` instead so later steps
+    still run.
+  - Return `ERROR` (with `error_class`) when the handler could not measure.
+  - Never return an `N/A` outcome from a handler; `N/A` comes from `when`
+    clauses on project context.
+  - See [`docs/plugin-authoring/control-conclusions.md`](./plugin-authoring/control-conclusions.md)
+    for all five outcomes and how controls conclude `WARN`.
 - Put data that later passes may need into `evidence`.
 - Keep messages short and specific enough for audit output.
 
@@ -311,7 +323,9 @@ def register_handlers(self) -> None:
 only (unless a TOML step records a `promotion`), and a control that nothing else
 concludes ends as WARN. Steps that decide from file presence or text register
 `{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
-step measures the whole requirement, such as a platform API call.
+step measures the whole requirement, such as a platform API call. See
+[`docs/plugin-authoring/control-conclusions.md`](./plugin-authoring/control-conclusions.md)
+for `existence = true`, `concludes`, and earning a corpus-backed `promotion`.
 
 The README check above reads text, so it can fail a control but not pass it. A README
 that looks fine goes on to the `manual` step.
@@ -430,6 +444,8 @@ custom logic.
 
 These files are the best companions while authoring handlers:
 
+- `docs/plugin-authoring/control-conclusions.md` -- outcomes, ceilings,
+  promotions, empty scans, `N/A` context keys, and artifact-producing tools
 - `docs/IMPLEMENTATION_GUIDE.md`
 - `CLAUDE.md` sections `Sieve Pattern` and `TOML Schema Features`
 - `packages/darnit-hello/` -- the minimal plugin template

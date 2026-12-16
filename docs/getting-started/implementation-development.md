@@ -50,7 +50,7 @@ description = "Workflows handle untrusted inputs safely"
 when = { ci_provider = "github" }
 ```
 
-The `when` keys are matched against project context from `.project/project.yaml`.
+The `when` keys are matched against resolved project context (auto-detected `auto_detect = true` keys or confirmed keys). Missing or unknown keys do not skip a control. See [How a Control's Result Is Concluded](../plugin-authoring/control-conclusions.md#4-making-a-control-na-detected-context-and-when) for adding a detected context key that makes a control `N/A`.
 
 ## Pass Types
 
@@ -227,7 +227,10 @@ def register_handlers(self):
 only (unless a TOML step records a `promotion`), and a control that nothing else
 concludes ends as WARN. Steps that decide from file presence or text register
 `{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
-step measures the whole requirement, such as a platform API call.
+step measures the whole requirement, such as a platform API call. For worked
+examples of ceilings, `existence = true`, `concludes`, corpus-backed
+`promotion`, and why empty scans do not conclude `PASS` or `N/A`, see
+[How a Control's Result Is Concluded](../plugin-authoring/control-conclusions.md).
 
 Then reference in TOML:
 
@@ -241,10 +244,13 @@ file_extensions = [".py", ".js"]   # → config["file_extensions"]
 
 | Status | Meaning | When to use |
 |--------|---------|-------------|
-| `PASS` | Control satisfied | Positively verified compliance |
-| `FAIL` | Control NOT satisfied | Positively verified non-compliance |
-| `INCONCLUSIVE` | Cannot determine | Let the next handler try |
-| `ERROR` | Handler malfunction | Your handler broke (not the control) |
+| `PASS` | Control satisfied | Positively verified compliance (concludes only when `"pass"` is in the step's effective set) |
+| `FAIL` | Control NOT satisfied | Positively verified non-compliance (concludes only when `"fail"` is in the step's effective set) |
+| `WARN` | Determined insufficient to pass | Handler read the evidence and determined it is not enough (concludes under `"fail"` permission; never use for "unsure") |
+| `INCONCLUSIVE` | Cannot determine | Handler is unsure or gathered partial signals; let the next handler try |
+| `ERROR` | Handler malfunction | Measurement failed (missing tool, auth, timeout); set `error_class`, never concludes |
+
+See [How a Control's Result Is Concluded](../plugin-authoring/control-conclusions.md#1-the-five-outcomes-and-when-a-control-ends-warn) for when a control ends `WARN` and how artifacts are exported without writing during audits.
 
 ## Entry Point Configuration
 
@@ -300,6 +306,7 @@ The OpenSSF Baseline implementation (`packages/darnit-baseline/`) is the canonic
 
 ## Next Steps
 
+- [How a Control's Result Is Concluded](../plugin-authoring/control-conclusions.md) — Outcomes, ceilings, `promotion`, empty scans, `when`-based `N/A`, and artifact tools
 - [CEL Reference](cel-reference.md) — CEL expression syntax and pitfalls
 - [Tutorial: Add a New Control](../tutorials/add-new-control.md) — Step-by-step walkthrough
 - [Tutorial: Create a New Implementation](../tutorials/create-new-implementation.md) — Build a plugin from scratch

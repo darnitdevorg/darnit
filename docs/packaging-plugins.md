@@ -354,6 +354,7 @@ Composition keeps you upgrade-current on upstream changes (their pass logic and 
 ## See also
 
 - [Project constitution](../.specify/memory/constitution.md) — TOML-First Architecture, Plugin Separation rules
+- [`docs/plugin-authoring/control-conclusions.md`](plugin-authoring/control-conclusions.md) — outcomes, ceilings, `promotion`, empty scans, `when`-based `N/A`, and artifact tools
 - [`CLAUDE.md`](../CLAUDE.md) — project-wide development guidelines
 - [`docs/install/pypi.md`](install/pypi.md) — Trusted Publishing + Sigstore signing setup
 - [Agent Skills standard](https://agentskills.io) — the open standard for skills (separate from darnit plugins, but related when packaging skills that interact with darnit)
