@@ -25,7 +25,10 @@ class TestBuildAssessmentPredicate:
 
     @pytest.mark.unit
     def test_assessor_info(self, sample_results):
-        """Test assessor information is correct."""
+        """Test assessor information is derived from package metadata."""
+        from importlib.metadata import metadata as get_package_metadata
+        from importlib.metadata import version as get_package_version
+
         predicate = build_assessment_predicate(
             owner="testorg",
             repo="testrepo",
@@ -37,11 +40,20 @@ class TestBuildAssessmentPredicate:
             adapters_used=["builtin"]
         )
 
-        from importlib.metadata import version as get_package_version
+        pkg_urls = dict(
+            entry.split(",", 1)
+            for entry in (get_package_metadata("darnit-baseline").get_all("Project-URL") or [])
+            if "," in entry
+        )
+        expected_uri = pkg_urls["Homepage"].strip()
 
         assert predicate["assessor"]["name"] == "openssf-baseline"
         assert predicate["assessor"]["version"] == get_package_version("darnit-baseline")
-        assert predicate["assessor"]["uri"] == "https://github.com/darnitdevorg/darnit"
+        assert predicate["assessor"]["uri"] == expected_uri
+        assert predicate["assessor"]["components"] == {
+            "darnit-core": get_package_version("darnit-core"),
+            "darnit-baseline": get_package_version("darnit-baseline"),
+        }
 
     @pytest.mark.unit
     def test_baseline_info(self, sample_results):
@@ -307,3 +319,88 @@ class TestBuildAssessmentPredicate:
         assert predicate["summary"]["total_controls"] == 0
         assert predicate["summary"]["passed"] == 0
         assert predicate["controls"] == []
+
+    @pytest.mark.unit
+    def test_provenance_preserved_over_current_config(self, sample_results):
+        """Cached/captured Provenance on AuditResult overrides current config."""
+        from darnit.core.models import Provenance
+
+        captured = Provenance(
+            spec_name="OSPS",
+            spec_version="OSPS v2025.10.10",
+            spec_url="https://baseline.openssf.org/versions/2025-10-10",
+            assessor_name="openssf-baseline",
+            assessor_uri="https://example.org/darnit-fork",
+            core_version="0.9.0",
+            implementation_version="0.8.0",
+        )
+        predicate = build_assessment_predicate(
+            owner="testorg",
+            repo="testrepo",
+            commit="abc123",
+            ref="main",
+            level=3,
+            results=sample_results,
+            project_config=None,
+            adapters_used=["builtin"],
+            provenance=captured,
+        )
+
+        assert predicate["baseline"]["version"] == "2025.10.10"
+        assert predicate["baseline"]["specification"] == "https://baseline.openssf.org/versions/2025-10-10"
+        assert predicate["assessor"]["uri"] == "https://example.org/darnit-fork"
+        assert predicate["assessor"]["components"] == {
+            "darnit-core": "0.9.0",
+            "darnit-baseline": "0.8.0",
+        }
+
+    @pytest.mark.unit
+    def test_signing_refuses_incomplete_provenance(self, sample_results):
+        """Signing must fail loudly when provenance contains 'unknown' fields."""
+        import json
+
+        from darnit.core.models import AuditResult, Provenance
+        from darnit_baseline.attestation.generator import generate_attestation_from_results
+
+        incomplete = Provenance(
+            spec_name="OSPS",
+            spec_version="OSPS v2026.02.19",
+            spec_url="https://baseline.openssf.org/versions/2026-02-19",
+            assessor_name="openssf-baseline",
+            assessor_uri="",
+            core_version="unknown",
+            implementation_version="0.1.1",
+        )
+        audit = AuditResult(
+            owner="testorg",
+            repo="testrepo",
+            local_path="/tmp/test",
+            level=3,
+            default_branch="main",
+            all_results=sample_results,
+            commit="abc123",
+            provenance=incomplete,
+        )
+
+        raw = generate_attestation_from_results(audit, sign=True)
+        payload = json.loads(raw)
+        assert "error" in payload
+        assert "incomplete provenance metadata" in payload["error"]
+        assert "unsigned_statement" in payload
+
+    @pytest.mark.unit
+    def test_attestation_install_hint_matches_pyproject_extra(self):
+        """The extra named in ATTESTATION_INSTALL_HINT exists in darnit-core pyproject.toml."""
+        import tomllib
+        from pathlib import Path
+
+        from darnit_baseline.attestation.signing import (
+            ATTESTATION_DISTRIBUTION,
+            ATTESTATION_INSTALL_HINT,
+        )
+
+        pyproject = Path(__file__).resolve().parents[3] / "packages" / "darnit" / "pyproject.toml"
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        assert data["project"]["name"] == ATTESTATION_DISTRIBUTION
+        assert "attestation" in data["project"]["optional-dependencies"]
+        assert f"{ATTESTATION_DISTRIBUTION}[attestation]" in ATTESTATION_INSTALL_HINT

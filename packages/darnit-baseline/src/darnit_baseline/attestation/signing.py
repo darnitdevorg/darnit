@@ -11,6 +11,9 @@ from darnit.core.logging import get_logger
 
 logger = get_logger("attestation.signing")
 
+ATTESTATION_DISTRIBUTION = "darnit-core"
+ATTESTATION_INSTALL_HINT = f"pip install {ATTESTATION_DISTRIBUTION}[attestation]"
+
 # Optional imports for attestation support
 try:
     import hashlib
@@ -73,7 +76,7 @@ def sign_attestation(
     """
     if not ATTESTATION_AVAILABLE:
         raise RuntimeError(
-            "Attestation signing requires optional dependencies. Install with: pip install darnit-core[attestation]"
+            f"Attestation signing requires optional dependencies. Install with: {ATTESTATION_INSTALL_HINT}"
         )
 
     # Create sigstore-compatible subject

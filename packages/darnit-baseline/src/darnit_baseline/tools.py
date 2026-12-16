@@ -121,6 +121,7 @@ def _build_audit_result(
 ):
     """Assemble an AuditResult from sieve audit output for SARIF/attestation."""
     from darnit.core.models import AuditResult
+    from darnit.tools.audit import build_provenance
     from darnit_baseline.attestation import get_git_commit, get_git_ref
 
     return AuditResult(
@@ -135,6 +136,9 @@ def _build_audit_result(
         commit=get_git_commit(str(repo_path)),
         ref=get_git_ref(str(repo_path)),
         repository_url=repository_url,
+        provenance=build_provenance(
+            "openssf-baseline", implementation_package="darnit-baseline"
+        ),
     )
 
 
