@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
+- Reloading a framework now reports a missing template file even when the framework TOML is unchanged (fixes #1212).
 
 ## [0.2.0] - 2026-12-23
 

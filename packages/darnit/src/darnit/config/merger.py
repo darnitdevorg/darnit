@@ -21,7 +21,9 @@ See Also:
 
 import hashlib
 import os
+from contextlib import suppress
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -331,6 +333,17 @@ def _template_path(name: str, file: str, base_dir: Path, *, strict: bool) -> Pat
     return resolved
 
 
+def _template_files_present(config: FrameworkConfig, base_dir: Path) -> bool:
+    files = [base_dir / template.file for template in config.templates.values() if template.file]
+    # Baseline keeps dozens of templates together. Bound the scan in large folders
+    # and check any names we couldn't list individually.
+    found: set[str] = set()
+    if len(files) > 1 and len({str(file.parent) for file in files}) == 1:
+        with suppress(OSError), os.scandir(files[0].parent) as entries:
+            found = {entry.name for entry in islice(entries, len(files)) if entry.is_file(follow_symlinks=False)}
+    return all(file.name in found or file.is_file() for file in files)
+
+
 # Cache each parsed TOML, before composition. A flattened config also depends
 # on nested sources and the contents of their file-backed templates.
 _framework_config_cache: dict[Path, tuple[bytes, FrameworkConfig]] = {}
@@ -374,7 +387,12 @@ def _parse_framework_only(path: Path, *, use_cache: bool = False) -> FrameworkCo
         # An edit can leave both the timestamp and file size unchanged.
         digest = hashlib.sha256(contents).digest()
         cached = _framework_config_cache.get(resolved)
-        if cached is not None and cached[0] == digest and cached[1]._source_path == str(path):
+        if (
+            cached is not None
+            and cached[0] == digest
+            and cached[1]._source_path == str(path)
+            and _template_files_present(cached[1], path.parent)
+        ):
             return cached[1]
 
     data = tomllib.loads(contents.decode("utf-8"))
