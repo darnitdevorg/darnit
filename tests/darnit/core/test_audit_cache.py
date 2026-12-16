@@ -172,13 +172,57 @@ class TestStalenessDetection:
         assert read_audit_cache(str(temp_git_repo)) is None
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("change_kind", ["unstaged", "staged", "untracked"])
+    def test_dirty_cache_rejected_after_further_edits(
+        self, temp_git_repo: Path, sample_results, sample_summary, change_kind: str
+    ):
+        changed = temp_git_repo / "cache-input.txt"
+        changed.write_text("original")
+        if change_kind != "untracked":
+            subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "commit", "-m", "add cache input"],
+                cwd=temp_git_repo,
+                check=True,
+                capture_output=True,
+            )
+        changed.write_text("first edit")
+        if change_kind == "staged":
+            subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True, capture_output=True)
+
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        before = subprocess.check_output(["git", "status", "--porcelain"], cwd=temp_git_repo)
+        changed.write_text("second edit")
+        if change_kind == "staged":
+            subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True, capture_output=True)
+        after = subprocess.check_output(["git", "status", "--porcelain"], cwd=temp_git_repo)
+
+        assert before == after
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_digest_validating_caller_can_read_dirty_snapshot(
+        self, temp_git_repo: Path, sample_results, sample_summary
+    ):
+        dirty_file = temp_git_repo / "untracked.txt"
+        dirty_file.write_text("dirty")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is not None
+        # The opt-out still enforces scope, TTL and clean/dirty transitions.
+        assert read_audit_cache(str(temp_git_repo), require_clean=False, expected_framework="other") is None
+        assert read_audit_cache(str(temp_git_repo), require_clean=False, ttl_seconds=-1) is None
+        dirty_file.unlink()
+        assert read_audit_cache(str(temp_git_repo), require_clean=False) is None
+
+    @pytest.mark.unit
     def test_stale_when_tree_becomes_clean(self, temp_git_repo: Path, sample_results, sample_summary):
         # Make tree dirty, then write cache
         dirty_file = temp_git_repo / "dirty.txt"
         dirty_file.write_text("dirty")
 
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
-        assert read_audit_cache(str(temp_git_repo)) is not None
+        assert read_audit_cache(str(temp_git_repo)) is None
 
         # Clean up the tree (add + commit)
         subprocess.run(["git", "add", "."], cwd=temp_git_repo, capture_output=True, check=True)
