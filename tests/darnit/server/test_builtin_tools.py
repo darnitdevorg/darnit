@@ -1,4 +1,4 @@
-"""Tests for built-in tools (audit, remediate, list_controls).
+"""Tests for built-in tools (audit, list_controls).
 
 Tests the TOML-first architecture: built-in tools that work with any
 framework TOML without requiring Python implementation code.
