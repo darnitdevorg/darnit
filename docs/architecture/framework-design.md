@@ -100,6 +100,8 @@ A composite also takes the `[templates]` and `[context]` definitions of every so
 - A context key's `affects` lists SHALL be combined.
 - A source's `file =` template SHALL be read from the source's folder.
 
+Reloading a composite in the same process SHALL pick up changes to its direct and nested source TOMLs and inherited template files, even when the composite's own TOML is unchanged.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:

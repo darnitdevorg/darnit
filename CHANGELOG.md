@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
   (refs #525).
 - `load_framework_config` invalidates its cache when a framework file's contents change, not its mtime, so a file rewritten within one timestamp tick is no longer served stale.
+- Reloading a composite framework picks up changes to controls in nested plugins and to their template files without restarting Darnit or editing the top-level TOML (fixes #1127).
 - Threat-model reports now use forward slashes for Windows paths and match Opengrep findings to source files when a path starts with `./` or contains backslashes.
 - The threat model names the repository using the repository identity (`owner`
   and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and
