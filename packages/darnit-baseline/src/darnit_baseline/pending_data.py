@@ -67,6 +67,8 @@ def question_audit(local_path: str, target: str | None) -> dict | None:
             local_path, ttl_seconds=operator_config.config.cache.ttl_seconds,
             expected_framework="openssf-baseline", expected_level=3,
             expected_target=target, store=stores.cache, cache_key=key + ":pending-data",
+            # This snapshot is independently validated by both digests below.
+            require_clean=False,
         )
         if (
             cached

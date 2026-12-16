@@ -241,6 +241,7 @@ def read_audit_cache(
     local_path: str,
     ttl_seconds: int = 3600,
     *,
+    require_clean: bool = True,
     expected_framework: str | None = None,
     expected_level: int | None = None,
     expected_target: str | None | object = _UNSET,
@@ -254,6 +255,10 @@ def read_audit_cache(
     within the TTL, matches expected scope (framework, level, target),
     and its git commit matches the current repository with both the cached
     and current working trees clean.
+
+    Callers that independently validate content digests may set
+    ``require_clean=False`` to accept matching dirty states. Such callers
+    MUST validate those digests before using the returned results.
 
     Returns ``None`` on any mismatch, missing file, or corruption --
     callers should fall back to running a fresh audit. Never raises.
@@ -350,9 +355,9 @@ def read_audit_cache(
     # when both snapshots are clean (also fail closed for missing metadata).
     cached_dirty = data.get("commit_dirty")
     current_dirty = _is_working_tree_dirty(local_path)
-    if cached_dirty is not False or current_dirty:
+    if not isinstance(cached_dirty, bool) or cached_dirty != current_dirty or (require_clean and current_dirty):
         logger.debug(
-            "Audit cache requires clean trees: cached dirty=%s, current dirty=%s",
+            "Audit cache working-tree check failed: cached dirty=%s, current dirty=%s",
             cached_dirty,
             current_dirty,
         )
