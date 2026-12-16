@@ -428,6 +428,67 @@ def test_install_from_source_fails_when_executable_is_missing(tmp_path, monkeypa
     assert any("--from-source" in record.message for record in caplog.records)
 
 
+def _install_with(tmp_path, monkeypatch, frameworks, argv, allowed=None):
+    """Run `darnit install --mcp-only` with fake installed frameworks; return (exit code, entry or None)."""
+    from darnit.config.operator import loader
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    # The executable --from-source registers.
+    bin_dir = tmp_path / "venv" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / ("darnit.exe" if sys.platform == "win32" else "darnit")).write_text("")
+    monkeypatch.setattr(sys, "executable", str(bin_dir / "python"))
+    # What is installed: install's choice and require_registered_framework both read it.
+    monkeypatch.setattr("darnit.config.list_available_frameworks", lambda: list(frameworks))
+    monkeypatch.setattr("darnit.config.merger.list_available_frameworks", lambda: list(frameworks))
+    if allowed is not None:
+        config_dir = tmp_path / "operator"
+        config_dir.mkdir(mode=0o700)
+        (config_dir / "config.toml").write_text(f"schema_version = 1\n\n[plugins]\nallowed = {json.dumps(allowed)}\n")
+        (config_dir / "config.toml").chmod(0o600)
+        monkeypatch.setattr(loader, "user_config_dir", lambda: config_dir)
+    settings = tmp_path / ".claude.json"
+    code = main(["install", "--mcp-only", *argv])
+    entry = json.loads(settings.read_text())["mcpServers"]["darnit"] if settings.exists() else None
+    return code, entry
+
+
+@pytest.mark.parametrize(
+    ("frameworks", "argv", "args"),
+    [
+        # --from-source, no flag, no baseline: the only framework, as `darnit serve` picks.
+        (["gittuf"], ["--from-source"], ["serve", "--framework", "gittuf"]),
+        (["openssf-baseline", "amber"], ["--from-source", "--framework", "amber"], ["serve", "--framework", "amber"]),
+        # uvx: passed through to darnit-mcp.
+        ([], ["--framework", "gittuf"], ["--from", "darnit-mcp", "darnit", "serve", "--framework", "gittuf"]),
+    ],
+)
+def test_install_registers_the_chosen_framework(tmp_path, monkeypatch, frameworks, argv, args):
+    code, entry = _install_with(tmp_path, monkeypatch, frameworks, argv)
+
+    assert code == 0
+    assert entry["args"] == args
+
+
+@pytest.mark.parametrize(
+    ("frameworks", "argv", "allowed", "message"),
+    [
+        (["gittuf", "amber"], ["--from-source"], None, "Choose one with --framework"),
+        (["gittuf"], ["--from-source", "--framework", "nope"], None, "is not registered"),
+        ([], ["--framework", "./x.toml"], None, "is not a framework name"),
+        # The server reads the same plugins.allowed and would refuse it.
+        (["openssf-baseline", "gittuf"], ["--framework", "openssf-baseline"], ["gittuf"], "plugins.allowed"),
+    ],
+)
+def test_install_refuses_a_framework_it_cannot_serve(tmp_path, monkeypatch, caplog, frameworks, argv, allowed, message):
+    code, entry = _install_with(tmp_path, monkeypatch, frameworks, argv, allowed)
+
+    assert code == 1
+    assert entry is None
+    assert not (tmp_path / ".claude.json.bak").exists()
+    assert any(message in record.message for record in caplog.records)
+
+
 def _config(name="openssf-baseline"):
     from darnit.config import load_effective_config_by_name
 
