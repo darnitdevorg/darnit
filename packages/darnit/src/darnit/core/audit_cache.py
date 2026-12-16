@@ -120,8 +120,8 @@ def _get_head_commit(local_path: str) -> str | None:
     return None
 
 
-def _is_working_tree_dirty(local_path: str) -> bool:
-    """Return True if the working tree has uncommitted changes."""
+def _is_working_tree_dirty(local_path: str) -> bool | None:
+    """Return the dirty state, or None when Git cannot determine it."""
     try:
         result = subprocess.run(
             ["git", "status", "--porcelain"],
@@ -134,8 +134,8 @@ def _is_working_tree_dirty(local_path: str) -> bool:
             return len(result.stdout.strip()) > 0
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         pass
-    # If we can't determine dirty state, assume dirty (conservative).
-    return True
+    # Unknown must not match a previously dirty checkout and allow a cache hit.
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +192,8 @@ def write_audit_cache(
     level, framework, target, results, summary) and hands it to
     ``store.write(cache_key, envelope)``. Failures are logged at warning
     level and swallowed -- per feature 035 FR-007, cache-write failure
-    MUST NOT propagate to the audit's exit code.
+    MUST NOT propagate to the audit's exit code. An unknown working-tree
+    state is recorded as None, making the entry unusable on subsequent reads.
 
     Args:
         local_path: Path to the repository root (used for git
@@ -345,8 +346,11 @@ def read_audit_cache(
         return None
 
     # Staleness: dirty state
-    cached_dirty = data.get("commit_dirty", False)
+    cached_dirty = data.get("commit_dirty")
     current_dirty = _is_working_tree_dirty(local_path)
+    if not isinstance(cached_dirty, bool) or current_dirty is None:
+        logger.debug("Audit cache working-tree state is unknown")
+        return None
     if cached_dirty != current_dirty:
         logger.debug(
             "Audit cache stale: dirty %s != current %s",
