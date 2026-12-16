@@ -201,7 +201,8 @@ def _check_file(root: str, path: str, model: type, *, empty_is_valid: bool) -> P
             data = yaml.safe_load(f)
     except OutsideRepositoryError as e:
         return ProjectFile(path, "invalid", errors=(str(e),))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+    # PyYAML raises ValueError, not YAMLError, for an impossible date such as 2024-02-30.
+    except (OSError, UnicodeDecodeError, ValueError, yaml.YAMLError) as e:
         return ProjectFile(path, "invalid", errors=(f"unreadable: {e}",))
     if data is None:
         if empty_is_valid:

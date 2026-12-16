@@ -446,3 +446,13 @@ file = "missing.md"
 
         with pytest.raises(FileNotFoundError, match="not found relative to framework config"):
             load_framework_config(config_path)
+
+@pytest.mark.unit
+def test_project_extension_with_an_impossible_date_is_skipped(tmp_path):
+    """PyYAML raises ValueError, not YAMLError, for a date like 2024-02-30."""
+    from darnit.config.merger import find_ignored_repository_settings
+
+    (tmp_path / ".project").mkdir()
+    (tmp_path / ".project" / "darnit.yaml").write_text("controls: {}\nreviewed: 2024-02-30\n", encoding="utf-8")
+
+    assert find_ignored_repository_settings(tmp_path) == []
