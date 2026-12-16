@@ -90,3 +90,75 @@ class TestNoPluginVerification:
         assert get_implementation("openssf-baseline") is not None
 
         assert sorted(home.rglob("*")) == []
+
+
+class _Named:
+    """The five required protocol members, with a chosen implementation name."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.display_name = name
+        self.version = "0.0.1"
+        self.spec_version = "test"
+
+    def get_framework_config_path(self) -> Path | None:
+        return None
+
+
+def _register_acme() -> _Named:
+    return _Named("acme")
+
+
+class TestEntryPointNames:
+    """An implementation's name should equal its entry point name (framework-design 6.2)."""
+
+    @pytest.fixture(autouse=True)
+    def clear_discovery_cache(self):
+        clear_cache()
+        yield
+        clear_cache()
+
+    def _discover(self, monkeypatch: pytest.MonkeyPatch, *names: str) -> dict:
+        from importlib.metadata import EntryPoint, EntryPoints
+
+        eps = EntryPoints(
+            EntryPoint(name=name, value=f"{__name__}:_register_acme", group="darnit.implementations") for name in names
+        )
+        monkeypatch.setattr("importlib.metadata.entry_points", lambda **kw: eps)
+        return discover_implementations()
+
+    @staticmethod
+    def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+        return [
+            r.getMessage() for r in caplog.records if r.name == "darnit.core.discovery" and r.levelno >= logging.WARNING
+        ]
+
+    @pytest.mark.unit
+    def test_matching_names_log_no_warning(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="darnit"):
+            implementations = self._discover(monkeypatch, "acme")
+
+        assert list(implementations) == ["acme"]
+        assert self._warnings(caplog) == []
+
+    @pytest.mark.unit
+    def test_mismatched_name_is_named_in_a_warning(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="darnit"):
+            implementations = self._discover(monkeypatch, "acme-plugin")
+
+        assert list(implementations) == ["acme"]
+        (warning,) = self._warnings(caplog)
+        assert "acme-plugin" in warning and "'acme'" in warning
+
+    @pytest.mark.unit
+    def test_second_implementation_with_the_same_name_is_named_in_a_warning(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="darnit"):
+            self._discover(monkeypatch, "acme", "acme")
+
+        assert self._warnings(caplog) == ["Entry point acme replaces the implementation already named 'acme'"]
