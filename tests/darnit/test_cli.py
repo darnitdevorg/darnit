@@ -1285,8 +1285,7 @@ description = "Control without a level"
     [
         ('handler = "file_exist"\nfiles = ["README.md"]', "step type 'file_exist' is not registered"),
         ('handler = "file_exists"\nfils = ["README.md"]', "unknown step key 'fils'"),
-        # The loader only warns here and drops the control.
-        ('handler = "exec"\ncommand = "echo \\"abc"', "Control 'TY-01' could not be loaded"),
+        ('handler = "exec"\ncommand = "echo \\"abc"', "command must be a list"),
     ],
 )
 def test_validate_rejects_steps_that_audit_would_reject(tmp_path, caplog, step, expected):
