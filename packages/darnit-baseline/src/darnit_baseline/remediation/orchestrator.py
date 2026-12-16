@@ -1287,10 +1287,11 @@ def _format_no_failures_report(
 ) -> RemediationReport:
     """Format report when no failing controls exist in scope (Issue #797).
 
-    Only claims 'all controls are passing' when every control in scope is
-    PASS or an honored N/A. When unverified controls (ERROR, WARN, PENDING)
-    exist, states that no controls failed, reports the unverified counts,
-    and identifies the most common cause for ERROR controls.
+    Only claims 'all controls are passing' when controls are in scope and every
+    one of them is PASS or an honored N/A. Empty audit results or a filter that
+    matches nothing are never reported as all-passing. When unverified controls
+    (ERROR, WARN, PENDING) exist, states that no controls failed, reports the
+    unverified counts, and identifies the most common cause for ERROR controls.
     """
     scoped: list[dict[str, Any]] = audit_results
     if allowed_ids is not None:
@@ -1301,9 +1302,11 @@ def _format_no_failures_report(
         scoped = [r for r in scoped if r.get("id") in profile_set]
 
     if not scoped:
-        if audit_results and (allowed_ids is not None or profile_ids is not None):
-            return RemediationReport("No controls matched the requested scope; nothing to remediate.")
-        return RemediationReport("No remediations needed - all controls are passing.")
+        if not audit_results:
+            return RemediationReport(
+                "No audit results were returned - no controls were verified as passing."
+            )
+        return RemediationReport("No controls matched the requested scope; nothing to remediate.")
 
     errors: list[dict[str, Any]] = []
     warns: list[dict[str, Any]] = []
