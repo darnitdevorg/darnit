@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `.project/project.yaml` in the current upstream CNCF format is read instead of rejected as invalid: `project_lead` and each `package_managers` value may be a list (the first entry is used, as the `.project/` reader already does), and `repositories` entries may be `url` mappings. The upstream fields `slug`, `project_lead`, `package_managers`, `landscape`, `adopters` and `slack_channels` are written to `project.yaml`, not `darnit.yaml` (part of #498).
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
