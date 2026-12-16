@@ -220,7 +220,7 @@ The project uses a plugin architecture with two main packages:
 
 The `.project.yaml` file is the canonical source of truth for your project's metadata and documentation locations.
 
-**NOTE:** This is a stopgap solution untile CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
+**NOTE:** This is a stopgap solution until CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
 
 ### Example `.project.yaml`
 
