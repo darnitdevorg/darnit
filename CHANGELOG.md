@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
