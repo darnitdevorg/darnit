@@ -10,6 +10,7 @@ from collections import Counter
 from typing import Any
 
 from darnit.core.logging import get_logger
+from darnit.core.utils import run_text
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
 from darnit_gittuf.setup import SetupError, initialize
 
@@ -45,11 +46,10 @@ def gittuf_verify_policy_handler(
     ERROR (``missing_tool``) if gittuf is not installed.
     """
     try:
-        result = subprocess.run(
+        result = run_text(
             ["gittuf", "verify-ref", "HEAD"],
             cwd=ctx.local_path,
             capture_output=True,
-            text=True,
             timeout=30,
         )
 
@@ -106,11 +106,10 @@ _SIGNATURE_HEADERS = ("gpgsig ", "gpgsig-sha256 ")
 
 def _has_signature_header(local_path: str, sha: str) -> bool:
     """Whether commit ``sha`` carries a signature, whatever git could make of it."""
-    result = subprocess.run(
+    result = run_text(
         ["git", "cat-file", "commit", sha],
         cwd=local_path,
         capture_output=True,
-        text=True,
         timeout=15,
     )
     headers = result.stdout.split("\n\n", 1)[0]
@@ -133,11 +132,10 @@ def gittuf_commits_signed_handler(
     outweighs INCONCLUSIVE.
     """
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "log", "--format=%H%x1f%G?%x1f%GK", "-5"],
             cwd=ctx.local_path,
             capture_output=True,
-            text=True,
             timeout=15,
         )
 

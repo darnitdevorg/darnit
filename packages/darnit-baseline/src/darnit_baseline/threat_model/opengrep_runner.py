@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from darnit.core.utils import run_text
+
 logger = logging.getLogger("darnit_baseline.threat_model.opengrep_runner")
 
 
@@ -61,10 +63,9 @@ def _detect_binary() -> tuple[str, str] | None:
 
 def _capture_version(binary: str) -> str | None:
     try:
-        proc = subprocess.run(  # noqa: S603 - trusted binary, fixed args
+        proc = run_text(
             [binary, "--version"],
             capture_output=True,
-            text=True,
             timeout=5,
             check=False,
         )
@@ -128,10 +129,9 @@ def run_opengrep(
 
     start = time.perf_counter()
     try:
-        proc = subprocess.run(  # noqa: S603 - trusted binary, known args
+        proc = run_text(
             argv,
             capture_output=True,
-            text=True,
             timeout=timeout_s,
             env=env,
             check=False,

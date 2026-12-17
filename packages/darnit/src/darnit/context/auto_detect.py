@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
-from darnit.core.utils import resolve_case_exact_path
+from darnit.core.utils import resolve_case_exact_path, run_text
 
 if TYPE_CHECKING:
     from darnit.config.context_schema import ContextDefinition
@@ -479,10 +479,9 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
     on the latter is what made a broken git install invisible.
     """
     try:
-        result = subprocess.run(
+        result = run_text(
             ["git", "remote", "get-url", remote_name],
             capture_output=True,
-            text=True,
             cwd=cwd,
             timeout=5,
         )

@@ -25,6 +25,8 @@ class TestGetGitCommit:
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
 
     def test_get_git_commit_non_zero_exit(self) -> None:
@@ -59,6 +61,8 @@ class TestGetGitRef:
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
 
     def test_get_git_ref_detached_head_with_tag(self) -> None:
@@ -74,12 +78,16 @@ class TestGetGitRef:
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             mock_run.assert_any_call(
                 ["git", "describe", "--tags", "--exact-match"],
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
 
     def test_get_git_ref_detached_head_without_tag(self) -> None:
