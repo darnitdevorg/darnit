@@ -298,11 +298,14 @@ def resolve_template_file(name: str, file: str, framework_path: Path) -> Path:
     """The path of a ``file =`` template shipped beside ``framework_path``.
 
     Raises:
-        ValueError: If the path is absolute or leaves the framework's folder
+        ValueError: If the path is absolute, leaves the framework's folder,
+            or points to something other than a regular file
         FileNotFoundError: If the file does not exist
     """
     resolved = _template_path(name, file, framework_path.parent.resolve(), strict=False)
-    if not resolved.exists():
+    if not resolved.is_file():
+        if resolved.exists():
+            raise ValueError(f"Template '{name}' path '{file}' must point to a regular file.")
         raise FileNotFoundError(
             f"Template file '{file}' for template '{name}' "
             f"not found relative to framework config '{framework_path}'"
