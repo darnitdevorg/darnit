@@ -404,6 +404,30 @@ class TestViews:
     def test_pending_filtered_by_control(self, repo: Path, detections: dict) -> None:
         assert [v.key for v in _resolve(repo).pending(control_ids=["C-4"])] == ["ci_provider"]
 
+    def test_pending_offers_concluded_only_when_confirming_excludes_a_control(
+        self, repo: Path, detections: dict
+    ) -> None:
+        detections["platform"] = (_detected("github", 0.99), OriginKind.DETECTOR)
+        detections["has_releases"] = (_detected(False, 0.95), OriginKind.DETECTOR)
+        resolved = _resolve(repo)
+        resolved.definitions["platform"] = ContextDefinition(
+            type="enum",
+            prompt="Which platform?",
+            values=["github", "gitlab"],
+            auto_detect=True,
+            affects=["C-1"],
+        )
+        control_when = {
+            "C-1": {"platform": "github"},
+            "C-3": {"has_releases": True},
+        }
+        assert "platform" not in {v.key for v in resolved.pending(control_when=control_when)}
+        assert "has_releases" in {v.key for v in resolved.pending(control_when=control_when)}
+
+        detections["has_releases"] = (_detected(True, 0.95), OriginKind.DETECTOR)
+        resolved_true = _resolve(repo)
+        assert "has_releases" not in {v.key for v in resolved_true.pending(control_when=control_when)}
+
 
 @pytest.mark.unit
 def test_hand_written_unquoted_timestamps(repo: Path, detections: dict) -> None:
