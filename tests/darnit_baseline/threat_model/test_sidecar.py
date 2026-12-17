@@ -77,6 +77,33 @@ class TestComputeFingerprint:
         f2 = _make_finding(query_id="python.sink.b")
         assert compute_fingerprint(f1, tmp_path) != compute_fingerprint(f2, tmp_path)
 
+    def test_independent_of_cwd(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        f = _make_finding()
+        dir_a = Path(__file__).resolve().parent
+        dir_b = tmp_path.parent
+        assert dir_a != dir_b
+
+        monkeypatch.chdir(dir_a)
+        fp1 = compute_fingerprint(f, tmp_path)
+
+        monkeypatch.chdir(dir_b)
+        fp2 = compute_fingerprint(f, tmp_path)
+
+        assert fp1 == fp2
+
+    def test_absolute_path_matches_relative(self, tmp_path: Path) -> None:
+        f_rel = _make_finding(file="src/app.py")
+        f_abs = _make_finding(file=str(tmp_path / "src" / "app.py"))
+        assert compute_fingerprint(f_abs, tmp_path) == compute_fingerprint(f_rel, tmp_path)
+
+    def test_normalizes_path_separators(self, tmp_path: Path) -> None:
+        f_posix = _make_finding(file="src/app.py")
+        f_win = _make_finding(file="src\\app.py")
+        f_dot = _make_finding(file="./src/app.py")
+        expected = compute_fingerprint(f_posix, tmp_path)
+        assert compute_fingerprint(f_win, tmp_path) == expected
+        assert compute_fingerprint(f_dot, tmp_path) == expected
+
 
 class TestLoadSidecar:
     def test_returns_none_when_file_missing(self, tmp_path: Path) -> None:
