@@ -276,6 +276,15 @@ class TestCompare:
         assert compare(None, "=", 1) is False
         assert compare(None, "<=", 1) is False
 
+    def test_incompatible_types_return_false(self):
+        """Test ordering comparison between incompatible types returns False."""
+        assert compare("high", "<", 1) is False
+        assert compare(1, ">=", "low") is False
+
+    def test_unknown_operator_returns_false(self):
+        """Test unsupported operator returns False."""
+        assert compare(1, "~=", 1) is False
+
 
 # =============================================================================
 # Test matches_filter
@@ -354,6 +363,56 @@ class TestMatchesFilter:
         f = ControlFilter(field="unknown", operator="=", value="test")
         # Control doesn't have 'unknown' tag, so it should be excluded
         assert matches_filter(control, f) is False
+
+    def test_domain_fallback_from_control_id_and_unsupported_operator(self):
+        """Test domain extraction when control.domain is None and unsupported operator."""
+
+        @dataclass
+        class ControlWithoutDomain:
+            control_id: str
+            level: int = 1
+            domain: str | None = None
+
+        control = ControlWithoutDomain(control_id="OSPS-VM-01.01")
+        assert matches_filter(control, ControlFilter(field="domain", operator="=", value="VM")) is True
+        assert matches_filter(control, ControlFilter(field="domain", operator=">=", value="VM")) is False
+
+    def test_tags_attribute_fallback_and_not_equal_operator(self):
+        """Test tags matching when control exposes .tags directly and != / fallback operators."""
+
+        @dataclass
+        class ControlWithTagsAttr:
+            control_id: str
+            level: int = 1
+            tags: list[str] | None = None
+
+        control = ControlWithTagsAttr(control_id="OSPS-AC-01.01", tags=["security", "ci-cd"])
+        assert matches_filter(control, ControlFilter(field="tags", operator="!=", value="docs")) is True
+        assert matches_filter(control, ControlFilter(field="tags", operator="!=", value="security")) is False
+        assert matches_filter(control, ControlFilter(field="tags", operator="~", value="ci-cd")) is True
+
+    def test_severity_attribute_fallback(self):
+        """Test severity matching when control exposes .security_severity directly."""
+
+        @dataclass
+        class ControlWithSeverityAttr:
+            control_id: str
+            level: int = 1
+            security_severity: float | None = None
+
+        control = ControlWithSeverityAttr(control_id="OSPS-AC-01.01", security_severity=8.5)
+        assert matches_filter(control, ControlFilter(field="severity", operator=">=", value=8.0)) is True
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=5.0)) is False
+
+    def test_arbitrary_field_metadata_fallback(self):
+        """Test arbitrary field matching falls back to control.metadata."""
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"category": "access-control"},
+        )
+        assert matches_filter(control, ControlFilter(field="category", operator="=", value="access-control")) is True
+        assert matches_filter(control, ControlFilter(field="category", operator="=", value="other")) is False
 
 
 # =============================================================================
