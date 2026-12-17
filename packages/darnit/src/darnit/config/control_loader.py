@@ -23,7 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from darnit.core.composition import _TAG_COMPOSED_FROM
+from darnit.core.composition import _TAG_COMPOSED_FROM, _TAG_PASSES_FROM
 from darnit.core.logging import get_logger
 from darnit.sieve.models import (
     ControlSpec,
@@ -309,6 +309,7 @@ def control_from_framework(
             passes,
             source=source,
             composed_from=tags.get(_TAG_COMPOSED_FROM),
+            step_owner=tags.get(_TAG_PASSES_FROM),
             registration_attempts=registration_attempts,
         )
         metadata["handler_invocations"] = passes
@@ -457,20 +458,25 @@ _UNCHECKED_SETTINGS_WARNED: set[str] = set()
 
 
 def _registered_step_type(
-    registry: Any, handler: str, framework: str | None, composed_from: str | None, attempted: set[str]
+    registry: Any,
+    handler: str,
+    framework: str | None,
+    composed_from: str | None,
+    attempted: set[str],
+    step_owner: str | None = None,
 ) -> Any:
     """The registered step type, registering its owners' plugin step types first if it is missing.
 
     Validation runs after plugin step types register (framework-design
     3.0.3); a caller that loads a framework before registering its plugin
     must not see that plugin's step types reported as unregistered. The
-    owners are the framework and, for a control a composite took from
-    another framework, that source (``_composed_from``): the composite's
-    own name need not be an implementation at all. Each owner is
-    registered at most once per ``attempted`` set (one per load).
+    owners are the framework, the framework that supplied the current pass
+    list (when it differs due to an override), and the control's original
+    source (``_composed_from``). Each owner is registered at most once per
+    ``attempted`` set (one per load).
     """
     info = registry.get(handler)
-    for owner in dict.fromkeys(o for o in (framework, composed_from) if o):
+    for owner in dict.fromkeys(o for o in (framework, step_owner, composed_from) if o):
         if info is not None:
             break
         if owner in attempted:
@@ -546,6 +552,7 @@ def validate_step_authority(
     source: str | None = None,
     operator_supplied: bool = False,
     composed_from: str | None = None,
+    step_owner: str | None = None,
     registration_attempts: set[str] | None = None,
 ) -> None:
     """Reject step declarations that break the per-claim authority rules.
@@ -561,8 +568,9 @@ def validate_step_authority(
     take. For ``operator_supplied`` steps (operator custom controls and
     pass overrides) an unregistered step type loads instead: the
     orchestrator reports it ERROR, class ``missing_tool``, at dispatch.
-    ``composed_from`` is the framework a composite took the control from,
-    whose plugin step types it uses. ``registration_attempts`` holds the
+    ``composed_from`` is the framework the control came from; ``step_owner``
+    is the framework that supplied its current pass list, if overridden.
+    ``registration_attempts`` holds the
     frameworks whose plugin step types were already registered during
     this load, so each is registered once however many steps miss.
     """
@@ -579,14 +587,16 @@ def validate_step_authority(
         def reject(message: str, _step_id: str = step_id) -> None:
             raise AuthorityViolation(control_id=control_id, step_id=_step_id, message=f"{where}: {message}")
 
-        info = _registered_step_type(registry, inv.handler, framework, composed_from, registration_attempts)
+        info = _registered_step_type(
+            registry, inv.handler, framework, composed_from, registration_attempts, step_owner
+        )
         if info is None:
             if operator_supplied:
                 continue
             from darnit.core.discovery import get_registration_error
 
             owner_with_err = next(
-                (o for o in (framework, composed_from) if o and get_registration_error(o) is not None),
+                (o for o in (framework, step_owner, composed_from) if o and get_registration_error(o) is not None),
                 None,
             )
             if owner_with_err:
