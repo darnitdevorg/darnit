@@ -91,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `darnit-amber` run verification validates malformed in-toto DSSE run statements (`validate_run_statement`), selects verification mode strictly from caller-supplied credentials (`pubkey` vs `identity`/`issuer`) rather than untrusted `signing.method`, rejects mixed or partial credentials across CLI, library, and MCP surfaces, and isolates per-run malformed statement errors in `verify_commit_runs` (#1080).
+- `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
