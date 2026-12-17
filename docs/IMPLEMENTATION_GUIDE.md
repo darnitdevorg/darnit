@@ -119,6 +119,7 @@ create a working MCP server with just a TOML file:
 # my-standard.toml
 [metadata]
 name = "my-standard"
+display_name = "My Standard"
 version = "0.1.0"
 schema_version = "0.1.0-alpha"
 spec_version = "v1.0"
@@ -189,21 +190,20 @@ darnit-mystandard/
 ├── pyproject.toml
 └── src/
     └── darnit_mystandard/
-        ├── __init__.py           # register() function
+        ├── __init__.py           # register() and get_framework_path()
         ├── implementation.py     # ComplianceImplementation class
-        ├── mystandard.toml       # Framework configuration
-        ├── controls/
-        │   ├── __init__.py
-        │   └── level1.py         # Python-defined controls
-        └── remediation/
-            ├── __init__.py
-            └── registry.py       # Remediation action mappings
+        └── mystandard.toml       # Framework configuration (controls live here)
 ```
 
 ### pyproject.toml
 
-The critical piece is the entry point registration. darnit discovers implementations
-through the `darnit.implementations` entry point group:
+The critical piece is the entry point registration. darnit reads two entry point
+groups, and a plugin needs both:
+
+- `darnit.implementations` loads your implementation class.
+- `darnit.frameworks` tells darnit where your framework TOML is. `darnit list`,
+  `darnit audit --framework mystandard` and `darnit serve --framework mystandard`
+  find a framework by name only through this group.
 
 ```toml
 [project]
@@ -218,6 +218,9 @@ dependencies = [
 [project.entry-points."darnit.implementations"]
 mystandard = "darnit_mystandard:register"
 
+[project.entry-points."darnit.frameworks"]
+mystandard = "darnit_mystandard:get_framework_path"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -226,14 +229,20 @@ build-backend = "hatchling.build"
 packages = ["src/darnit_mystandard"]
 ```
 
-The entry point format is `name = "module:function"`. When darnit starts, it calls
-`importlib.metadata.entry_points(group="darnit.implementations")`, loads each entry
-point, and calls the returned function.
+The entry point format is `name = "module:function"`. darnit calls `register()` to
+get your implementation and `get_framework_path()` to get the path to your TOML.
+Use the same name for both entry points.
+
+Without the `darnit.frameworks` entry point, the implementation is still loaded,
+but `darnit list` does not show it, and `darnit audit --framework mystandard`
+fails with `Framework 'mystandard' not found`.
 
 ### The register() function
 
 ```python
 # src/darnit_mystandard/__init__.py
+from pathlib import Path
+
 
 def register():
     """Register the My Standard implementation with darnit.
@@ -242,6 +251,11 @@ def register():
     """
     from .implementation import MyStandardImplementation
     return MyStandardImplementation()
+
+
+def get_framework_path() -> Path:
+    """Return the path to mystandard.toml, for the darnit.frameworks entry point."""
+    return Path(__file__).parent / "mystandard.toml"
 ```
 
 The lazy import inside `register()` is intentional — it avoids loading the
@@ -1675,18 +1689,24 @@ Add an assertion in your tests to catch this early.
 
 ### Entry point naming conventions
 
-The entry point name in `pyproject.toml` becomes the key used to look up your
-implementation:
+The entry point names in `pyproject.toml` are the names darnit looks your
+framework up by:
 
 ```toml
 [project.entry-points."darnit.implementations"]
 mystandard = "darnit_mystandard:register"
 #  ↑ This name must match impl.name
+
+[project.entry-points."darnit.frameworks"]
+mystandard = "darnit_mystandard:get_framework_path"
+#  ↑ And this one must match both
 ```
 
-If the entry point name doesn't match `impl.name`, discovery will still work but
-the implementation will be stored under `impl.name`, not the entry point name.
-Keep them consistent.
+darnit stores the implementation under `impl.name`, but `--framework` and the
+`[plugins] allowed` list use the entry point name. If they differ, `--framework`
+finds your TOML but not your implementation, so `register_handlers()` is never
+called and your custom step types are not registered. Discovery logs a warning
+naming both.
 
 ### Control registration is global
 
