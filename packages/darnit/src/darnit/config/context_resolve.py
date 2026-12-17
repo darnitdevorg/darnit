@@ -28,6 +28,7 @@ from darnit.config.context_schema import (
     Standing,
 )
 from darnit.config.loader import PROJECT_DIR, ProjectFiles, load_project_config_checked
+from darnit.config.when_evaluator import evaluate_when
 from darnit.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -93,8 +94,13 @@ class ResolvedContext:
         """Defined keys without a usable value; remediation refuses to read them (FR-007)."""
         return frozenset(self.values) - self.usable().keys()
 
-    def pending(self, control_ids: Iterable[str] | None = None) -> list[ResolvedValue]:
-        """Candidate, concluded, and unknown keys that affect a loaded control (or one of ``control_ids``)."""
+    def pending(
+        self,
+        control_ids: Iterable[str] | None = None,
+        *,
+        control_when: Mapping[str, Mapping[str, Any] | None] | None = None,
+    ) -> list[ResolvedValue]:
+        """Candidate and unknown keys affecting a loaded control, plus concluded keys whose value excludes one."""
         wanted = set(control_ids) if control_ids else None
         pending = []
         for key, resolved in self.values.items():
@@ -103,8 +109,15 @@ class ResolvedContext:
             affects = self.definitions[key].affects if key in self.definitions else []
             if wanted is not None:
                 affects = [c for c in affects if c in wanted]
-            if affects:
-                pending.append(resolved)
+            if not affects:
+                continue
+            if resolved.standing is Standing.CONCLUDED:
+                if not control_when or not any(
+                    (when := control_when.get(cid)) and not evaluate_when(when, {key: resolved.value})
+                    for cid in affects
+                ):
+                    continue
+            pending.append(resolved)
         return pending
 
     def stored_unconfirmed(self) -> list[ResolvedValue]:

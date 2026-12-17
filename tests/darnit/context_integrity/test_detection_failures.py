@@ -145,10 +145,9 @@ class TestReleaseStatus:
         assert resolved.get("has_releases").standing is Standing.CONCLUDED
         assert resolved.usable()["has_releases"] is False
 
-    def test_concluded_no_releases_is_offered_for_confirmation(
-        self, r_rel: Path, gh_answers_no_releases: None
-    ) -> None:
+    def test_concluded_no_releases_is_offered_for_confirmation(self, r_rel: Path, gh_answers_no_releases: None) -> None:
         pending = {req.key: req for req in get_pending_context(str(r_rel), owner=OWNER, repo=REPO)}
+        assert "platform" not in pending
         assert "has_releases" in pending
         assert pending["has_releases"].candidate is not None
         assert pending["has_releases"].candidate.standing is Standing.CONCLUDED
@@ -157,6 +156,7 @@ class TestReleaseStatus:
         raw = get_pending_data(local_path=str(r_rel), owner=OWNER, repo=REPO, limit=0)
         payload = json.loads(raw[raw.index("{") :])
         questions = {q["key"]: q for q in payload["questions"]}
+        assert "platform" not in questions
         assert "has_releases" in questions
         cand = questions["has_releases"]["candidate"]
         assert cand["value"] is False
