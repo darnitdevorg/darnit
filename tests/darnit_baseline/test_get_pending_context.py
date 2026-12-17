@@ -707,7 +707,7 @@ class TestConfirmProjectDataNextStep:
 
         assert "refused" in result
         assert "Next: call get_pending_data(owner=<owner of the audited repository>" in result
-        assert f'local_path="{tmp_path.resolve()}"' in result
+        assert f"local_path={json.dumps(str(tmp_path.resolve()))}" in result
 
     def test_neutral_tool_names_no_get_pending_data_call(self, tmp_path) -> None:
         from darnit.server.tools.project_data import confirm_project_data_impl
