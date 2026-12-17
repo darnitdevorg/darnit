@@ -12,10 +12,14 @@ on a real repository (docs/design/zero-to-l3.md). This script does the setup:
   trusts only the copy, the skills as a plugin, the MCP configuration, a launcher
   that passes the GitHub token to darnit only, and the answers for the copy.
 
+`tokens RUN_DIR` reports what the run's Claude Code sessions used: model calls, input and
+output tokens, context size, and which tools filled the context.
+
 Reference projects come from scripts/comply_replay.toml.
 
     uv run python scripts/l3_run.py create --org ORG --project wtf-frontend \\
         --maintainer @LOGIN --security-contact EMAIL [--dry-run]
+    uv run python scripts/l3_run.py tokens RUN_DIR
 
 The copy is public: branch protection and rulesets are not available on private
 repositories of a free organization, and the platform controls need them. The
@@ -26,11 +30,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -277,6 +284,108 @@ def create_run(
     return run_dir
 
 
+def transcript_dir(run_dir: Path, projects: Path) -> Path:
+    """Claude Code's transcript directory for a session started in RUN_DIR/repo (start.sh)."""
+    return projects / re.sub(r"[^A-Za-z0-9]", "-", str(run_dir / "repo"))
+
+
+@dataclass
+class SessionUsage:
+    """Token use of one Claude Code transcript; each model call is counted once."""
+
+    name: str
+    model_calls: int = 0
+    input_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+    first_context: int = 0
+    peak_context: int = 0
+    started: str = ""
+    ended: str = ""
+    models: Counter = field(default_factory=Counter)
+    tool_calls: Counter = field(default_factory=Counter)
+    tool_result_chars: Counter = field(default_factory=Counter)
+
+
+def _result_chars(content: object) -> int:
+    if isinstance(content, str):
+        return len(content)
+    if isinstance(content, list):
+        return sum(len(c.get("text", "")) if isinstance(c, dict) else 0 for c in content)
+    return 0
+
+
+def session_usage(path: Path) -> SessionUsage:
+    """Read a transcript. A model call can span several records with the same message id."""
+    u = SessionUsage(path.stem)
+    seen: set[str] = set()
+    tool_names: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = record.get("message") or {}
+        content = message.get("content") if isinstance(message.get("content"), list) else []
+        if record.get("type") == "assistant":
+            u.started = u.started or record.get("timestamp", "")
+            u.ended = record.get("timestamp", u.ended)
+            for c in content:
+                if isinstance(c, dict) and c.get("type") == "tool_use":
+                    tool_names[c["id"]] = c["name"]
+                    u.tool_calls[c["name"]] += 1
+            if message.get("id") in seen:
+                continue
+            seen.add(message.get("id"))
+            usage = message.get("usage") or {}
+            u.model_calls += 1
+            u.models[message.get("model")] += 1
+            u.input_tokens += usage.get("input_tokens") or 0
+            u.cache_write_tokens += usage.get("cache_creation_input_tokens") or 0
+            u.cache_read_tokens += usage.get("cache_read_input_tokens") or 0
+            u.output_tokens += usage.get("output_tokens") or 0
+            context = sum(
+                usage.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+            )
+            u.first_context = u.first_context or context
+            u.peak_context = max(u.peak_context, context)
+        elif record.get("type") == "user":
+            for c in content:
+                if isinstance(c, dict) and c.get("type") == "tool_result":
+                    name = tool_names.get(c.get("tool_use_id"), "?")
+                    u.tool_result_chars[name] += _result_chars(c.get("content"))
+    return u
+
+
+def format_usage(u: SessionUsage, kind: str = "session", tools: int = 8) -> str:
+    models = ", ".join(f"{m} x{n}" for m, n in u.models.most_common())
+    lines = [
+        f"{kind} {u.name} ({u.started[:16]} to {u.ended[:16]}): {u.model_calls} model calls ({models})",
+        f"  input: uncached {u.input_tokens:,}, cache write {u.cache_write_tokens:,},"
+        f" cache read {u.cache_read_tokens:,}; output {u.output_tokens:,}",
+        f"  context per call: first {u.first_context:,}, peak {u.peak_context:,}",
+    ]
+    if u.tool_result_chars:
+        lines.append("  largest tool output (characters):")
+        for name, chars in u.tool_result_chars.most_common(tools):
+            lines.append(f"    {name:48s} {u.tool_calls[name]:3d} calls {chars:>9,}")
+    return "\n".join(lines)
+
+
+def report_tokens(run_dir: Path, projects: Path) -> int:
+    d = transcript_dir(run_dir, projects)
+    sessions = sorted(d.glob("*.jsonl")) if d.is_dir() else []
+    if not sessions:
+        print(f"no Claude Code transcripts in {d}", file=sys.stderr)
+        return 1
+    for s in sessions:
+        print(format_usage(session_usage(s)))
+        for a in sorted((d / s.stem / "subagents").glob("*.jsonl")):
+            print(format_usage(session_usage(a), kind="  subagent", tools=4))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -287,7 +396,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--security-contact", required=True, help="a contact that reaches you")
     c.add_argument("--root", type=Path, default=Path.home() / ".local" / "share" / "darnit-l3")
     c.add_argument("--dry-run", action="store_true", help="print the actions; touch nothing")
+    t = sub.add_parser("tokens", help="report the token use of a run's Claude Code sessions")
+    t.add_argument("run_dir", type=Path, help="the run directory create printed")
+    t.add_argument(
+        "--projects",
+        type=Path,
+        default=Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")) / "projects",
+        help="Claude Code's projects directory",
+    )
     args = parser.parse_args(argv)
+    if args.command == "tokens":
+        return report_tokens(args.run_dir.resolve(), args.projects)
     create_run(
         args.org,
         args.project,
