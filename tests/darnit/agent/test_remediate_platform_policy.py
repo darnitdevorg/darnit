@@ -349,7 +349,7 @@ class TestTerminalApproverForPlanItems:
         item, injected = self._modify_item()
         workflow = tmp_path / ".github" / "workflows" / "ci.yml"
         workflow.parent.mkdir(parents=True)
-        workflow.write_text(self._workflow(), encoding="utf-8")
+        workflow.write_text(self._workflow(), encoding="utf-8", newline="\n")
         out = io.StringIO()
 
         TerminalApprover(io.StringIO("n\n"), out, root=tmp_path).approve_item(item, ["safe = false"])

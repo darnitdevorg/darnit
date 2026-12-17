@@ -34,11 +34,13 @@ To auto-fix issues:
 uv run ruff check --fix .
 ```
 
-To format code:
+Check formatting without rewriting files, as CI does:
 
 ```bash
-uv run ruff format .
+uv run ruff format --check --diff .
 ```
+
+To apply the formatting changes, run `uv run ruff format .`.
 
 ### 2. Run tests
 

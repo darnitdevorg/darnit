@@ -100,6 +100,8 @@ A composite also takes the `[templates]` and `[context]` definitions of every so
 - A context key's `affects` lists SHALL be combined.
 - A source's `file =` template SHALL be read from the source's folder.
 
+Reloading a composite in the same process SHALL pick up changes to its direct and nested source TOMLs and inherited template files, even when the composite's own TOML is unchanged.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:
@@ -1596,6 +1598,10 @@ All control definitions MUST originate from the framework TOML and be loaded by 
 - **WHEN** an object returned by a `darnit.implementations` entry point has no `get_framework_config_path`
 - **THEN** discovery MUST NOT register it as an implementation
 
+#### Scenario: Implementation name differs from its entry point name
+- **WHEN** an implementation's `name` is not its `darnit.implementations` entry point name, or a second entry point returns an implementation with a name already discovered
+- **THEN** discovery SHALL log a warning naming both, and register the implementation under its `name` as before
+
 #### Scenario: Plugin extends checking with custom handler
 - **WHEN** a plugin needs custom checking logic beyond built-in pass types
 - **THEN** it SHALL register a named handler via `register_handlers()`
@@ -2120,6 +2126,11 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - **THEN** a mismatch on any supplied expectation SHALL be treated as a cache miss
 - **AND** a caller supplying none of them SHALL be unaffected
 - **AND** an envelope whose `version` differs from `CACHE_VERSION` SHALL be a miss, since an older envelope may hold a filtered audit
+
+#### Requirement: Unknown working-tree state is a cache miss
+- **WHEN** Git cannot determine the working-tree state, whether from a nonzero exit, timeout, or operating-system error
+- **THEN** the state SHALL remain unknown rather than being treated as dirty
+- **AND** a cache entry written with unknown state, or read while the state is unknown, SHALL be a cache miss
 
 #### Requirement: Remediation consumes cached audit results
 - **WHEN** `remediate_audit_findings()` is called

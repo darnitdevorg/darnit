@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -44,7 +45,7 @@ def write_stand_in_tool(bin_dir: Path, name: str, *, stdout: str = "", exit_code
     if stdout:
         output = bin_dir / f"{name}.stdout"
         output.write_text(stdout, encoding="utf-8")
-        lines.append(f"cat '{output}'")
+        lines.append(f"cat {shlex.quote(str(output))}")
     lines.append(f"exit {exit_code}")
     tool = bin_dir / name
     tool.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -368,6 +368,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     )
     from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
+    from darnit.core.errors import AuthorityViolation
     from darnit.filtering import filter_controls, parse_tags_arg
 
     # Warn about limited functionality in terminal mode
@@ -411,7 +412,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Load controls
-    controls = load_controls_from_effective(config)
+    try:
+        controls = load_controls_from_effective(config)
+    except AuthorityViolation as e:
+        logger.error(f"Failed to load framework: {e}")
+        return 1
     if not controls:
         logger.warning("No controls loaded from configuration")
         return 0
@@ -527,6 +532,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     )
     from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
+    from darnit.core.errors import AuthorityViolation
     from darnit.filtering import matches_filters, parse_tags_arg
 
     repo_path = _resolve_repo_path(args.repo_path)
@@ -565,7 +571,12 @@ def cmd_plan(args: argparse.Namespace) -> int:
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)
     if profile:
-        profile_ids = _resolve_profile_ids(profile, config, load_controls_from_effective(config))
+        try:
+            controls = load_controls_from_effective(config)
+        except AuthorityViolation as e:
+            logger.error(f"Failed to load framework: {e}")
+            return 1
+        profile_ids = _resolve_profile_ids(profile, config, controls)
         if profile_ids is None:
             return 1
         include_ids = profile_ids if include_ids is None else include_ids & profile_ids

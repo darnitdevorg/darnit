@@ -35,6 +35,7 @@ packages/
 │   └── src/darnit_baseline/
 │       ├── attestation/     # In-toto attestation support
 │       ├── formatters/      # Output formatting (Markdown, JSON, SARIF)
+│       ├── openssf-baseline.toml  # OpenSSF Baseline control definitions
 │       ├── remediation/     # Remediation orchestration
 │       ├── templates/       # Remediation file templates
 │       └── threat_model/    # Threat model generation

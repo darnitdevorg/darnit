@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `darnit-amber` run verification validates malformed in-toto DSSE run statements (`validate_run_statement`), selects verification mode strictly from caller-supplied credentials (`pubkey` vs `identity`/`issuer`) rather than untrusted `signing.method`, rejects mixed or partial credentials across CLI, library, and MCP surfaces, and isolates per-run malformed statement errors in `verify_commit_runs` (#1080).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
@@ -48,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
+- Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
 - `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
 - In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
@@ -59,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OSPS-AC-01.01 on a user-owned repository reports ERROR `auth` saying the `read:user` scope is needed when `/user` omits `two_factor_authentication`, instead of an `evaluation` error with a raw CEL `KeyError`; the user step now declares `auth_fields` like the organization step (fixes #900).
 - OSPS-BR-07.01's `env_files` pattern was double escaped in its TOML literal string (`'\\.env'`), so a `.gitignore` listing `.env`, including darnit's own `gitignore_secrets` template, was reported as not ignoring it; it is now `'\.env'` (fixes #918).
 - Branch-protection controls no longer report a branch as protected by a repository ruleset whose `conditions.ref_name.exclude` carries a glob pattern this version does not evaluate: the ruleset is treated as not covering the audited branch and the evidence reason names the unevaluated exclude, so `OSPS-AC-03.01`, `OSPS-AC-03.02`, `OSPS-QA-03.01` and `OSPS-QA-07.01` no longer PASS on a branch the ruleset excludes (fixes #907).
+- Reject audit-cache entries when the saved or current working-tree state is unknown because `git status` failed, rather than treating the failure as a matching dirty checkout.
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
@@ -74,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
   (refs #525).
 - `load_framework_config` invalidates its cache when a framework file's contents change, not its mtime, so a file rewritten within one timestamp tick is no longer served stale.
+- Reloading a composite framework picks up changes to controls in nested plugins and to their template files without restarting Darnit or editing the top-level TOML (fixes #1127).
 - Threat-model reports now use forward slashes for Windows paths and match Opengrep findings to source files when a path starts with `./` or contains backslashes.
 - The threat model names the repository using the repository identity (`owner`
   and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and

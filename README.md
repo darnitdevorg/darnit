@@ -23,13 +23,13 @@ This repository includes an MCP (Model Context Protocol) server for AI assistant
 - **Attestation Generation**: Create cryptographically signed in-toto attestations
 - **STRIDE Threat Modeling**: (Alpha) Built-in security threat analysis — works best on Python web services (Flask, FastAPI, Django, MCP servers); Go/JavaScript and CLI tools have limited coverage today. See [Coverage scope](#threat-model-coverage-scope) below. To be used for basic drafting only.
 - **CEL Expressions**: Flexible pass logic using Common Expression Language
-- **Plugin Verification**: Sigstore-based plugin signing and verification
+- **Plugin Allow-List**: Operator configuration chooses which installed plugins darnit loads
 
 ## Included Implementation: OpenSSF Baseline
 
 This repository includes `darnit-baseline`, an implementation of the [OpenSSF Baseline](https://baseline.openssf.org/) (OSPS v2026.02.19). The Baseline defines best practices for open source projects across security, quality, and governance:
 
-- **62 Controls** across 3 maturity levels
+- **64 Controls** across 3 maturity levels
 - **8 Control Categories**: Access Control, Build & Release, Documentation, Governance, Legal, Quality, Security Architecture, Vulnerability Management
 - **Automated Remediation** for common compliance gaps
 
@@ -214,13 +214,13 @@ The project uses a plugin architecture with two main packages:
 | Package | Description |
 |---------|-------------|
 | `darnit` | Core framework — plugin system, sieve pipeline, configuration, MCP server |
-| `darnit-baseline` | OpenSSF Baseline implementation — 62 controls across 3 maturity levels |
+| `darnit-baseline` | OpenSSF Baseline implementation — 64 controls across 3 maturity levels |
 
 ## Project Configuration
 
 The `.project.yaml` file is the canonical source of truth for your project's metadata and documentation locations.
 
-**NOTE:** This is a stopgap solution untile CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
+**NOTE:** This is a stopgap solution until CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
 
 ### Example `.project.yaml`
 

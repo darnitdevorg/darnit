@@ -323,7 +323,7 @@ See `CLAUDE.md` "Three-Layer Architecture" for the canonical reference.
 - **CEL backslashes in TOML literal strings are literal.** Use `'\.'` to match a literal dot in a CEL regex, NOT `'\\.'` (the latter produces `\\` + `.` in CEL, which matches "backslash + any char").
 - **The framework imports your `register()` lazily** — don't do heavy work at module import time. If you need expensive setup, do it inside `register()` or lazily inside the methods that need it.
 - **Register handlers in `register_handlers()`, not at import or in `register()`.** The framework calls `register_handlers()` on every audit and whenever loading your framework needs a step type that is not registered, so your step types survive a registry reset and a cached discovery. Registering at module import works but the framework cannot see it. A method named `register_sieve_handlers()` is still called for compatibility with older plugins; new plugins should not use it.
-- **The plugin slug (entry-point key) and the `name` property in your implementation must match** — both should equal your framework's slug. If they diverge, some framework tools will see one and some will see the other.
+- **The plugin slug (entry-point key) and the `name` property in your implementation must match** — both should equal your framework's slug. If they diverge, `--framework` finds your TOML but not your implementation, so your step types are never registered; discovery logs a warning naming both.
 
 ---
 
@@ -353,6 +353,7 @@ Composition keeps you upgrade-current on upstream changes (their pass logic and 
 
 ## See also
 
+- [Handler Authoring Guide](HANDLER_AUTHORING.md) -- Writing custom handlers and [how control results are concluded](HANDLER_AUTHORING.md#8-how-control-results-are-concluded)
 - [Project constitution](../.specify/memory/constitution.md) — TOML-First Architecture, Plugin Separation rules
 - [`CLAUDE.md`](../CLAUDE.md) — project-wide development guidelines
 - [`docs/install/pypi.md`](install/pypi.md) — Trusted Publishing + Sigstore signing setup
