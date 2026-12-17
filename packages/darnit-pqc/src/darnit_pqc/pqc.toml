@@ -1,0 +1,42 @@
+# =============================================================================
+# darnit-pqc - Post-Quantum Cryptography readiness framework (#840)
+# =============================================================================
+
+[metadata]
+name = "pqc"
+display_name = "Post-Quantum Cryptography Readiness"
+version = "0.1.0"
+schema_version = "0.1.0-alpha"
+spec_version = "NIST IR 8547 (draft)"
+description = "Evidence-based cryptographic inventory and post-quantum transition checks"
+url = "https://github.com/darnitdevorg/darnit/issues/840"
+
+[mcp]
+name = "pqc"
+description = "Gather cryptographic inventory evidence and export CycloneDX 1.6 CBOMs."
+
+[mcp.tools.audit_pqc]
+builtin = "audit"
+description = "Run the PQC readiness audit against a repository."
+
+[mcp.tools.list_pqc_controls]
+builtin = "list_controls"
+description = "List controls in the pqc compliance framework."
+
+[mcp.tools.export_pqc_cbom]
+handler = "darnit_pqc.mcp_tools:export_pqc_cbom"
+description = "Collect the cryptographic inventory for a repository and write or merge a CycloneDX 1.6 JSON CBOM at an explicit output_path."
+
+# =============================================================================
+# Controls
+# =============================================================================
+
+[controls."PQ-01"]
+name = "CryptographicInventory"
+description = "Discover cryptographic algorithms and protocols used by first-party code with scan coverage stated."
+tags = { level = 1, domain = "PQ" }
+
+[[controls."PQ-01".passes]]
+handler = "pqc_inventory"
+coverage_threshold = 0.5
+description = "Scan supported first-party source files with opengrep/semgrep crypto rules and normalize any repository CycloneDX CBOMs as evidence."

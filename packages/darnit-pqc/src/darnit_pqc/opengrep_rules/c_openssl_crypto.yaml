@@ -1,0 +1,51 @@
+rules:
+  - id: darnit.pqc.c.rsa
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL RSA usage"
+    metadata:
+      algorithm: RSA
+    pattern-either:
+      - pattern: RSA_generate_key_ex(...)
+      - pattern: EVP_PKEY_RSA
+
+  - id: darnit.pqc.c.ec
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL elliptic-curve usage"
+    metadata:
+      algorithm: ECDSA
+    pattern-either:
+      - pattern: EC_KEY_new_by_curve_name(...)
+      - pattern: EVP_PKEY_EC
+
+  - id: darnit.pqc.c.aes-gcm
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL AES-GCM usage"
+    metadata:
+      algorithm: AES-GCM
+    pattern-either:
+      - pattern: EVP_aes_256_gcm()
+      - pattern: EVP_aes_128_gcm()
+
+  - id: darnit.pqc.c.sha256
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL SHA-256 usage"
+    metadata:
+      algorithm: SHA-256
+    pattern-either:
+      - pattern: EVP_sha256()
+      - pattern: SHA256(...)
+
+  - id: darnit.pqc.c.tls
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL TLS context setup"
+    metadata:
+      algorithm: TLS
+      asset_type: protocol
+    pattern-either:
+      - pattern: SSL_CTX_new(...)
+      - pattern: TLS_method()
