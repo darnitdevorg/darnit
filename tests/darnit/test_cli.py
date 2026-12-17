@@ -336,6 +336,56 @@ def test_install_preserves_existing_settings(tmp_path, monkeypatch):
     assert "darnit" in data["mcpServers"]
 
 
+@pytest.mark.parametrize("mcp_servers", [[], None, "not-an-object", 1], ids=["list", "null", "string", "number"])
+def test_install_rejects_non_object_mcp_servers_without_touching_backup(tmp_path, monkeypatch, caplog, mcp_servers):
+    """Invalid mcpServers must fail before the backup or settings file is touched (#1066)."""
+    monkeypatch.chdir(tmp_path)
+    settings = tmp_path / ".mcp.json"
+    original = json.dumps({"mcpServers": mcp_servers})
+    settings.write_text(original)
+    backup = settings.with_suffix(".json.bak")
+    previous_backup = '{"mcpServers":{"docs":{"command":"docs-server"}}}\n'
+    backup.write_text(previous_backup)
+
+    exit_code = main(["install", "--client", "claude-code", "--project", "--mcp-only"])
+
+    assert exit_code == 1
+    assert settings.read_text() == original
+    assert backup.read_text() == previous_backup
+    assert "mcpServers" in caplog.text
+    assert "JSON object" in caplog.text
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", '"text"'], ids=["list", "null", "string"])
+def test_install_rejects_non_object_settings_without_touching_backup(tmp_path, monkeypatch, caplog, payload):
+    """A settings file whose top level is not an object must fail before any write."""
+    monkeypatch.chdir(tmp_path)
+    settings = tmp_path / ".mcp.json"
+    settings.write_text(payload)
+    backup = settings.with_suffix(".json.bak")
+    previous_backup = '{"mcpServers":{"docs":{"command":"docs-server"}}}\n'
+    backup.write_text(previous_backup)
+
+    exit_code = main(["install", "--client", "claude-code", "--project", "--mcp-only"])
+
+    assert exit_code == 1
+    assert settings.read_text() == payload
+    assert backup.read_text() == previous_backup
+    assert "JSON object" in caplog.text
+
+
+def test_install_invalid_mcp_servers_does_not_create_backup(tmp_path, monkeypatch):
+    """A failed validation must not create a new backup either."""
+    monkeypatch.chdir(tmp_path)
+    settings = tmp_path / ".mcp.json"
+    settings.write_text('{"mcpServers":[]}')
+
+    exit_code = main(["install", "--client", "claude-code", "--project", "--mcp-only"])
+
+    assert exit_code == 1
+    assert not settings.with_suffix(".json.bak").exists()
+
+
 @pytest.mark.parametrize(
     ("frameworks", "expected"),
     [
