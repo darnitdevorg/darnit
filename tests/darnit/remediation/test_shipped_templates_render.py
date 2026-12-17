@@ -57,13 +57,16 @@ def test_template_renders(
     tmp_path: Path, framework_path: Path, template: str, path: str | None, detected: bool
 ) -> None:
     framework = load_framework_config(framework_path)
+    context_values = dict.fromkeys(framework.context.definitions, "sample")
+    if "maintainers" in context_values:
+        context_values["maintainers"] = "@sample"
     executor = RemediationExecutor(
         local_path=str(tmp_path),
         owner="example-org",
         repo="example",
         templates=framework.templates,
         framework_path=str(framework_path),
-        context_values=dict.fromkeys(framework.context.definitions, "sample"),
+        context_values=context_values,
     )
     content = executor._get_template_content(template)
     assert content is not None, f"template {template!r} has no content"
