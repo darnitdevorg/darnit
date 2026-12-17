@@ -53,8 +53,11 @@ def escaping_entry(root: StrPath, path: StrPath) -> str:
     """
     root_abs = os.path.abspath(root)
     real_root = os.path.realpath(root)
-    rel = os.path.relpath(os.path.abspath(_full(root, path)), root_abs)
-    if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+    try:
+        rel = os.path.relpath(os.path.abspath(_full(root, path)), root_abs)
+    except ValueError:
+        return os.fspath(path)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
         return os.fspath(path)
     parts = [] if rel == os.curdir else rel.split(os.sep)
     for i in range(1, len(parts) + 1):
