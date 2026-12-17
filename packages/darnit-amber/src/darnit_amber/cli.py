@@ -49,22 +49,25 @@ def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
     """
     Defines who must sign the run, either --pubkey or (--identity & --issuer).
     """
-    signing = read_run(a.bundle, run_id)[0]["predicate"]["signing"]
-
-    if signing.get("method") == "sigstore":
+    if a.pubkey is not None and (a.identity is not None or a.issuer is not None):
+        raise RunError("pass either --pubkey or --identity and --issuer, not both")
+    if a.pubkey is not None:
+        return {"pubkey": a.pubkey}
+    if a.identity is not None or a.issuer is not None:
         if not a.identity or not a.issuer:
-            raise RunError(
-                f"the run is signed keyless and names {signing.get('identity')} ({signing.get('issuer')});"
-                " pass --identity and --issuer for the signer you expect, as the researcher told you"
-            )
+            raise RunError("pass both --identity and --issuer for keyless verification")
         return {"identity": a.identity, "issuer": a.issuer}
 
-    if a.pubkey is None:
+    signing = read_run(a.bundle, run_id)[0]["predicate"]["signing"]
+    if signing.get("method") == "sigstore":
         raise RunError(
-            f"the run is signed with a key ({signing.get('key_fingerprint')}); pass --pubkey with the"
-            f" researcher's public key, obtained from them (the bundle's own {PUBLIC_KEY_FILE} proves nothing)"
+            f"the run is signed keyless and names {signing.get('identity')} ({signing.get('issuer')});"
+            " pass --identity and --issuer for the signer you expect, as the researcher told you"
         )
-    return {"pubkey": a.pubkey}
+    raise RunError(
+        f"the run is signed with a key ({signing.get('key_fingerprint')}); pass --pubkey with the"
+        f" researcher's public key, obtained from them (the bundle's own {PUBLIC_KEY_FILE} proves nothing)"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -174,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
                 host_environment=a.host_environment,
                 sign=a.sign,
             )
-    except (RunError, OSError, KeyError, ValueError) as e:
+    except (RunError, OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as e:
         print(f"darnit-amber: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
