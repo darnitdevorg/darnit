@@ -167,6 +167,23 @@ class TestDetectPackageManagerSupport:
         (tmp_path / "main.c").write_text("int main(){}")
         assert detect_package_manager_support(str(tmp_path)) is None
 
+    def test_stdlib_only_python_project_is_unsupported(self, tmp_path):
+        (tmp_path / "main.py").write_text("import json\nimport sys\nprint(json.dumps(sys.argv))")
+        (tmp_path / "README.md").write_text("# Python script")
+        assert detect_package_manager_support(str(tmp_path)) == "unsupported"
+
+    def test_python_project_with_third_party_import_is_supported(self, tmp_path):
+        (tmp_path / "main.py").write_text("import requests\n")
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_python_project_with_dynamic_import_is_uncertain(self, tmp_path):
+        (tmp_path / "main.py").write_text("import importlib\nmodule = importlib.import_module(name)\n")
+        assert detect_package_manager_support(str(tmp_path)) is None
+
+    def test_python_project_with_invalid_syntax_is_uncertain(self, tmp_path):
+        (tmp_path / "main.py").write_text("def broken(:\n")
+        assert detect_package_manager_support(str(tmp_path)) is None
+
     def test_no_scripts_is_uncertain(self, tmp_path):
         (tmp_path / "README.md").write_text("# docs only")
         assert detect_package_manager_support(str(tmp_path)) is None
@@ -291,9 +308,7 @@ class TestDetectLicenseType:
         assert detect_license_type(str(tmp_path)) == "mit"
 
     def test_mit_permission_grant(self, tmp_path):
-        (tmp_path / "LICENSE").write_text(
-            "Permission is hereby granted, free of charge, to any person"
-        )
+        (tmp_path / "LICENSE").write_text("Permission is hereby granted, free of charge, to any person")
         assert detect_license_type(str(tmp_path)) == "mit"
 
     def test_bsd_3_clause(self, tmp_path):
@@ -321,9 +336,7 @@ class TestDetectLicenseType:
         assert detect_license_type(str(tmp_path)) == "unlicense"
 
     def test_unlicense_alt_header(self, tmp_path):
-        (tmp_path / "LICENSE").write_text(
-            "This is free and unencumbered software released into the public domain."
-        )
+        (tmp_path / "LICENSE").write_text("This is free and unencumbered software released into the public domain.")
         assert detect_license_type(str(tmp_path)) == "unlicense"
 
     def test_no_license_file(self, tmp_path):
@@ -443,9 +456,7 @@ class TestCollectAutoContextWithPersisted:
 
     def test_confirmed_overrides_auto_detected(self, tmp_path):
         os.system(f"git init {tmp_path} --quiet")
-        os.system(
-            f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git"
-        )
+        os.system(f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git")
         _write_darnit(tmp_path, {"platform": "gitlab"})
 
         result = collect_auto_context(str(tmp_path))
@@ -453,9 +464,7 @@ class TestCollectAutoContextWithPersisted:
 
     def test_unconfirmed_stored_value_is_not_returned(self, tmp_path):
         os.system(f"git init {tmp_path} --quiet")
-        os.system(
-            f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git"
-        )
+        os.system(f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git")
         _write_darnit(tmp_path, {"platform": "gitlab", "has_releases": True}, confirmed=False)
 
         result = collect_auto_context(str(tmp_path))
@@ -465,9 +474,7 @@ class TestCollectAutoContextWithPersisted:
     def test_works_without_project_dir(self, tmp_path):
         """Auto-detection works normally when no .project/ dir exists."""
         os.system(f"git init {tmp_path} --quiet")
-        os.system(
-            f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git"
-        )
+        os.system(f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git")
 
         result = collect_auto_context(str(tmp_path))
         assert result["platform"] == "github"
@@ -476,9 +483,7 @@ class TestCollectAutoContextWithPersisted:
     def test_mixed_persisted_and_detected(self, tmp_path):
         """Some values from .project/, others auto-detected."""
         os.system(f"git init {tmp_path} --quiet")
-        os.system(
-            f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git"
-        )
+        os.system(f"git -C {tmp_path} remote add origin https://github.com/owner/repo.git")
         (tmp_path / "pyproject.toml").write_text("[project]\n")
         _write_darnit(tmp_path, {"has_releases": True})
 
