@@ -1,0 +1,44 @@
+name: Assign Check
+
+# Contribution ladder (#941): on an `/assign` comment, post whether the
+# commenter meets the issue's suggested difficulty threshold. Recommendation
+# only: this workflow never assigns, unassigns or labels. See CONTRIBUTING.md.
+#
+# issue_comment runs the workflow and script from the default branch, never
+# from a fork. The comment text is read from the event file by the script and
+# is never interpolated into a shell command.
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: assign-check-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  recommend:
+    name: Recommend
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      startsWith(github.event.comment.body, '/assign')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/assign_check.py
+          sparse-checkout-cone-mode: false
+
+      - name: Post recommendation
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/assign_check.py
