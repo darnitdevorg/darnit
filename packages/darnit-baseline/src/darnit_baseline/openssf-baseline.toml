@@ -3323,7 +3323,7 @@ help_md = """Document testing process.
 [[controls."OSPS-QA-06.02".passes]]
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
-files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/testing.*", "docs/TESTING.*"]
+files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/contributing.*", "docs/testing.*", "docs/TESTING.*"]
 
 [controls."OSPS-QA-06.02".passes.pattern.patterns]
 test_docs = "(run.*test|test.*run|test.*instruction|how to test)"
