@@ -747,3 +747,68 @@ def test_preflight_blocked_control_paths_excluded_from_scheduled_paths(
         assert "SECURITY.md" not in later, (
             f"Blocked path leaked in a later invocation: {later!r}"
         )
+
+# ---------------------------------------------------------
+# Regression: templates waiting on confirmation (#1222)
+# ---------------------------------------------------------
+
+
+class _Resolved:
+    """Stand-in for ``ResolvedContext`` with fixed usable and unusable keys."""
+
+    def __init__(self, usable=None, unusable=()):
+        self.definitions = {}
+        self._usable = dict(usable or {})
+        self._unusable = list(unusable)
+
+    def usable(self):
+        return dict(self._usable)
+
+    def unusable_keys(self):
+        return list(self._unusable)
+
+
+def test_template_context_keys_finds_attribute_and_item_reads():
+    from darnit_baseline.remediation.orchestrator import _template_context_keys
+
+    content = (
+        "<% if context.security_contact %>mail << context.security_contact >><% endif %>\n"
+        "<< context['maintainers'] >> << scan.security_policy_link >> << project.name >>\n"
+    )
+    assert _template_context_keys(content) == {"security_contact", "maintainers"}
+
+
+def test_template_context_keys_ignores_broken_template():
+    from darnit_baseline.remediation.orchestrator import _template_context_keys
+
+    assert _template_context_keys("<% if %>") == set()
+
+
+@pytest.mark.parametrize(
+    "usable, expected",
+    [
+        ({}, {"SUPPORT.md"}),
+        ({"security_contact": "security@acme.example"}, {"SUPPORT.md", "SECURITY.md"}),
+    ],
+    ids=["contact-unconfirmed", "contact-confirmed"],
+)
+def test_security_md_scheduled_only_when_contact_is_usable(temp_git_repo, usable, expected):
+    """The shipped SECURITY.md template reads ``context.security_contact``.
+
+    Without a usable contact it stops with "confirmation required" when it
+    renders, so SECURITY.md must not be scheduled and SUPPORT.md must not
+    link it (#1222). With a confirmed contact it is written and scheduled.
+    """
+    from darnit_baseline.remediation.orchestrator import (
+        _get_framework_config,
+        _reads_unconfirmed_context,
+        _scheduled_file_create_paths,
+    )
+
+    framework = _get_framework_config()
+    resolved = _Resolved(usable=usable, unusable=[] if usable else ["security_contact"])
+    with patch("darnit.context.auto_detect.collect_auto_context", return_value={}):
+        uncertain = _reads_unconfirmed_context(framework, str(temp_git_repo), "acme", "widget", resolved)
+
+    scheduled = _scheduled_file_create_paths(framework, ["OSPS-VM-02.01", "OSPS-DO-03.01"], uncertain=uncertain)
+    assert scheduled & {"SUPPORT.md", "SECURITY.md"} == expected
