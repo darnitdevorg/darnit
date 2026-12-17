@@ -536,6 +536,7 @@ def validate_remediation_steps(
         _validate_step_keys(inv, info, reject)
         if inv.handler == "exec":
             _validate_exec_personal_record(inv.model_extra or {}, reject)
+            _validate_exec_exit_codes(inv.model_extra or {}, reject)
 
 
 def validate_step_authority(
@@ -648,6 +649,7 @@ def validate_step_authority(
             _validate_auth_fields(inv.model_extra or {}, reject)
         if inv.handler == "exec":
             _validate_exec_personal_record(inv.model_extra or {}, reject)
+            _validate_exec_exit_codes(inv.model_extra or {}, reject)
 
 
 def _validate_expr_decides(handler: str, expr: Any, provided: frozenset[str], reject: Callable[[str], None]) -> None:
@@ -713,6 +715,35 @@ def _validate_auth_fields(step: dict[str, Any], reject: Callable[[str], None]) -
             reject(f"auth_fields mapping must map response body keys to non-empty strings, not {fields!r}")
         return
     reject(f"auth_fields must be a mapping of response body keys to reasons, not {fields!r}")
+
+
+def _validate_exec_exit_codes(step: dict[str, Any], reject: Callable[[str], None]) -> None:
+    """Reject exec exit-code declarations that are malformed or contradictory (feature 041).
+
+    ``exec_handler`` checks ``pass_exit_codes`` before ``fail_exit_codes`` and
+    defaults ``pass_exit_codes`` to ``[0]``. A code declared in both therefore
+    silently passes; fail loading instead of reporting a false PASS.
+    """
+
+    def codes(name: str, default: list[int] | None) -> list[int] | None:
+        if name not in step:
+            return default
+        value = step[name]
+        if not isinstance(value, list) or not all(isinstance(code, int) and not isinstance(code, bool) for code in value):
+            reject(f"{name} must be a list of integers, not {value!r}")
+            return None
+        return value
+
+    pass_codes = codes("pass_exit_codes", [0])
+    fail_codes = codes("fail_exit_codes", None)
+    if fail_codes is None:
+        return
+    overlap = sorted(set(pass_codes or []) & set(fail_codes))
+    if overlap:
+        reject(
+            "pass_exit_codes and fail_exit_codes both declare exit code(s) "
+            f"{overlap}; an exit code cannot mean both pass and fail"
+        )
 
 
 def _validate_exec_personal_record(step: dict[str, Any], reject: Callable[[str], None]) -> None:
