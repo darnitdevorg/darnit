@@ -1447,6 +1447,10 @@ def format_results_markdown(
                 parts.append(f"{n_other} other")
             if n_pending_claims:
                 parts.append(f"{n_pending_claims} not-applicable claim(s) pending confirmation")
+            blocked_by = [lower for lower in range(1, lvl) if not compliance.get(lower, False)]
+            if not parts and lvl_results and blocked_by:
+                # Its own controls passed; a lower level keeps it non-compliant (#960).
+                parts.append(f"Level {blocked_by[0]} is not compliant")
             detail = ", ".join(parts) if parts else "no controls passed"
             lines.append(f"- **Level {lvl}:** ❌ Not Compliant ({detail})")
 
