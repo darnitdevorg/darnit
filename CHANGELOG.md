@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental `darnit-pqc` workspace plugin (`#840`): implements `PQ-01` as an evidence-only inventory handler (`ceiling=set()`) with bundled multi-language opengrep crypto rules, repository CycloneDX CBOM normalization, and an explicit `export_pqc_cbom` tool for schema-valid CycloneDX 1.6 CBOM generation/merging.
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock

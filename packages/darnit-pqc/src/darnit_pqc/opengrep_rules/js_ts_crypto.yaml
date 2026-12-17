@@ -1,0 +1,191 @@
+rules:
+  - id: darnit.pqc.js.sha256
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SHA-256 digest usage"
+    metadata:
+      algorithm: SHA-256
+    pattern-either:
+      - pattern: crypto.createHash("sha256")
+      - pattern: createHash("sha256")
+      - pattern: $SUBTLE.digest("SHA-256", ...)
+      - pattern: '{ ..., hash: "SHA-256", ... }'
+
+  - id: darnit.pqc.js.sha384
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SHA-384 digest usage"
+    metadata:
+      algorithm: SHA-384
+    pattern-either:
+      - pattern: crypto.createHash("sha384")
+      - pattern: createHash("sha384")
+      - pattern: $SUBTLE.digest("SHA-384", ...)
+      - pattern: '{ ..., hash: "SHA-384", ... }'
+
+  - id: darnit.pqc.js.sha512
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SHA-512 digest usage"
+    metadata:
+      algorithm: SHA-512
+    pattern-either:
+      - pattern: crypto.createHash("sha512")
+      - pattern: createHash("sha512")
+      - pattern: $SUBTLE.digest("SHA-512", ...)
+      - pattern: '{ ..., hash: "SHA-512", ... }'
+
+  - id: darnit.pqc.js.sha1
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SHA-1 digest usage"
+    metadata:
+      algorithm: SHA-1
+    pattern-either:
+      - pattern: crypto.createHash("sha1")
+      - pattern: createHash("sha1")
+      - pattern: $SUBTLE.digest("SHA-1", ...)
+
+  - id: darnit.pqc.js.md5
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript MD5 digest usage"
+    metadata:
+      algorithm: MD5
+    pattern-either:
+      - pattern: crypto.createHash("md5")
+      - pattern: createHash("md5")
+
+  - id: darnit.pqc.js.hmac
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript HMAC usage"
+    metadata:
+      algorithm: HMAC
+    pattern-either:
+      - pattern: crypto.createHmac(...)
+      - pattern: createHmac(...)
+      - pattern: '{ ..., name: "HMAC", ... }'
+
+  - id: darnit.pqc.js.rsa
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript RSA usage"
+    metadata:
+      algorithm: RSA
+    pattern-either:
+      - pattern: crypto.generateKeyPair("rsa", ...)
+      - pattern: crypto.generateKeyPairSync("rsa", ...)
+      - pattern: generateKeyPair("rsa", ...)
+      - pattern: generateKeyPairSync("rsa", ...)
+      - pattern: '{ ..., name: "RSA-PSS", ... }'
+      - pattern: '{ ..., name: "RSA-OAEP", ... }'
+      - pattern: '{ ..., name: "RSASSA-PKCS1-v1_5", ... }'
+      - pattern: $SUBTLE.encrypt("RSA-OAEP", ...)
+      - pattern: $SUBTLE.decrypt("RSA-OAEP", ...)
+
+  - id: darnit.pqc.js.ecdsa
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ECDSA usage"
+    metadata:
+      algorithm: ECDSA
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ec", ...)
+      - pattern: crypto.generateKeyPairSync("ec", ...)
+      - pattern: '{ ..., name: "ECDSA", ... }'
+
+  - id: darnit.pqc.js.ecdh
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ECDH key agreement usage"
+    metadata:
+      algorithm: ECDH
+    pattern-either:
+      - pattern: crypto.createECDH(...)
+      - pattern: '{ ..., name: "ECDH", ... }'
+
+  - id: darnit.pqc.js.ed25519
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript Ed25519 usage"
+    metadata:
+      algorithm: Ed25519
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ed25519", ...)
+      - pattern: crypto.generateKeyPairSync("ed25519", ...)
+      - pattern: '{ ..., name: "Ed25519" }'
+
+  - id: darnit.pqc.js.x25519
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript X25519 key exchange usage"
+    metadata:
+      algorithm: X25519
+    pattern-either:
+      - pattern: crypto.generateKeyPair("x25519", ...)
+      - pattern: crypto.generateKeyPairSync("x25519", ...)
+      - pattern: '{ ..., name: "X25519" }'
+
+  - id: darnit.pqc.js.aes-gcm
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript AES-GCM cipher usage"
+    metadata:
+      algorithm: AES-GCM
+    pattern-either:
+      - pattern: crypto.createCipheriv("aes-256-gcm", ...)
+      - pattern: crypto.createCipheriv("aes-128-gcm", ...)
+      - pattern: '{ ..., name: "AES-GCM", ... }'
+
+  - id: darnit.pqc.js.pbkdf2
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript PBKDF2 key derivation usage"
+    metadata:
+      algorithm: PBKDF2
+    pattern-either:
+      - pattern: crypto.pbkdf2(...)
+      - pattern: crypto.pbkdf2Sync(...)
+      - pattern: '{ ..., name: "PBKDF2" }'
+
+  - id: darnit.pqc.js.hkdf
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript HKDF key derivation usage"
+    metadata:
+      algorithm: HKDF
+    pattern-either:
+      - pattern: crypto.hkdf(...)
+      - pattern: crypto.hkdfSync(...)
+      - pattern: '{ ..., name: "HKDF", ... }'
+
+  - id: darnit.pqc.js.mldsa44
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-DSA-44 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-44
+    pattern-either:
+      - pattern: '{ ..., name: "ML-DSA-44" }'
+      - pattern: crypto.generateKeyPair("ML-DSA-44", ...)
+
+  - id: darnit.pqc.js.mldsa65
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-DSA-65 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-65
+    pattern-either:
+      - pattern: '{ ..., name: "ML-DSA-65" }'
+      - pattern: crypto.generateKeyPair("ML-DSA-65", ...)
+
+  - id: darnit.pqc.js.mldsa87
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-DSA-87 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-87
+    pattern-either:
+      - pattern: '{ ..., name: "ML-DSA-87" }'
+      - pattern: crypto.generateKeyPair("ML-DSA-87", ...)
