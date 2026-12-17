@@ -1122,22 +1122,105 @@ def _handler_create_path(invocation: Any) -> str | None:
     return path or None
 
 
+def _template_context_keys(content: str) -> set[str]:
+    """Context keys a template reads, as ``context.key`` or ``context["key"]``."""
+    from jinja2 import TemplateSyntaxError, nodes
+
+    from darnit.remediation.executor import _template_environment
+
+    try:
+        tree = _template_environment().parse(content)
+    except TemplateSyntaxError:
+        return set()
+    keys: set[str] = set()
+    for node in tree.find_all((nodes.Getattr, nodes.Getitem)):
+        if not (isinstance(node.node, nodes.Name) and node.node.name == "context"):
+            continue
+        if isinstance(node, nodes.Getattr):
+            keys.add(node.attr)
+        elif isinstance(node.arg, nodes.Const) and isinstance(node.arg.value, str):
+            keys.add(node.arg.value)
+    return keys
+
+
+def _reads_unconfirmed_context(
+    framework: Any,
+    local_path: str,
+    owner: str | None,
+    repo: str | None,
+    resolved: Any,
+) -> Callable[[Any], bool]:
+    """Predicate: does this ``file_create`` template read an unconfirmed context key?
+
+    Such a template stops with "confirmation required" when it renders
+    (``GuardedContext``), so its file is not a certain write (#1222). The
+    unconfirmed set matches what ``_apply_declarative_remediation`` passes
+    to the executor: keys without a usable value, minus keys this run detects.
+    """
+    from darnit.context.auto_detect import collect_auto_context
+
+    values: dict[str, Any] = collect_auto_context(local_path, include_stored=False, definitions=resolved.definitions)
+    values.update(resolved.usable())
+    unconfirmed = set(resolved.unusable_keys()) - values.keys()
+    if not unconfirmed:
+        return lambda _invocation: False
+
+    fw_path: str | None = None
+    try:
+        from darnit_baseline import get_framework_path
+
+        p = get_framework_path()
+        if p:
+            fw_path = str(p)
+    except Exception as exc:
+        logger.warning(f"Framework path resolution failed: {exc}")
+    executor = RemediationExecutor(
+        local_path=local_path,
+        owner=owner,
+        repo=repo,
+        templates=getattr(framework, "templates", None) or {},
+        framework_path=fw_path,
+    )
+    keys_by_template: dict[str, set[str]] = {}
+
+    def reads(invocation: Any) -> bool:
+        name = (getattr(invocation, "model_extra", None) or {}).get("template")
+        if not isinstance(name, str):
+            return False
+        if name not in keys_by_template:
+            try:
+                content = executor._get_template_content(name)
+            except ValueError:
+                content = None
+            keys_by_template[name] = _template_context_keys(content) if content else set()
+        return bool(keys_by_template[name] & unconfirmed)
+
+    return reads
+
+
 def _scheduled_file_create_paths(
     framework: Any,
     control_ids: Collection[str],
     *,
     skipped: Collection[str] = (),
+    uncertain: Callable[[Any], bool] | None = None,
 ) -> set[str]:
     """Files this run will create, predicted only when that prediction is certain.
 
     ``skipped`` ids (honored not-applicable claims) are omitted before any
-    path is collected. A handler with ``when`` is not a guaranteed write.
+    path is collected. A handler with ``when`` is not a guaranteed write,
+    and neither is one ``uncertain`` flags (for example a template that
+    reads an unconfirmed context key, #1222).
     On ``first_match``, only an unconditional ``file_create`` that is the
     first handler is scheduled: a later create does not run when an earlier
     handler matches, and a conditional first handler makes every later
     create uncertain. On ``all``, every unconditional ``file_create`` runs,
     so those paths are scheduled and conditional ones are not.
     """
+
+    def certain(invocation: Any) -> bool:
+        return not getattr(invocation, "when", None) and not (uncertain and uncertain(invocation))
+
     skipped_ids = set(skipped)
     paths: set[str] = set()
     controls = getattr(framework, "controls", None) or {}
@@ -1153,13 +1236,13 @@ def _scheduled_file_create_paths(
             continue
         if getattr(remediation, "strategy", "all") == "first_match":
             first = handlers[0]
-            if not getattr(first, "when", None) and getattr(first, "handler", None) == "file_create":
+            if certain(first) and getattr(first, "handler", None) == "file_create":
                 path = _handler_create_path(first)
                 if path:
                     paths.add(path)
             continue
         for invocation in handlers:
-            if getattr(invocation, "when", None):
+            if not certain(invocation):
                 continue
             if getattr(invocation, "handler", None) == "file_create":
                 path = _handler_create_path(invocation)
@@ -1508,9 +1591,10 @@ def run_remediation(
     repository = platform_repository(local_path, owner, repo, host) or manifest.repository_identity(
         local_path, owner, repo, host=host
     )
-    usable_context = resolve_context(
+    resolved_context = resolve_context(
         local_path, framework_definitions(framework) if framework else None, target=target, detect=False
-    ).usable()
+    )
+    usable_context = resolved_context.usable()
     session = PlatformSession(
         repository,
         platform_requests(framework, [c for c in ready_control_ids if c not in honored_claims], context=usable_context),
@@ -1521,7 +1605,14 @@ def run_remediation(
     # ------------------------------------------------------------------
     # Apply remediations
     # ------------------------------------------------------------------
-    scheduled_paths = _scheduled_file_create_paths(framework, remediable_ids, skipped=honored_claims)
+    # Schedule only files this run will really write, so SUPPORT.md does not
+    # link to a SECURITY.md whose template still waits on confirmation (#1222).
+    scheduled_paths = _scheduled_file_create_paths(
+        framework,
+        ready_control_ids,
+        skipped=honored_claims,
+        uncertain=_reads_unconfirmed_context(framework, local_path, owner, repo, resolved_context),
+    )
     results = []
     claimed_paths: dict[str, str] = {}  # one creation per path across the controls of this run (#755)
     for control_id in remediable_ids:
