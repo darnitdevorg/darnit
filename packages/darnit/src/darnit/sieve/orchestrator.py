@@ -446,7 +446,8 @@ class SieveOrchestrator:
                 handler_config["fail_on_miss"] = True
             if getattr(invocation, "fail_on_status", None) is not None:
                 handler_config["fail_on_status"] = list(invocation.fail_on_status)
-
+            if getattr(invocation, "inconclusive_on_status", None) is not None:
+                handler_config["inconclusive_on_status"] = list(invocation.inconclusive_on_status)
             # Feature 031: for the built-in mcp handler, lazily
             # construct the pool, assign it to the HandlerContext, and
             # emit the [N/M] dispatching_mcp progress line on the

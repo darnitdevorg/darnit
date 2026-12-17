@@ -134,6 +134,21 @@ class TestStepKeys:
 
         assert [c.control_id for c in load_controls_from_framework(load_framework_config(path))] == ["STR-01"]
 
+    def test_inconclusive_on_status_rejected_for_non_gh_api(
+        self, tmp_path: Path
+    ) -> None:
+        path = _toml(
+            tmp_path,
+            '[[controls."STR-01".passes]]\n'
+            'handler = "pattern"\n'
+            'files = ["README.md"]\n'
+            'pattern = "x"\n'
+            'inconclusive_on_status = [404]\n',
+        )
+
+        with pytest.raises(AuthorityViolation, match="inconclusive_on_status is only for gh_api"):
+            load_controls_from_framework(load_framework_config(path))
+
     def test_effective_path_checks_step_keys(self, tmp_path: Path) -> None:
         path = _toml(tmp_path, '[[controls."STR-01".passes]]\nhandler = "exec"\ncommand = ["true"]\ntimout = 5\n')
 
