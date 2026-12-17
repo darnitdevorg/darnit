@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from darnit_baseline.threat_model.discovery_models import (
+    CallGraphNode,
     CandidateFinding,
     CodeSnippet,
     DataStoreKind,
@@ -36,6 +37,8 @@ from darnit_baseline.threat_model.discovery_models import (
 )
 from darnit_baseline.threat_model.models import StrideCategory
 from darnit_baseline.threat_model.ranking import apply_cap, rank_findings
+from darnit_baseline.threat_model.renderers.common import GeneratorOptions
+from darnit_baseline.threat_model.renderers.data_flow import render_data_flow
 from darnit_baseline.threat_model.ts_discovery import discover_all
 from darnit_baseline.threat_model.ts_generators import (
     VERIFICATION_PROMPT_CLOSE,
@@ -76,12 +79,13 @@ def _finding(
     confidence: float = 0.3,
     query_id: str = "python.sink.dangerous_attr",
     line: int = 10,
+    file: str = "app.py",
 ) -> CandidateFinding:
     return CandidateFinding(
         category=category,
         title="Potential command injection via subprocess.run",
         source=FindingSource.TREE_SITTER_STRUCTURAL,
-        primary_location=_loc(line=line),
+        primary_location=_loc(file=file, line=line),
         related_assets=(),
         code_snippet=_snippet(line=line),
         severity=severity,
@@ -1139,3 +1143,68 @@ class TestJsonCobraFamilies:
                 # Vulnerability findings carry the original schema
                 assert "category" in entry
                 assert "severity" in entry
+
+
+def _section(markdown: str, heading: str) -> str:
+    start = markdown.index(heading)
+    next_heading = markdown.find("\n## ", start + len(heading))
+    if next_heading == -1:
+        return markdown[start:]
+    return markdown[start:next_heading]
+
+
+def test_data_flow_sections_match_canonical_renderer() -> None:
+    """The Markdown draft keeps the canonical data-flow and attack-chain output."""
+    result = _sample_result(findings=[_finding(severity=6, confidence=0.8)])
+    emitted, overflow = apply_cap(rank_findings(result.findings), max_findings=50)
+    draft = generate_markdown_threat_model(
+        repo_path="/tmp/repo",
+        result=result,
+        capped_findings=emitted,
+        overflow=overflow,
+    )
+    canonical = render_data_flow(result, GeneratorOptions())
+
+    for heading in ("## Asset Inventory", "## Data Flow Diagram", "## Attack Chains"):
+        assert _section(draft, heading).rstrip("\n") == _section(canonical, heading).rstrip("\n")
+
+
+def test_attack_chain_section_keeps_chain_detection() -> None:
+    """The shared attack-chain renderer still emits a detected chain."""
+    result = _sample_result(findings=[_finding(file="main.py", line=20, severity=6, confidence=0.8)])
+    result = DiscoveryResult(
+        entry_points=result.entry_points,
+        data_stores=result.data_stores,
+        call_graph=[
+            CallGraphNode(
+                function_name="handler",
+                location=_loc(file="main.py", line=10),
+                language="python",
+                calls=frozenset({"sink"}),
+                is_exported=True,
+            ),
+            CallGraphNode(
+                function_name="sink",
+                location=_loc(file="main.py", line=18),
+                language="python",
+                calls=frozenset(),
+                is_exported=False,
+            ),
+        ],
+        findings=result.findings,
+        file_scan_stats=result.file_scan_stats,
+        opengrep_available=False,
+        opengrep_degraded_reason=None,
+    )
+    emitted, overflow = apply_cap(rank_findings(result.findings), max_findings=50)
+    draft = generate_markdown_threat_model(
+        repo_path="/tmp/repo",
+        result=result,
+        capped_findings=emitted,
+        overflow=overflow,
+    )
+    canonical = render_data_flow(result, GeneratorOptions())
+
+    assert _section(draft, "## Attack Chains").rstrip("\n") == _section(canonical, "## Attack Chains").rstrip("\n")
+    assert "### Chain 1:" in _section(draft, "## Attack Chains")
+    assert "`sink()`" in draft
