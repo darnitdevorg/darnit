@@ -183,6 +183,8 @@ class StepSummary:
     true_pass: int
     false_pass: int
     eligible_for_promotion: bool
+    fail_not_pass_runs: int = 0
+    fail_not_pass_fixtures: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -728,20 +730,28 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
         frameworks=[framework.name],
         fixtures=fixture_meta,
         rows=ordered,
-        steps=_summarize_steps(framework, ordered),
+        steps=_summarize_steps(framework, ordered, controls),
         controls=controls,
         violations=violations,
         unknown_labels=unknown,
     )
 
 
-def _summarize_steps(framework: Framework, rows: list[StepRow]) -> list[StepSummary]:
+def _summarize_steps(framework: Framework, rows: list[StepRow], controls: list[ControlOutcome] | None = None) -> list[StepSummary]:
     """One entry per declared step; a step is eligible for a PASS promotion only
     when it may not yet conclude PASS, produced at least one correct PASS, and
     produced no false PASS anywhere in the corpus."""
     by_step: dict[tuple[str, int], list[StepRow]] = {}
     for row in rows:
         by_step.setdefault((row.control_id, row.step_index), []).append(row)
+    non_pass_by_control: dict[str, list[str]] = {}
+    non_pass_runs_by_control: dict[str, int] = {}
+    for outcome in controls or []:
+        if outcome.status in {"FAIL", "NOT_PASS"}:
+            non_pass_runs_by_control[outcome.control_id] = non_pass_runs_by_control.get(outcome.control_id, 0) + 1
+            fx = non_pass_by_control.setdefault(outcome.control_id, [])
+            if outcome.fixture not in fx:
+                fx.append(outcome.fixture)
     summaries = []
     for control in sorted(framework.controls, key=lambda c: c.control_id):
         for index, invocation in enumerate(control.metadata.get("handler_invocations") or []):
@@ -760,6 +770,8 @@ def _summarize_steps(framework: Framework, rows: list[StepRow]) -> list[StepSumm
                     true_pass=true_pass,
                     false_pass=false_pass,
                     eligible_for_promotion=not may_pass and true_pass > 0 and false_pass == 0,
+                    fail_not_pass_runs=non_pass_runs_by_control.get(control.control_id, 0),
+                    fail_not_pass_fixtures=sorted(non_pass_by_control.get(control.control_id, [])),
                 )
             )
     return summaries
