@@ -126,7 +126,7 @@ mkdir -p /tmp/test-repo && cd /tmp/test-repo && git init
 
 # Run the audit
 cd /path/to/darnit
-uv run darnit audit /tmp/test-repo --level 1
+uv run darnit audit /tmp/test-repo --tags level=1
 ```
 
 You should see `OSPS-DO-99.01` in the output with status WARN or FAIL (since the test repo has no CODE_OF_CONDUCT.md).
@@ -136,8 +136,9 @@ You should see `OSPS-DO-99.01` in the output with status WARN or FAIL (since the
 Test that remediation creates the file:
 
 Ask your MCP client to call `remediate_audit_findings(local_path="/tmp/test-repo")`
-(it previews by default), or run `uv run darnit run /tmp/test-repo` (previews unless
-`--apply` is given).
+(it previews by default), or run `uv run darnit run /tmp/test-repo --repo github.com/example/test-repo`
+(previews unless `--apply` is given). The test repository has no remote, so `--repo`
+gives it an identity; without it the run stops with "Could not auto-detect owner/repo".
 
 Expected: the preview lists `CODE_OF_CONDUCT.md` as a file that would be created, and
 nothing is written.
