@@ -537,7 +537,8 @@ def test_audit_include_with_no_matching_control_fails(tmp_path, caplog):
 
     assert code == 1
     assert any(
-        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+        "Unknown control ID(s), not defined by the framework: --include NOT-A-REAL-CONTROL" in record.message
+        for record in caplog.records
     )
 
 
@@ -764,7 +765,8 @@ def test_plan_include_with_no_matching_control_fails(tmp_path, caplog):
     assert code == 1
     assert shown == set()
     assert any(
-        "No controls match the filters (--include NOT-A-REAL-CONTROL)" in record.message for record in caplog.records
+        "Unknown control ID(s), not defined by the framework: --include NOT-A-REAL-CONTROL" in record.message
+        for record in caplog.records
     )
 
 
@@ -1538,3 +1540,58 @@ def test_audit_include_and_exclude_ignore_whitespace_around_control_ids(tmp_path
     assert code == 0
     assert seen["include_ids"] == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
     assert seen["exclude_ids"] == {"OSPS-AC-02.01", "OSPS-BR-02.01"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_include_with_one_unknown_control_id_fails(command, tmp_path, monkeypatch, caplog):
+    """A typo next to a valid ID is reported, not silently dropped (the valid ID alone would run)."""
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", lambda **kwargs: ([], {}))
+    argv = [command, "-f", "openssf-baseline", "--include", "OSPS-AC-01.01,OSPS-AC-01.99", str(tmp_path)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    code = main(argv)
+
+    assert code == 1
+    assert any(
+        "Unknown control ID(s), not defined by the framework: --include OSPS-AC-01.99" in record.message
+        for record in caplog.records
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_exclude_with_unknown_control_id_fails(command, tmp_path, monkeypatch, caplog):
+    """--exclude with a mistyped ID would exclude nothing, so it is reported."""
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", lambda **kwargs: ([], {}))
+    argv = [command, "-f", "openssf-baseline", "--exclude", "OSPS-AC-01.01, OSPS-XX-01.01", str(tmp_path)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    code = main(argv)
+
+    assert code == 1
+    assert any(
+        "Unknown control ID(s), not defined by the framework: --exclude OSPS-XX-01.01" in record.message
+        for record in caplog.records
+    )
+
+
+@pytest.mark.unit
+def test_trailing_comma_in_include_is_ignored(tmp_path, caplog):
+    """An empty part such as the one after a trailing comma is not treated as an unknown ID."""
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", "--include", "OSPS-AC-01.01,", str(tmp_path)], caplog)
+
+    assert code == 0
+    assert shown == {"OSPS-AC-01.01"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("flag", ["--include", "--exclude"])
+def test_include_or_exclude_with_no_ids_fails(flag, tmp_path, caplog):
+    """A value with only commas or spaces is an error, not an empty filter that selects every control."""
+    code = main(["plan", "-f", "openssf-baseline", flag, " , ", str(tmp_path)])
+
+    assert code == 1
+    assert any(f"{flag} lists no control IDs" in record.message for record in caplog.records)
