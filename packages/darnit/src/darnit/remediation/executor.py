@@ -1059,7 +1059,10 @@ class RemediationExecutor:
                     f"written but not recorded: {entry['not_recorded']}; they will not be committed, "
                     "review them by hand"
                 )
-            superseded = sorted(c.path for c in written if c.path in recorded)
+            superseded = sorted(
+                {c.path for c in written} | set(found.deleted) | set(found.not_text)
+            )
+            superseded = [path for path in superseded if path in recorded]
             if superseded:
                 repository, run_id = self._ensure_run()
                 for path in superseded:
