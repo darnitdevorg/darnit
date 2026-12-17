@@ -38,6 +38,17 @@ OSPS_REMEDIATION_MAP: dict = {
     "branch_name": "fix/openssf-baseline",
     "framework_name": "OpenSSF Baseline",
     "pending_data_tool": "get_pending_data",
+    "banner_tools": [
+        {"tool": "remediate_audit_findings", "description": "Auto-fix multiple issues"},
+        {"tool": "enable_branch_protection", "description": "Configure branch protection"},
+        {"tool": "create_security_policy", "description": "Generate SECURITY.md"},
+    ],
+    "git_workflow": {
+        "branch_tool": "create_remediation_branch",
+        "commit_tool": "commit_remediation_changes",
+        "pr_tool": "create_remediation_pr",
+        "status_tool": "get_remediation_status",
+    },
 }
 
 
