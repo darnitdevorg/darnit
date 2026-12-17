@@ -190,17 +190,22 @@ def test_evaluate_project_results_harness_format(tmp_path: Path) -> None:
     }
     (proj_dir / "expected_verdicts.json").write_text(json.dumps(expected_spec), encoding="utf-8")
 
-    # Real HarnessReport schema: controls with "id" and "status", HarnessSummary without "pending"
+    # HarnessSummary counts both WARN and PENDING in "warn".
     harness_data = {
-        "summary": {"total": 5, "pass": 2, "fail": 2, "warn": 1, "n_a": 0, "error": 0},
+        "summary": {"total": 5, "pass": 1, "fail": 1, "warn": 3, "n_a": 0, "error": 0},
         "controls": [
             {"id": "OSPS-DO-01.01", "status": "FAIL", "error_class": None},
             {"id": "OSPS-LE-03.01", "status": "PASS", "error_class": None},
+            {"id": "OSPS-VM-05.03", "status": "WARN"},
+            {"id": "OSPS-GV-01.01", "status": "PENDING"},
+            {"id": "OSPS-DO-03.01", "status": "PENDING"},
         ],
     }
 
     result = evaluate_project_results("harness_proj", proj_dir, harness_data, duration=2.5)
     assert result.project_name == "harness_proj"
-    assert result.failures == 2
-    assert result.passes == 2
+    assert result.failures == 1
+    assert result.passes == 1
+    assert result.warnings == 1
+    assert result.pending == 2
     assert result.passed_expectations is True
