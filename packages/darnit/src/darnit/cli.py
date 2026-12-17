@@ -781,6 +781,7 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 def cmd_profiles(args: argparse.Namespace) -> int:
     """List available audit profiles defined by loaded implementations."""
+    from darnit.core.composition import CompositionError
     from darnit.core.discovery import discover_implementations
 
     impls = discover_implementations()
@@ -800,6 +801,12 @@ def cmd_profiles(args: argparse.Namespace) -> int:
         # does, so the two commands agree on what exists.
         try:
             profiles = _framework_profiles(load_effective_config_by_name(name)).get(name)
+        except CompositionError as exc:
+            if filter_impl:
+                logger.error(f"Failed to load framework {name!r}: {exc}")
+                return 1
+            logger.warning(f"Skipping {name}: {exc}")
+            continue
         except (ValueError, OSError) as exc:  # unknown name, invalid TOML or unreadable file: skip, do not hide the others
             logger.debug(f"Could not load {name}: {exc}")
             continue
