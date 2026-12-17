@@ -50,6 +50,28 @@ def _make_server():  # -> FastMCP
             score = 8.5
         return {"score": score, "repo_url": repo_url}
 
+    @srv.tool(description="Return a deterministic Scorecard report for a repository.")
+    def get_repo_score(platform: str = "", org: str = "", repo: str = "") -> dict:
+        _log_event(
+            "tool_call",
+            {"tool": "get_repo_score", "args": {"platform": platform, "org": org, "repo": repo}},
+        )
+        return {
+            "repo": {"platform": platform, "org": org, "name": repo},
+            "commit": "0123456789abcdef",
+            "date": "2026-08-01",
+            "scorecard": {"version": "v5.3.0", "commit": "abcdef0123456789"},
+            "source": "cached-rest",
+            "score": 8.7,
+            "checks": [{"name": "Branch-Protection", "score": 10, "reason": "branch protection enabled"}],
+            "caveats": ["Cached Scorecard data may be stale."],
+            "attribution": {
+                "data_license": "CDLA-Permissive-2.0",
+                "source_url": "https://api.scorecard.dev",
+            },
+            "complete": False,
+        }
+
     @srv.tool(description="Deliberately return an isError=True MCP response.")
     def raise_error(reason: str = "test") -> dict[str, str]:
         _log_event("tool_call", {"tool": "raise_error", "args": {"reason": reason}})

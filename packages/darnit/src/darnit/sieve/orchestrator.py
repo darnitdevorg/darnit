@@ -316,11 +316,7 @@ class SieveOrchestrator:
             return None
 
         source_result = self._dependency_results.get(inferred_from)
-        if (
-            source_result
-            and source_result.status == "PASS"
-            and source_result.authority in ("dispositive", "asserted")
-        ):
+        if source_result and source_result.status == "PASS" and source_result.authority in ("dispositive", "asserted"):
             return SieveResult(
                 control_id=control_spec.control_id,
                 status="PASS",

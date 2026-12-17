@@ -14,6 +14,8 @@ Inside a `[[controls.<id>.passes]]` block:
 | `server` | string | required | References an `[mcp_servers.<name>]` allowlist entry by name. Unknown name resolves the pass ERROR without spawning. |
 | `tool` | string | required | The MCP tool name to invoke on the server. |
 | `args` | table | required | Arguments passed to the tool. Values may contain `$OWNER`, `$REPO`, `$BRANCH`, `$PATH` substitution tokens; the handler performs substitution before dispatch, symmetric with `exec` handler. |
+| `cache_key` | string | optional | Per-audit cache namespace. Identical calls with the same namespace, server, tool, and substituted arguments reuse one successful tool result. Failed calls are not cached. |
+| `optional` | bool | optional | Pass-specific optional evidence source. When true, MCP invocation failures (including an unknown server) resolve INCONCLUSIVE instead of ERROR. This does not change the server allowlist's own `optional` setting. |
 | `expr` | string | optional | CEL truth expression evaluated against `result.*` (the tool's response). If omitted, the presence of a non-error response is treated as PASS. Same evaluation model as `exec`'s `expr`. |
 | `timeout` | integer (seconds) | optional | Per-call timeout. Defaults to `60` (spec FR-002, clarified 2026-08-16). Timeout expiration resolves the affected pass ERROR. |
 | `authority` | string | optional | Standard sieve authority override. May tighten (dispositive → suggestive) but not loosen. Default: `dispositive` (from the handler's registered `default_authority`). |
@@ -31,6 +33,16 @@ Top-level `[mcp_servers.<name>]` block, either in `.baseline.toml` or a framewor
 | `install_hint` | string | optional | One-line hint surfaced in the INCONCLUSIVE/FAIL message when the binary is missing (e.g., `"Install with: brew install scorecard-mcp"`). |
 
 Merge precedence: `.baseline.toml` block wins over framework TOML block of the same name.
+
+## Per-audit result reuse
+
+The orchestrator forwards `cache_key` to handlers that support shared tool
+results. The built-in `mcp` handler uses the shared `ExecutionContext` cache;
+the cache is scoped to one audit. A namespace alone never identifies a result:
+the server name, tool name, and canonicalized arguments after placeholder
+substitution are part of the key. Therefore identical Scorecard requests can
+serve multiple controls, while requests for different repositories or tool
+arguments remain distinct. Only successful results are stored.
 
 ## Child process environment
 
@@ -106,7 +118,8 @@ Every failure path and its resulting control status:
 
 | Failure mode | Control status | Evidence reason |
 |--------------|----------------|-----------------|
-| Referenced `server` not in `[mcp_servers.*]` allowlist | ERROR | `unknown MCP server: <name>` |
+| Referenced `server` not in `[mcp_servers.*]` allowlist (`optional` unset/false) | ERROR | `unknown MCP server: <name>` |
+| Referenced `server` not in `[mcp_servers.*]` allowlist (`optional = true`) | INCONCLUSIVE | `unknown MCP server: <name>` |
 | Binary from `command` not on PATH (`optional = true`) | INCONCLUSIVE | `MCP server binary not found: <cmd>. <install_hint>` |
 | Binary from `command` not on PATH (`optional = false`) | FAIL | `Required MCP server binary not found: <cmd>. <install_hint>` |
 | `trusted_publisher` set, no sidecar or verification fails | ERROR | `Sigstore verification failed for <cmd>: <specific reason>` |
@@ -120,7 +133,7 @@ Every failure path and its resulting control status:
 
 ## Backward compatibility
 
-This feature is a strict addition. Every framework TOML and `.baseline.toml` that parsed successfully before this feature MUST continue to parse successfully after it. Zero existing controls change behavior. The `[mcp_servers]` schema section is optional; absence is the pre-feature state.
+This feature is a strict addition. Every framework TOML and `.baseline.toml` that parsed successfully before this feature MUST continue to parse successfully after it. Existing controls change behavior only when they opt into `cache_key` or pass-level `optional`. The `[mcp_servers]` schema section is optional; absence is the pre-feature state.
 
 ## Non-goals for v0
 
