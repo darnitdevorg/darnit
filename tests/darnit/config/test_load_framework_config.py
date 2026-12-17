@@ -70,3 +70,25 @@ def test_load_framework_config_caches_an_unchanged_file(tmp_path):
     config_file.write_text(_NAMED_FRAMEWORK.format(name="alpha"))
 
     assert load_framework_config(config_file) is load_framework_config(config_file)
+
+
+@pytest.mark.parametrize("other_file", ["templates/notice.md", "readme.md"])
+def test_cached_framework_rechecks_missing_template(tmp_path, other_file):
+    config_file = tmp_path / "framework.toml"
+    config_file.write_text(
+        _NAMED_FRAMEWORK.format(name="alpha")
+        + '\n[templates.readme]\nfile = "templates/readme.md"\n'
+        + f'\n[templates.other]\nfile = "{other_file}"\n'
+    )
+    (tmp_path / "templates").mkdir()
+    (tmp_path / other_file).touch()
+    template = tmp_path / "templates" / "readme.md"
+    template.write_text("hello")
+    config = load_framework_config(config_file)
+
+    template.unlink()
+    with pytest.raises(FileNotFoundError, match=r"readme\.md"):
+        load_framework_config(config_file)
+
+    template.touch()
+    assert load_framework_config(config_file) is config
