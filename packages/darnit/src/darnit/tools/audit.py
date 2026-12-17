@@ -1504,7 +1504,7 @@ def format_results_markdown(
                 lines.append("")
             for r in status_results:
                 control_id = r.get("id", "")
-                details = r.get("details", "No details")
+                details = markdown_result_message(r, r.get("details", "No details"))
 
                 # Feature 036: annotate environmental failures so an operator
                 # can tell "we could not verify" from "we verified and it
@@ -1752,6 +1752,15 @@ def _pending_meaning(results: list[dict[str, Any]]) -> str:
     )
 
 
+def markdown_result_message(result: dict[str, Any], message: str) -> str:
+    """Keep the candidate explanation in its own block, outside the message length limit."""
+    if _pending_kind(result) == "confirmation":
+        reasoning = (result.get("candidate") or {}).get("reasoning")
+        if isinstance(reasoning, str) and reasoning.strip():
+            return message.removesuffix(f": {reasoning}")
+    return message
+
+
 def format_result_contract_markdown(result: dict[str, Any]) -> list[str]:
     """Lines naming an ERROR's cause, a PENDING result's kind, and a PASS candidate (feature 041)."""
     status = result.get("status")
@@ -1771,11 +1780,16 @@ def format_result_contract_markdown(result: dict[str, Any]) -> list[str]:
         candidate = result.get("candidate") or {}
         cited = len(candidate.get("cited_evidence") or [])
         model = " ".join(str(v) for v in (candidate.get("model"), candidate.get("model_version")) if v) or "unknown"
-        return [
+        lines = [
             "  - *PASS candidate, not compliant until confirmed*: model judgment by "
             f"`{model}` ({candidate.get('source', 'unknown')}), {cited} cited excerpt(s)",
             "  - *Confirmation*: only on the operator's explicit instruction; lapses if the judged content changes",
         ]
+        reasoning = candidate.get("reasoning")
+        if isinstance(reasoning, str) and reasoning.strip():
+            lines.extend(["  - *Model explanation*", ""])
+            lines.extend(f"        {line}" if line.strip() else "" for line in reasoning.strip().splitlines())
+        return lines
     if status == "FAIL" and result.get("concluded_by") == "llm_judgment":
         return ["  - *Model finding*: a model judged the gathered evidence does not satisfy the control"]
     if status == "PASS" and result.get("concluded_by") == "confirmation":

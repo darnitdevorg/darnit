@@ -8,7 +8,9 @@ import pytest
 
 from darnit.cli import format_results_text
 from darnit.harness.report import HarnessReport, HarnessSummary
+from darnit.sieve.models import SieveResult
 from darnit.tools.audit import calculate_compliance, format_results_markdown, summarize_results
+from darnit.trust.judgments import candidate_result
 
 CANDIDATE = {
     "verdict": "pass",
@@ -146,6 +148,22 @@ class TestAuditMarkdown:
         ) in block
         assert "only on the operator's explicit instruction" in block
         assert "confirm_project_data(" not in markdown
+        assert f"        {CANDIDATE['reasoning']}" in markdown
+
+    @pytest.mark.parametrize("reasoning", [None, "", "   "])
+    def test_candidate_without_explanation_omits_label(self, reasoning: str | None) -> None:
+        results = _results()
+        results[2]["candidate"]["reasoning"] = reasoning
+        assert "*Model explanation*" not in _markdown(results)
+
+    def test_candidate_explanation_shown_once_in_full_in_both_reports(self) -> None:
+        pending = SieveResult("OSPS-DO-01.01", "PENDING", "", 1, pending={"kind": "llm_judgment"})
+        reasoning = "First line\n# Heading\n\n- List item " + "evidence " * 30 + "end"
+        result = dict(candidate_result(pending, {**CANDIDATE, "reasoning": reasoning}).to_legacy_dict())
+        for markdown in (_markdown([result]), HarnessReport._format_control_line(result)):
+            assert markdown.count("First line") == 1
+            assert "        First line\n        # Heading\n\n        - List item" in markdown
+            assert "evidence end" in markdown
 
     def test_candidate_is_grouped_with_pending_not_pass(self) -> None:
         sections = _sections(_markdown(_results()))
@@ -201,6 +219,7 @@ def test_harness_markdown_renders_the_same_details() -> None:
 
     assert "- OSPS-DO-01.01 PENDING (suggestive) -- PASS candidate" in markdown
     assert "*PASS candidate, not compliant until confirmed*" in markdown
+    assert f"        {CANDIDATE['reasoning']}" in markdown
     assert "*Awaiting a model judgment*" in markdown
     assert "*Could not measure* (`auth`)" in markdown
     assert "- OSPS-DO-02.01 PASS (asserted)\n  - *Asserted*: PASS candidate confirmed by @operator" in markdown

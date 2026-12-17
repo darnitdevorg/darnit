@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Markdown audit and harness reports show the model’s recorded explanation for a PASS candidate awaiting operator confirmation (#421).
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock

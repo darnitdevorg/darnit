@@ -291,12 +291,12 @@ class HarnessReport(BaseModel):
         control_id = control.get("id", "unknown")
         status = control.get("status", "unknown")
         authority = control.get("authority", "unknown")
-        from darnit.tools.audit import format_result_contract_markdown
+        from darnit.tools.audit import format_result_contract_markdown, markdown_result_message
 
         detail_lines = format_result_contract_markdown(control)
         if compact:
             return "\n".join([f"- {control_id} {status} ({authority})", *detail_lines])
-        message = control.get("details") or control.get("message") or ""
+        message = markdown_result_message(control, control.get("details") or control.get("message") or "")
         # Truncate long messages so a Markdown list stays readable.
         if len(message) > 200:
             message = message[:200] + "..."
