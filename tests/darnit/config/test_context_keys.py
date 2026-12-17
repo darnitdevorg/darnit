@@ -51,6 +51,39 @@ class TestVocabulary:
 
         assert in_vocabulary("anything", definition)
 
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("bdfl", "bdfl"),
+            (" BDFL ", "bdfl"),
+            ("Foundation", "foundation"),
+        ],
+    )
+    def test_enum_answers_are_case_insensitive_and_canonical(self, answer: str, expected: str) -> None:
+        definition = ContextDefinition(
+            type=ContextType.ENUM, prompt="?", values=["bdfl", "foundation"]
+        )
+
+        assert coerce_value(definition, answer) == expected
+
+    @pytest.mark.parametrize(("answer", "expected"), [("User", "User"), ("user", "User"), ("ORGANIZATION", "Organization")])
+    def test_enum_answers_keep_the_declared_spelling(self, answer: str, expected: str) -> None:
+        definition = ContextDefinition(
+            type=ContextType.ENUM, prompt="?", values=["User", "Organization"]
+        )
+
+        coerced = coerce_value(definition, answer)
+
+        assert coerced == expected
+        assert in_vocabulary(coerced, definition)
+
+    def test_enum_answer_outside_vocabulary_is_still_rejected(self) -> None:
+        definition = ContextDefinition(
+            type=ContextType.ENUM, prompt="?", values=["User", "Organization"]
+        )
+
+        assert not in_vocabulary(coerce_value(definition, "Team"), definition)
+
     @pytest.mark.parametrize(("answer", "value"), [("true", True), ("Yes", True), ("false", False), ("no", False)])
     def test_boolean_answers(self, answer: str, value: bool) -> None:
         assert coerce_value(ContextDefinition(type=ContextType.BOOLEAN, prompt="?"), answer) is value
