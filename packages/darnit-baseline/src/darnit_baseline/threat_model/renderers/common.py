@@ -67,6 +67,34 @@ STRIDE_ABBREV: dict[StrideCategory, str] = {
 # ---------------------------------------------------------------------------
 
 
+def table_cell(value: str) -> str:
+    """Keep text in a single Markdown table cell."""
+    return " ".join(value.splitlines()).replace("\\", "\\\\").replace("|", "\\|")
+
+
+def table_code(value: str) -> str:
+    """Render a literal in a Markdown table, preserving ordinary backslashes."""
+    return _inline_code(value, in_table=True)
+
+
+def cli_label(value: str, *, in_table: bool = False) -> str:
+    """Keep ordinary command names readable and quote Markdown punctuation."""
+    if re.fullmatch(r"[A-Za-z0-9.-]+(?:[ _][A-Za-z0-9.-]+)*", value):
+        return value
+    return _inline_code(value, in_table=in_table)
+
+
+def _inline_code(value: str, *, in_table: bool) -> str:
+    value = " ".join(value.splitlines())
+    if "`" in value or (in_table and "\\|" in value):
+        # Inline HTML still allows Markdown between its tags. References
+        # preserve punctuation as literal text after Markdown parsing.
+        return "<code>" + "".join(f"&#{ord(char)};" for char in value) + "</code>"
+    if in_table:
+        value = value.replace("|", "\\|")
+    return "`" + value + "`"
+
+
 def severity_band(severity: int, confidence: float) -> str:
     """Map ``severity * confidence`` to a human-readable band."""
     score = severity * confidence

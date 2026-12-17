@@ -1309,7 +1309,7 @@ def generate_threat_model(
         cli_families = group_by_cli_family(result.entry_points)
         if cli_families:
             assign_stride_for_cli_families(
-                cli_families, result.cobra_file_imports
+                cli_families, result.cli_file_imports
             )
 
         if output_format == "sarif":

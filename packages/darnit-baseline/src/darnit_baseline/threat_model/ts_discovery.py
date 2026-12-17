@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from . import dependencies as deps_module
+from .argparse_cli import iter_argparse_commands
+from .click_cli import iter_click_commands
 from .discovery_models import (
     CallGraphNode,
     CandidateFinding,
@@ -1902,7 +1904,7 @@ def _spoofing_findings_from_entry_points(
     entry_points: list[DiscoveredEntryPoint],
     scanned_files: list[ScannedFile],
 ) -> list[CandidateFinding]:
-    """Emit a Spoofing candidate for each entry point that lacks an auth decorator.
+    """Emit a Spoofing candidate for endpoints that lack an auth decorator.
 
     This populates the Spoofing category with actionable observations:
     "this endpoint is publicly reachable and no decorator-level auth was
@@ -1914,6 +1916,10 @@ def _spoofing_findings_from_entry_points(
     findings: list[CandidateFinding] = []
 
     for ep in entry_points:
+        # Local commands have no endpoint decorator. Their families carry
+        # the import-based STRIDE assessment.
+        if ep.kind == EntryPointKind.CLI_COMMAND:
+            continue
         if ep.has_auth_decorator:
             continue  # decorated with auth — no spoofing concern
         source = _get_source_for(ep.location.file, scanned_files, file_content_cache)
@@ -2128,6 +2134,8 @@ def discover_all(
     # heuristic at rendering time. Populated only when the cobra extractor
     # emits at least one entry for the file.
     cobra_file_imports: dict[str, set[str]] = {}
+    argparse_file_imports: dict[str, set[str]] = {}
+    click_file_imports: dict[str, set[str]] = {}
     # Feature 014-cobra-threat-model: per-command metadata captures (Short,
     # Long) keyed by f"{file_relpath}:{line}" for the Notes column.
     cobra_command_metadata: dict[str, dict[str, str]] = {}
@@ -2152,6 +2160,32 @@ def discover_all(
         lang = file.language
         if lang == "python":
             py_imports = _collect_python_imports(source, tree)
+            if "argparse" in py_imports.modules:
+                relpath = file.relpath
+                for name, call, parent in iter_argparse_commands(tree.root_node, source, relpath):
+                    entry_points.append(DiscoveredEntryPoint(
+                        kind=EntryPointKind.CLI_COMMAND, name=name,
+                        location=_build_location(call, relpath), language="python",
+                        framework="argparse", route_path=None, http_method=None,
+                        has_auth_decorator=False, source_query="python.entry.argparse_command",
+                        cli_parent=(_build_location(parent.node, relpath), parent.name),
+                    ))
+                    if relpath not in argparse_file_imports:
+                        argparse_file_imports[relpath] = set(py_imports.modules)
+            if "click" in py_imports.modules:
+                relpath = file.relpath
+                for name, decorator, group in iter_click_commands(tree.root_node, source):
+                    location = _build_location(decorator, relpath)
+                    entry_points.append(DiscoveredEntryPoint(
+                        kind=EntryPointKind.CLI_COMMAND, name=name, location=location,
+                        language="python", framework="click", route_path=None, http_method=None,
+                        has_auth_decorator=False, source_query="python.entry.click_command",
+                        # A web route and a Click decorator can share the same start line.
+                        id=f"ep:python:{relpath}:{location.line}:click",
+                        cli_parent=(_build_location(group.decorator, relpath), group.name) if group else None,
+                    ))
+                    if relpath not in click_file_imports:
+                        click_file_imports[relpath] = set(py_imports.modules) - {""}
             entry_points.extend(
                 _extract_python_entry_points(file, source, tree, py_imports)
             )
@@ -2261,6 +2295,8 @@ def discover_all(
         opengrep_available=opengrep_available,
         opengrep_degraded_reason=opengrep_degraded_reason,
         cobra_file_imports=cobra_file_imports,
+        argparse_file_imports=argparse_file_imports,
+        click_file_imports=click_file_imports,
         cobra_command_metadata=cobra_command_metadata,
         cobra_stats=cobra_stats,
     )
