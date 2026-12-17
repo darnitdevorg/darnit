@@ -146,8 +146,8 @@ def render_markdown(report: CorpusReport, unexpected: list[Violation], stale: li
         "",
     ]
     out += _table(
-        ["Control", "Step", "Correct PASS"],
-        [[s.control_id, _step(s.step_index, s.handler), s.true_pass] for s in eligible],
+        ["Control", "Step", "Correct PASS", "FAIL/NOT_PASS runs", "FAIL/NOT_PASS fixtures"],
+        [[s.control_id, _step(s.step_index, s.handler), s.true_pass, s.fail_not_pass_runs, ", ".join(s.fail_not_pass_fixtures) if s.fail_not_pass_fixtures else "none"] for s in eligible],
     )
     out += ["", "## Per-fixture results", ""]
     out += _table(
