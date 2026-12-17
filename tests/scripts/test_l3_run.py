@@ -135,6 +135,29 @@ def test_start_script_names_the_copy(tmp_path: Path):
     assert "When darnit asks which repository, answer: l3org/wtf-frontend-l3-20261212-153005" in s
 
 
+def test_start_script_prints_the_answers_before_launch(tmp_path: Path):
+    answers = {
+        "maintainers": ["@pat", "@sam"],
+        "security_contact": "security@example.com",
+        "is_library": False,
+        "required_status_checks": [],
+    }
+    s = start_script(tmp_path, "o/r", answers)
+    printed = s[: s.index("exec env")]
+    assert "cat <<'ANSWERS'\n" in printed
+    for line in (
+        "  maintainers: @pat, @sam\n",
+        "  security_contact: security@example.com\n",
+        "  is_library: false\n",
+        "  required_status_checks: (none)\n",
+    ):
+        assert line in printed
+
+
+def test_start_script_without_answers_prints_none(tmp_path: Path):
+    assert "ANSWERS" not in start_script(tmp_path, "o/r")
+
+
 def test_launcher_disables_git_prompt():
     assert "export GIT_TERMINAL_PROMPT=0\n" in launcher_script(Path("/x/darnit"), Path("/Users/me"))
 
@@ -190,6 +213,7 @@ def test_create_run_writes_session_files(tmp_path: Path, monkeypatch):
     assert "gh auth git-credential" in (home / ".gitconfig").read_text()
     answers = json.loads((run_dir / "answers.json").read_text())
     assert answers["maintainers"] == ["@pat"] and answers["required_status_checks"] == []
+    assert "  security_contact: pat@example.org\n" in (run_dir / "start.sh").read_text()
     run = json.loads((run_dir / "run.json").read_text())
     assert run["org"] == "l3org" and run["repo"] == "wtf-frontend-l3-20261212-153005"
     assert run["commit"] == "939e838" and run["darnit_commit"].startswith("0123456789ab")

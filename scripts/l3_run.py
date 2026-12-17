@@ -140,16 +140,32 @@ def mcp_config(run_dir: Path) -> dict:
     }
 
 
-def start_script(run_dir: Path, target: str) -> str:
+def _answer_text(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value) if value else "(none)"
+    return str(value)
+
+
+def start_script(run_dir: Path, target: str, answers: dict | None = None) -> str:
     """Bash script that starts the Claude Code session in the copy with only darnit's MCP server.
 
     TARGET is the copy (org/name). darnit sends platform changes to the repository the person
-    names, so the script says which one to name.
+    names, so the script says which one to name. ANSWERS (answers.json) are printed before
+    launch: darnit asks for each value, and the person types them.
     """
+    printed = ""
+    if answers:
+        lines = "".join(f"  {key}: {_answer_text(value)}\n" for key, value in answers.items())
+        printed = (
+            f"cat <<'ANSWERS'\nWhen darnit asks for project data, answer with these (answers.json):\n{lines}ANSWERS\n"
+        )
     return (
         "#!/bin/bash\n"
         "# Start the run session (spends tokens on your Claude login). Add e.g. --model claude-opus-5-5.\n"
         f'echo "When darnit asks which repository, answer: {target} (never the original project)"\n'
+        f"{printed}"
         f'cd "{run_dir}/repo"\n'
         "exec env -u GH_TOKEN -u GITHUB_TOKEN claude \\\n"
         "  --setting-sources project \\\n"
@@ -258,10 +274,10 @@ def create_run(
     _write(run_dir / "plugin" / ".claude-plugin" / "plugin.json", json.dumps(plugin) + "\n", 0o644)
     _write(run_dir / "mcp.json", json.dumps(mcp_config(run_dir), indent=1) + "\n", 0o644)
     _write(run_dir / "darnit-gh.sh", launcher_script(Path(sys.executable).parent / "darnit", Path.home()), 0o700)
-    _write(run_dir / "start.sh", start_script(run_dir, f"{org}/{name}"), 0o755)
     answers = copy_answers(
         ref.answers, maintainers=maintainers, security_contact=security_contact, required_status_checks=[]
     )
+    _write(run_dir / "start.sh", start_script(run_dir, f"{org}/{name}", answers), 0o755)
     _write(run_dir / "answers.json", json.dumps(answers, indent=1) + "\n", 0o644)
     run = {
         "org": org,
