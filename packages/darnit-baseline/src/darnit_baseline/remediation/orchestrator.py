@@ -1521,7 +1521,10 @@ def run_remediation(
     # ------------------------------------------------------------------
     # Apply remediations
     # ------------------------------------------------------------------
-    scheduled_paths = _scheduled_file_create_paths(framework, remediable_ids, skipped=honored_claims)
+    # Only schedule paths for controls that cleared the preflight context
+    # check, so templates like SUPPORT.md do not link to files that
+    # ``_preflight_context_check`` just blocked (#1222).
+    scheduled_paths = _scheduled_file_create_paths(framework, ready_control_ids, skipped=honored_claims)
     results = []
     claimed_paths: dict[str, str] = {}  # one creation per path across the controls of this run (#755)
     for control_id in remediable_ids:

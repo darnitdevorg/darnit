@@ -632,3 +632,118 @@ def test_fenced_json_omits_file_contents(
     assert plan_fc[0]["path"] == "GOVERNANCE.md"
     assert plan_fc[0]["action"] == "create"
     assert plan_fc[0]["after_digest"] == fc.after_digest
+
+
+# ---------------------------------------------------------
+# Regression: scheduled_paths respects preflight (#1222)
+# ---------------------------------------------------------
+
+
+@patch("darnit_baseline.remediation.orchestrator._get_framework_config")
+@patch("darnit.core.audit_cache.read_audit_cache")
+@patch("darnit_baseline.remediation.orchestrator._preflight_context_check")
+@patch("darnit_baseline.remediation.orchestrator._apply_control_remediation")
+def test_preflight_blocked_control_paths_excluded_from_scheduled_paths(
+    mock_apply,
+    mock_preflight,
+    mock_read_cache,
+    mock_get_framework,
+    temp_git_repo,
+):
+    """Preflight-blocked controls must not contribute their ``file_create``
+    paths to ``scheduled_paths``.
+
+    Downstream the scan uses ``scheduled_paths`` to treat about-to-be-written
+    files as present, so a leaked path makes templates (SUPPORT.md's
+    ``scan.security_policy_link``, the Security Assessment doc's
+    ``scan.security_policy_link_from_docs``) emit links to files the same
+    run has already decided to skip for missing confirmation (#1222).
+    """
+    # Two remediable controls: one ready, one blocked by the preflight.
+    framework = FrameworkConfig(
+        metadata=FrameworkMetadata(name="Test", display_name="Test", version="1.0"),
+        controls={
+            "C-READY": ControlConfig(
+                name="Ready control",
+                description="Writes SUPPORT.md",
+                level=1,
+                passes=[],
+                remediation=RemediationConfig(
+                    type="declarative",
+                    strategy="first_match",
+                    handlers=[HandlerInvocation(handler="file_create", path="SUPPORT.md", template="t")],
+                ),
+            ),
+            "C-BLOCKED": ControlConfig(
+                name="Blocked control",
+                description="Writes SECURITY.md",
+                level=1,
+                passes=[],
+                remediation=RemediationConfig(
+                    type="declarative",
+                    strategy="first_match",
+                    handlers=[HandlerInvocation(handler="file_create", path="SECURITY.md", template="t")],
+                ),
+            ),
+        },
+        templates={"t": TemplateConfig(content="unused in this test\n")},
+    )
+    mock_get_framework.return_value = framework
+
+    mock_read_cache.return_value = {
+        "results": [
+            {"id": "C-READY", "status": "FAIL"},
+            {"id": "C-BLOCKED", "status": "FAIL"},
+        ]
+    }
+
+    # Preflight blocks C-BLOCKED for a missing context key.
+    mock_preflight.return_value = (
+        False,
+        {
+            "missing_context": ["security_contact"],
+            "key_to_controls": {"security_contact": ["C-BLOCKED"]},
+            "prompts": ["Please confirm security_contact."],
+            "auto_detected": {},
+            "candidates": {},
+        },
+    )
+
+    # Spy: record the scheduled_paths each per-control invocation sees.
+    seen_paths: list[set[str]] = []
+
+    def record(control_id, **kwargs):
+        seen_paths.append(set(kwargs.get("scheduled_paths") or ()))
+        return {
+            "control_id": control_id,
+            "status": "would_apply",
+            "description": control_id,
+            "controls": [control_id],
+            "plan": [],
+        }
+
+    mock_apply.side_effect = record
+
+    remediate_audit_findings(
+        local_path=str(temp_git_repo),
+        owner="test-owner",
+        repo="test-repo",
+        dry_run=True,
+    )
+
+    assert seen_paths, "Expected _apply_control_remediation to be invoked at least once"
+    scheduled = seen_paths[0]
+    assert "SUPPORT.md" in scheduled, (
+        "Ready control's file_create path should be scheduled: "
+        f"got {scheduled!r}"
+    )
+    assert "SECURITY.md" not in scheduled, (
+        "Preflight-blocked control's file_create path must not be scheduled "
+        f"(#1222): got {scheduled!r}"
+    )
+    # Every per-control invocation sees the same scheduled_paths set the
+    # orchestrator computed once; make sure the leak doesn't reappear later.
+    for later in seen_paths[1:]:
+        assert "SECURITY.md" not in later, (
+            f"Blocked path leaked in a later invocation: {later!r}"
+        )
