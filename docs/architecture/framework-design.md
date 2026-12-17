@@ -1838,7 +1838,7 @@ confirmations:
 
 ### 7.6 Confirmation Lapse
 
-A confirmation lapses at the earliest of its `expires_at` and `last_validated + validity_days` (the key's framework setting). With neither it does not lapse. Unparseable timestamps count as lapsed. A lapsed confirmation makes the key a `candidate` with origin `expired_confirmation` and the previous value; re-confirming updates `last_validated` and keeps a recorded `expires_at` unless a new one is supplied. Operator-local settings (for example `policy.confirmation_expiry_days`, which governs feature 040 claims and feature 041 PASS candidates) SHALL NOT change when a context confirmation lapses.
+A confirmation lapses at the earliest of its `expires_at` and `last_validated + validity_days` (the key's framework setting). With neither it does not lapse. Unparseable timestamps count as lapsed. A lapsed confirmation makes the key a `candidate` with origin `expired_confirmation` and the previous value; re-confirming updates `last_validated` and keeps a recorded `expires_at` unless a new one is supplied. If the resulting in-repository confirmation would already be lapsed, the write is refused and the caller is asked to supply a future `expires_at`. Operator-local settings (for example `policy.confirmation_expiry_days`, which governs feature 040 claims and feature 041 PASS candidates) SHALL NOT change when a context confirmation lapses.
 
 ### 7.7 Detection Fallbacks
 
