@@ -1238,6 +1238,9 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
         elif not applied:
             if "template_error" in result.get("details", {}):
                 body.append(f"error: {result.get('message', '')}")
+            elif result.get("success") is False and result.get("message"):
+                # Such as "confirmation required: <key>", as the apply says it (#1227).
+                body.append(f"not done: {result['message']}")
             for item in result.get("plan", []):
                 for change in item["file_changes"]:
                     if change["action"] == "none":
@@ -1262,8 +1265,20 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
             ]
             if not result.get("success") and not result.get("needs_approval"):
                 body.append(f"not done: {result.get('message', '')}")
+        # A manual remediation reports its steps (framework-design.md 15.4; #1227).
+        body += [f"manual: {step}" for step in _manual_steps(result)]
         lines += [f"    {_ascii(line)}" for line in body]
     return lines
+
+
+def _manual_steps(result: dict) -> list[str]:
+    """The steps of a result's ``manual`` remediation handlers, in order."""
+    return [
+        str(step)
+        for handler in (result.get("details") or {}).get("handlers", [])
+        if handler.get("handler") == "manual"
+        for step in (handler.get("evidence") or {}).get("verification_steps", [])
+    ]
 
 
 def cmd_run(args: argparse.Namespace) -> int:
