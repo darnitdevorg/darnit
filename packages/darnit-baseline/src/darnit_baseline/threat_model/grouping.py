@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from .discovery_models import (
     CandidateFinding,
@@ -12,6 +14,7 @@ from .discovery_models import (
     DiscoveredEntryPoint,
     EntryPointKind,
     FindingGroup,
+    Location,
 )
 from .renderers.common import query_id_to_slug
 
@@ -185,24 +188,31 @@ def family_key_for_path(file_path: str, command_root: str) -> str:
 def group_by_cli_family(
     entry_points: list[DiscoveredEntryPoint],
 ) -> list[CommandFamily]:
-    """Coalesce CLI command entry points into command families by filesystem layout.
+    """Group argparse commands by declaring parser and Cobra commands by source layout."""
+    cobra_entries = []
+    argparse_groups: dict[tuple[Location, str], list[DiscoveredEntryPoint]] = defaultdict(list)
+    for ep in entry_points:
+        if ep.kind != EntryPointKind.CLI_COMMAND:
+            continue
+        if ep.cli_parent is None:
+            cobra_entries.append(ep)
+        else:
+            argparse_groups[ep.cli_parent].append(ep)
 
-    Filters the input to ``EntryPointKind.CLI_COMMAND`` entries, infers a
-    ``command_root`` via :func:`infer_command_root`, partitions by the
-    first subdirectory beneath the root, and produces one
-    :class:`CommandFamily` per partition.
+    families = _group_cobra_entries(cobra_entries)
+    for (parent, name), members in argparse_groups.items():
+        path = Path(parent.file)
+        directory = path.parent.as_posix()
+        families.append(CommandFamily(
+            family_key=f"argparse:{quote(path.as_posix(), safe='')}:{parent.line}:{parent.column}",
+            source_root="" if directory == "." else f"{directory}/",
+            display_name=name, members=members,
+        ))
+    return sorted(families, key=lambda f: (-len(f.members), f.family_key))
 
-    Family display name defaults to the ``family_key`` — US2's T024 will
-    enrich this with the parent literal's ``Use:`` text when available.
-    Empty members lists are filtered out.
 
-    Ordering: sorted by ``len(members)`` descending, then ``family_key``
-    ascending. This makes the document deterministic for snapshot tests
-    and surfaces the largest command surfaces first.
-    """
-    cli_entries = [
-        ep for ep in entry_points if ep.kind == EntryPointKind.CLI_COMMAND
-    ]
+def _group_cobra_entries(cli_entries: list[DiscoveredEntryPoint]) -> list[CommandFamily]:
+    """Infer a command root and group Cobra entries by its first subdirectory."""
     if not cli_entries:
         return []
 
@@ -244,7 +254,6 @@ def group_by_cli_family(
         )
         families.append(family)
 
-    families.sort(key=lambda f: (-len(f.members), f.family_key))
     return families
 
 

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Threat models now group literal Python `argparse` subcommands by their declaring parser and report each command’s source location (#264).
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock
