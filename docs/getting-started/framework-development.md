@@ -22,7 +22,6 @@ graph TD
 ```
 
 ```
-```
 packages/
 ├── darnit/                  # Core framework
 │   └── src/darnit/
@@ -47,6 +46,7 @@ packages/
 ├── darnit-reproducibility/  # Transitional package, now darnit-amber
 └── darnit-testchecks/       # Test implementation (for testing)
 ```
+
 ## Separation Rules
 
 The most important architectural rule in darnit:
