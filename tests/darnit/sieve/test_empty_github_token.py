@@ -187,7 +187,7 @@ def test_empty_token_still_passes_shipped_zizmor_control(
     step = result.pass_history[ZIZMOR_STEP].result
     assert step.evidence["exit_code"] == 0
     assert step.evidence["json"] == []
-    assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", ZIZMOR_STEP)
+    assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "zizmor_audit", ZIZMOR_STEP)
     assert os.environ.copy() == parent
     assert os.environ[token] == ""
 
