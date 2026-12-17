@@ -55,6 +55,39 @@ jobs:
         if: always()
         run: uv run python scripts/corpus_report.py --format markdown >> "$GITHUB_STEP_SUMMARY"
 
+  test-windows:
+    # Non-blocking for now: known Windows failures remain (#963, #1016).
+    # It shows Windows regressions without failing pull requests (#1022).
+    name: Test (Windows, non-blocking)
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --all-extras
+
+      - name: Run test suite
+        run: uv run pytest tests/ -v --tb=short
+
   replay:
     # Clone the reference repositories, audit, confirm the recorded answers,
     # remediate, audit again, and compare every control with
