@@ -110,7 +110,16 @@ def _evaluate_scalar(program: CELProgram, candidate: Any, key: str, expression: 
         )
         return FilterDecision.UNEVALUABLE
 
-    return FilterDecision.KEEP if bool(result.value) else FilterDecision.REJECT
+    if not isinstance(result.value, bool):
+        logger.warning(
+            "context key '%s': detect_filter %r evaluated to %s, not a boolean; discarding the detected value",
+            key,
+            expression,
+            type(result.value).__name__,
+        )
+        return FilterDecision.UNEVALUABLE
+
+    return FilterDecision.KEEP if result.value else FilterDecision.REJECT
 
 
 def apply_filter(expression: str | None, candidate: Any, key: str) -> FilterOutcome:
@@ -133,13 +142,23 @@ def apply_filter(expression: str | None, candidate: Any, key: str) -> FilterOutc
     if isinstance(candidate, list):
         kept: list[Any] = []
         dropped: list[Any] = []
+        unevaluable = 0
         for element in candidate:
-            if _evaluate_scalar(program, element, key, expression) is FilterDecision.KEEP:
+            decision = _evaluate_scalar(program, element, key, expression)
+            if decision is FilterDecision.KEEP:
                 kept.append(element)
             else:
                 dropped.append(element)
+                if decision is FilterDecision.UNEVALUABLE:
+                    unevaluable += 1
 
         if not kept:
+            if unevaluable:
+                return FilterOutcome(
+                    decision=FilterDecision.UNEVALUABLE,
+                    discarded=dropped,
+                    reason=f"{unevaluable} detected value(s) could not be evaluated by detect_filter",
+                )
             return FilterOutcome(
                 decision=FilterDecision.REJECT,
                 discarded=dropped,
