@@ -105,9 +105,10 @@ def _no_interactive_login(request: pytest.FixtureRequest, monkeypatch: pytest.Mo
 def _isolate_operator_config(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[None, None, None]:
-    """Keep the developer's own operator configuration, confirmations, and remediation runs out of every test (040, 043)."""
+    """Keep the developer's own operator configuration, confirmations, remediation runs, and execution records out of every test (040, 043, #824)."""
     from darnit.config.operator import loader
     from darnit.core.discovery import set_allowed_plugins
+    from darnit.execution import record
     from darnit.remediation import manifest
     from darnit.trust import confirmations
 
@@ -116,6 +117,7 @@ def _isolate_operator_config(
     data_root = tmp_path_factory.mktemp("data-root") / "darnit"
     monkeypatch.setattr(confirmations, "user_data_root", lambda: data_root)
     monkeypatch.setattr(manifest, "user_data_root", lambda: data_root)
+    monkeypatch.setattr(record, "user_data_root", lambda: data_root)
     loader.set_launch_options(None, strict=False)
     # Loading operator configuration applies its plugins.allowed to discovery
     # for the process (framework-design 6.6); start and end every test allowing all.

@@ -13,6 +13,7 @@ This document describes security considerations, best practices, and configurati
 - [Result Integrity](#result-integrity)
 - [Attestation Security](#attestation-security)
 - [Remediation Security](#remediation-security)
+- [Project Code Execution Security](#project-code-execution-security)
 
 ---
 
@@ -168,7 +169,7 @@ Operator configuration is a TOML file found the same way by every driver (CLI, M
 2. Otherwise the per-user location: `$XDG_CONFIG_HOME/darnit/config.toml` when `XDG_CONFIG_HOME` is set and absolute, else `~/.config/darnit/config.toml` (Linux and macOS), or `%APPDATA%\darnit\config.toml` (Windows).
 3. Otherwise built-in defaults.
 
-It holds the plugin allow-list, MCP servers, per-control pass overrides and custom controls, storage backends, LLM settings, trusted repositories, CI trust rules, policy defaults, and the remediation policy for platform changes ([Remediation Safety](#remediation-safety)):
+It holds the plugin allow-list, MCP servers, per-control pass overrides and custom controls, storage backends, LLM settings, trusted repositories, CI trust rules, policy defaults, the remediation policy for platform changes ([Remediation Safety](#remediation-safety)), and the policy for running the audited project's own code ([Project Code Execution Security](#project-code-execution-security)):
 
 ```toml
 schema_version = 1
@@ -190,6 +191,10 @@ confirmation_expiry_days = 180
 [remediation]
 platform = "prompt"      # prompt | manual | auto
 high_impact = "prompt"   # prompt | manual | auto
+
+[execution]
+container = "prompt"     # prompt | manual | auto
+host = "prompt"          # prompt | manual (no auto)
 
 [llm]
 provider = "openai"      # anthropic (default) | openai
@@ -597,6 +602,56 @@ remediate_audit_findings(
 ```
 
 Never pass digests the person did not approve, and never use `dry_run=False` as a substitute for approval.
+
+---
+
+## Project Code Execution Security
+
+Some plugins collect evidence by running the audited project's own code, for example re-running an experiment. That code is untrusted. Such runs are meant to go through one core gate, `darnit.execution.run_execution`. The authoritative rules are in `docs/architecture/framework-design.md` section 16.
+
+**Current status:**
+- The gate exists, but no runner ships with darnit yet, so darnit itself does not run project code through it.
+- `darnit run`, the MCP tools, and the harness do not call it yet.
+- Plugins that run project code do not call it yet.
+- Until they do, a plugin's own consent prompt is all that stands in front of its runs.
+
+The gate behaves as follows:
+
+- **Nothing runs without an approval the policy accepts.** The operator configuration's `[execution]` section sets the policy, and an `[execution]` setting in the audited repository is ignored:
+  - `container`: `prompt` (default), `manual` or `auto`
+  - `host`: `prompt` (default) or `manual`
+- **Host execution is never approved in a batch.** There is no `auto` for host. Each host run is shown at the terminal and runs only on a `y` to that one plan. Approving one plan never covers another.
+- **A digest is not an approval.** A digest identifies a plan; holding one only shows that the caller saw the plan. An MCP client or agent cannot approve a run by passing a digest, and under `prompt` the run waits for an answer at a terminal.
+- **What the terminal prompt proves.** It proves that the question went to the terminal, not who answered it:
+  - Anyone who can type at that terminal can answer, including an agent that has a shell or pseudo-terminal in your account.
+  - The approver is chosen by the calling code, which darnit trusts like any installed plugin.
+  - To keep an agent from approving its own runs, run the agent as a different user or on a different machine.
+- **The approval covers exactly what runs.** Any change to what the digest binds needs a new approval. It binds:
+  - the command, working directory and environment
+  - the host, or the container image by digest and its network setting
+  - the timeout, repository and commit
+- **What is approved is what runs.** The gate keeps one private copy of the approved plan. It checks the copies it gives the record and the runner against the approved digest, and a plan that changed while it was shown is not approved.
+- **Preparation runs nothing from the repository.** The gate reads git objects only:
+  - **The git program:** it comes from an absolute `PATH` entry, never from the current directory or from inside the checkout.
+  - **What git can run:** the repository's own git configuration cannot start a program. That rules out `core.fsmonitor`, filter drivers, hooks, transports and remote helpers.
+  - **What git reads:** replace refs and inherited `GIT_*` variables are blocked.
+  - **On git older than 2.45:** a partial clone's missing object is expected, from git's source, to start a fetch that is refused at its transport check. This is not tested: only git 2.49 was.
+
+  The gate checks every object against its id, then exports the commit's files to a fresh directory outside the checkout. Your working tree, uncommitted changes and `.git` are never given to the code.
+- **The code is meant to get only what is declared.** The gate hands the runner exactly the declared environment variables and, if the calling code gives one, one empty output directory outside the checkout. Keeping tokens such as `GH_TOKEN` or model API keys from the child is the runner's job. No runner ships yet, so this is not enforced today.
+- **Declared values are shown and stored in full.** Keeping inherited variables away from the code does not protect values the calling code declares itself:
+  - Every argument and every environment variable of a plan is shown at the approval prompt and stored in the run's record.
+  - The digest binds them, so they are not redacted.
+  - A credential put in a command argument or a declared environment variable is therefore displayed and persisted.
+  - darnit has no way yet to pass a secret to a run without that. Plugins must not put credentials in a run's arguments or environment.
+- **Every run is recorded operator-side.**
+  - A record (under the darnit data root, never in the checkout) names the command, host or image, commit, digest, approval and how it was given, and the exit status.
+  - It is written with mode 0600, a POSIX permission that limits it to your user. On Windows that mode sets no access control list. The record has only the permissions it inherits from your data folder, which normally keep out other non-administrator users but are not the same guarantee.
+  - It is written before the code runs.
+  - Outputs stay with the plugin; the record holds only their digests and references.
+  - If an output attach is interrupted, a `<record_id>.lock` file can remain beside the record and block further attaches. Delete it once nothing is attaching.
+
+A container is only as isolated as its runtime and settings. A container with network access can send out whatever it can read. Host execution is not isolated at all: the code runs with your privileges and can read your files. Approve host runs only for code you would run yourself.
 
 ---
 
