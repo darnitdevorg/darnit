@@ -184,6 +184,7 @@ _TOWARD_TRUE = frozenset(
     {
         "protected",
         "enforce_admins",
+        "strict",
         "required_linear_history",
         "required_conversation_resolution",
         "require_code_owner_reviews",
@@ -199,6 +200,32 @@ _TOWARD_FALSE = frozenset({"allow_deletions", "allow_force_pushes", "allow_fork_
 _ENABLED_WHEN_SET = frozenset({"required_pull_request_reviews", "required_status_checks", "restrictions"})
 
 
+def _checks_not_weaker(before: Any, after: Any) -> bool:
+    """Whether required status checks in ``after`` keep every check in ``before``.
+
+    ``checks`` entries are ``{context, app_id}`` mappings (or plain context
+    strings); every old context must survive, and a restriction to a specific
+    app id cannot be dropped. Assigning an app id to a previously unrestricted
+    context is stricter and allowed.
+    """
+    def normalized(value: Any) -> dict[str, Any]:
+        checks: dict[str, Any] = {}
+        for item in value or []:
+            if isinstance(item, Mapping):
+                context = str(item.get("context") or "")
+                app_id = item.get("app_id")
+            else:
+                context = str(item)
+                app_id = None
+            if context:
+                checks[context] = app_id
+        return checks
+
+    old = normalized(before)
+    new = normalized(after)
+    return all(context in new and (app_id is None or new[context] == app_id) for context, app_id in old.items())
+
+
 def is_not_weaker(field: str, before: Any, after: Any) -> bool:
     """True when ``after`` is equal to or stricter than ``before`` for ``field`` (FR-003)."""
     if before == after:
@@ -210,8 +237,8 @@ def is_not_weaker(field: str, before: Any, after: Any) -> bool:
         return after is False
     if leaf == "required_approving_review_count":
         return isinstance(after, int) and after >= (before or 0)
-    if leaf == "contexts":
-        return set(after or []) >= set(before or [])
+    if leaf in ("contexts", "checks"):
+        return _checks_not_weaker(before, after)
     if leaf == "visibility":
         return after == "public"
     if field in _ENABLED_WHEN_SET:

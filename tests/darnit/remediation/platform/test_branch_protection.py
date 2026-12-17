@@ -100,6 +100,37 @@ class TestStricterExistingProtection:
 
 
 @pytest.mark.unit
+class TestStatusChecksNotWeaker:
+    def test_adding_a_check_is_not_weaker(self) -> None:
+        from darnit.remediation.platform.model import is_not_weaker
+
+        before = [{"context": "ci/build", "app_id": 15368}]
+        after = [{"context": "ci/build", "app_id": 15368}, {"context": "ci/test", "app_id": None}]
+
+        assert is_not_weaker("required_status_checks.checks", before, after)
+
+    def test_removing_a_check_or_dropping_app_restriction_is_weaker(self) -> None:
+        from darnit.remediation.platform.model import is_not_weaker
+
+        both = [{"context": "ci/build", "app_id": 15368}, {"context": "ci/test", "app_id": None}]
+        assert not is_not_weaker("required_status_checks.checks", both, both[:1])
+        assert not is_not_weaker(
+            "required_status_checks.checks",
+            [{"context": "ci/build", "app_id": 15368}],
+            [{"context": "ci/build", "app_id": None}],
+        )
+
+    def test_adding_an_app_restriction_to_an_unrestricted_check_is_not_weaker(self) -> None:
+        from darnit.remediation.platform.model import is_not_weaker
+
+        assert is_not_weaker(
+            "required_status_checks.checks",
+            [{"context": "ci/build", "app_id": None}],
+            [{"context": "ci/build", "app_id": 15368}],
+        )
+
+
+@pytest.mark.unit
 class TestAlreadySatisfied:
     def test_classic_protection_satisfies(self, gh_platform) -> None:
         gh = gh_platform("satisfied")
@@ -354,6 +385,18 @@ class TestSubProtectionNotEnabled:
         assert after["restrictions"]["users"] == protection["restrictions"]["users"]
         assert after["required_linear_history"] == {"enabled": True}
         assert after["enforce_admins"]["enabled"] is True
+
+    def test_apply_adding_a_status_check_to_existing_protection_succeeds(self, simulated_gh) -> None:
+        gh = simulated_gh(_base(protection=_protection(contexts=["ci/build"])))
+        auto = ResolvedPolicy(settings=RemediationSettings(platform="auto"), operator_config_digest=None, operator="a")
+
+        [result] = apply(REPOSITORY, [bp(require_status_checks=["ci/build", "ci/test"])], policy=auto)
+
+        assert result.kind == "applied", result.error
+        assert [(w.method, w.endpoint, w.body) for w in gh.writes] == [
+            ("POST", f"{PROTECTION}/required_status_checks/contexts", {"contexts": ["ci/test"]})
+        ]
+        assert gh.protection()["required_status_checks"]["contexts"] == ["ci/build", "ci/test"]
 
     def test_apply_review_requirement_when_absent_uses_patch_only(self, simulated_gh) -> None:
         protection = _without("required_pull_request_reviews")
