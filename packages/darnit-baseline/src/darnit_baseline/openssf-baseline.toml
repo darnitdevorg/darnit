@@ -563,6 +563,7 @@ Requires the `gh` CLI to be authenticated with a token holding `repo` scope.
 1. Go to Repository Settings → Branches
 2. Add a branch protection rule for main/master
 3. Enable 'Require a pull request before merging'
+4. Alternatively, you can use the optional `gh secure` CLI extension: preview proposed security changes first with `gh secure --dry-run`, then review before applying.
 
 **References:**
 - [GitHub Branch Protection (UI)](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
@@ -592,6 +593,16 @@ handler = "platform_setting"
 target = "branch_protection"
 require = { require_pull_request = true }
 
+[[controls."OSPS-AC-03.01".remediation.handlers]]
+handler = "manual"
+steps = [
+    "Navigate to Repository Settings → Branches → Branch protection rules",
+    "Add or edit a branch protection rule for the primary branch",
+    "Enable 'Require a pull request before merging'",
+    "Optional CLI alternative: preview proposed security changes with `gh secure --dry-run` before applying with `gh secure`",
+]
+docs_url = "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches"
+
 [controls."OSPS-AC-03.02"]
 name = "PreventBranchDeletion"
 description = "Prevent deletion of primary branch"
@@ -619,6 +630,7 @@ Requires the `gh` CLI to be authenticated with a token holding `repo` scope.
 1. Go to Repository Settings → Branches
 2. Add a branch protection rule for main/master
 3. Confirm 'Allow deletions' is unchecked (default for new rules)
+4. Alternatively, you can use the optional `gh secure` CLI extension: preview proposed security changes first with `gh secure --dry-run`, then review before applying.
 
 **References:**
 - [GitHub Branch Protection (UI)](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
@@ -651,6 +663,7 @@ steps = [
     "Navigate to Repository Settings → Branches → Branch protection rules",
     "Edit the rule for the primary branch",
     "Ensure 'Allow deletions' is unchecked",
+    "Optional CLI alternative: preview proposed security changes with `gh secure --dry-run` before applying with `gh secure`",
 ]
 docs_url = "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches"
 
@@ -2601,6 +2614,7 @@ Requires the `gh` CLI to be authenticated with a token holding `repo` scope.
 3. Enable 'Require status checks to pass before merging'
 4. Search for and select each required status check by name
 5. Save changes
+6. Alternatively, you can use the optional `gh secure` CLI extension: preview proposed security changes first with `gh secure --dry-run`, then review before applying.
 
 **References:**
 - [GitHub Branch Protection (UI)](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
@@ -2643,6 +2657,7 @@ steps = [
     "Enable 'Require status checks to pass before merging'",
     "Search for and select each required status check by name",
     "Save changes",
+    "Optional CLI alternative: preview proposed security changes with `gh secure --dry-run` before applying with `gh secure`",
 ]
 docs_url = "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches"
 
@@ -2810,6 +2825,7 @@ help_md = """Enable private vulnerability reporting.
 1. Enable GitHub Private Vulnerability Reporting
 2. Or provide security email in SECURITY.md
 3. Consider using a PGP key for encrypted reports
+4. Alternatively, you can use the optional `gh secure` CLI extension: preview proposed security changes first with `gh secure --dry-run`, then review before applying.
 """
 
 [controls."OSPS-VM-03.01".locator]
@@ -2883,6 +2899,7 @@ steps = [
     "Add a security contact email to SECURITY.md (e.g., security@yourproject.org)",
     "Optionally provide a PGP/GPG key for encrypted communications",
     "Document the private reporting mechanism clearly in SECURITY.md",
+    "Optional CLI alternative: preview proposed security changes with `gh secure --dry-run` before applying with `gh secure`",
 ]
 docs_url = "https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository"
 
@@ -3271,6 +3288,7 @@ help_md = """Require code review approval.
 2. Require at least 1 approval
 3. Enable 'Dismiss stale reviews'
 4. Consider requiring CODEOWNERS approval
+5. Alternatively, you can use the optional `gh secure` CLI extension: preview proposed security changes first with `gh secure --dry-run`, then review before applying.
 """
 
 [[controls."OSPS-QA-07.01".passes]]
@@ -3302,6 +3320,7 @@ steps = [
     "Enable 'Require a pull request before merging'",
     "Set 'Required number of approvals before merging' to at least 1",
     "Click 'Save changes'",
+    "Optional CLI alternative: preview proposed security changes with `gh secure --dry-run` before applying with `gh secure`",
 ]
 docs_url = "https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule"
 
