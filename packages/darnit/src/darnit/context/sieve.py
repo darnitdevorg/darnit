@@ -39,6 +39,7 @@ import yaml
 
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
+from darnit.core.utils import resolve_case_exact_path
 
 from .confidence import (
     ContextSignal,
@@ -48,6 +49,12 @@ from .confidence import (
 from .security_insights import find_security_insights, maintainers_from_insights, security_contact_from_insights
 
 logger = get_logger("context.sieve")
+
+
+def _resolve_repo_file(local_path: str, filename: str) -> Path | None:
+    """Resolve a repository-relative file path with exact case matching."""
+    exact = resolve_case_exact_path(filename, local_path)
+    return Path(exact) if exact is not None else None
 
 
 def _load_security_insights(local_path: str) -> tuple[str, Any] | None:
@@ -250,12 +257,11 @@ class ContextSieve:
         - CODEOWNERS
         """
         signals = []
-        path = Path(local_path)
 
         # Check MAINTAINERS.md or MAINTAINERS
         for filename in ["MAINTAINERS.md", "MAINTAINERS", "maintainers.md"]:
-            filepath = path / filename
-            if filepath.exists():
+            filepath = _resolve_repo_file(local_path, filename)
+            if filepath is not None:
                 try:
                     content = read_repository_text(local_path, filepath)
                     maintainers = self._parse_maintainers_file(content)
@@ -273,8 +279,8 @@ class ContextSieve:
 
         # Check CODEOWNERS
         for codeowners_path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]:
-            filepath = path / codeowners_path
-            if filepath.exists():
+            filepath = _resolve_repo_file(local_path, codeowners_path)
+            if filepath is not None:
                 try:
                     content = read_repository_text(local_path, filepath)
                     owners = self._parse_codeowners(content)
@@ -483,11 +489,10 @@ class ContextSieve:
     def _detect_security_contact_deterministic(self, local_path: str) -> list[ContextSignal]:
         """Detect security contact from SECURITY.md."""
         signals = []
-        path = Path(local_path)
 
         for filename in ["SECURITY.md", "security.md", ".github/SECURITY.md"]:
-            filepath = path / filename
-            if filepath.exists():
+            filepath = _resolve_repo_file(local_path, filename)
+            if filepath is not None:
                 try:
                     content = read_repository_text(local_path, filepath)
                     contact = self._parse_security_contact(content)
@@ -532,12 +537,11 @@ class ContextSieve:
     def _detect_security_contact_heuristic(self, local_path: str) -> list[ContextSignal]:
         """Detect security contact from README or other files."""
         signals = []
-        path = Path(local_path)
 
         # Check README for security section
         for filename in ["README.md", "README", "readme.md"]:
-            filepath = path / filename
-            if filepath.exists():
+            filepath = _resolve_repo_file(local_path, filename)
+            if filepath is not None:
                 try:
                     content = read_repository_text(local_path, filepath)
                     # Look for security section
@@ -569,11 +573,10 @@ class ContextSieve:
     def _detect_governance_deterministic(self, local_path: str) -> list[ContextSignal]:
         """Detect governance model from GOVERNANCE.md."""
         signals = []
-        path = Path(local_path)
 
         for filename in ["GOVERNANCE.md", "governance.md"]:
-            filepath = path / filename
-            if filepath.exists():
+            filepath = _resolve_repo_file(local_path, filename)
+            if filepath is not None:
                 try:
                     content = read_repository_text(local_path, filepath)
                     model = self._parse_governance_model(content)

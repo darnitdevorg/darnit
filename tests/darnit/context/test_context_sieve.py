@@ -350,6 +350,60 @@ This project uses a steering committee model.
         # Should return empty signals, not raise
         assert len(signals) == 0
 
+    @pytest.mark.unit
+    def test_case_exact_probes_avoid_duplicate_signals(self, tmp_path):
+        """Case-insensitive filesystems should not emit duplicate signals for one file."""
+        (tmp_path / "MAINTAINERS.md").write_text("- @alice\n")
+        (tmp_path / "SECURITY.md").write_text("security@example.com\n")
+        (tmp_path / "README.md").write_text("# Project\n\n## Security\nsec@example.com\n")
+        (tmp_path / "GOVERNANCE.md").write_text("BDFL governance model\n")
+
+        sieve = ContextSieve()
+        repo = str(tmp_path)
+
+        maintainers_signals = sieve._detect_maintainers_deterministic(repo)
+        assert len(maintainers_signals) == 1
+        assert maintainers_signals[0].evidence["file"] == "MAINTAINERS.md"
+
+        security_det_signals = sieve._detect_security_contact_deterministic(repo)
+        assert len(security_det_signals) == 1
+        assert security_det_signals[0].evidence["file"] == "SECURITY.md"
+
+        security_heur_signals = sieve._detect_security_contact_heuristic(repo)
+        assert len(security_heur_signals) == 1
+        assert security_heur_signals[0].evidence["file"] == "README.md"
+
+        governance_signals = sieve._detect_governance_deterministic(repo)
+        assert len(governance_signals) == 1
+        assert governance_signals[0].evidence["file"] == "GOVERNANCE.md"
+
+    @pytest.mark.unit
+    def test_case_exact_probes_still_detect_lowercase_files(self, tmp_path):
+        """Lowercase filenames on disk are still detected when exact-matched."""
+        (tmp_path / "maintainers.md").write_text("- @alice\n")
+        (tmp_path / "security.md").write_text("security@example.com\n")
+        (tmp_path / "readme.md").write_text("# Project\n\n## Security\nsec@example.com\n")
+        (tmp_path / "governance.md").write_text("BDFL governance model\n")
+
+        sieve = ContextSieve()
+        repo = str(tmp_path)
+
+        maintainers_signals = sieve._detect_maintainers_deterministic(repo)
+        assert len(maintainers_signals) == 1
+        assert maintainers_signals[0].evidence["file"] == "maintainers.md"
+
+        security_det_signals = sieve._detect_security_contact_deterministic(repo)
+        assert len(security_det_signals) == 1
+        assert security_det_signals[0].evidence["file"] == "security.md"
+
+        security_heur_signals = sieve._detect_security_contact_heuristic(repo)
+        assert len(security_heur_signals) == 1
+        assert security_heur_signals[0].evidence["file"] == "readme.md"
+
+        governance_signals = sieve._detect_governance_deterministic(repo)
+        assert len(governance_signals) == 1
+        assert governance_signals[0].evidence["file"] == "governance.md"
+
 
 class TestContextDetectionResult:
     """Test the ContextDetectionResult dataclass."""
