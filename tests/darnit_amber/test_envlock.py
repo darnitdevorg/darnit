@@ -93,3 +93,29 @@ def test_a_distribution_no_resolver_covers_is_refused(distribution):
     assert "FROM docker.io/library/ubuntu:24.04" in environment.dockerfile(
         _plain_lock(**{"os_release.id": "ubuntu", "os_release.version_id": "24.04"})
     )
+
+
+def test_traced_files_keeps_posix_paths_and_ignores_proc(tmp_path, monkeypatch):
+    monkeypatch.setattr(environment, "_dpkg_query", lambda *a: [])
+    checkout = tmp_path.resolve() / "checkout"
+    checkout.mkdir()
+    trace = {
+        "processes": [
+            {
+                "openedfiles": {
+                    "/proc/self/stat": {"sha256": "p"},
+                    "/usr/share/../share/zoneinfo/UTC": {"sha256": "u"},
+                    str(checkout / "sub/out.txt"): {"sha256": "c"},
+                }
+            }
+        ]
+    }
+    traced = environment.traced_files(trace, checkout)
+    assert "/usr/share/zoneinfo/UTC" in traced
+    assert "/proc/self/stat" in traced
+
+    lock = environment.build_lock(trace, checkout, set(), {})
+    assert list(lock["unresolved"]) == ["/usr/share/zoneinfo/UTC"]
+    assert lock["checkout"] == {"sub/out.txt": "c"}
+    assert environment.lock_matches_trace(lock, trace) == []
+

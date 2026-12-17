@@ -109,37 +109,43 @@ def verify(
         checks["environment_matches_trace"] = not problems
         checks["environment_problems"] = problems[:20]
 
-    # Signed keyless: sigstore checks the bundle (a Fulcio certificate for the identity, the Rekor entry,
-    # the signature). Witness's envelope, signed with a throwaway key, is bound by its digest above.
+    # Caller-provided credentials determine verification mode, never untrusted signing.method.
     signing = predicate["signing"]
-    if signing.get("method") == "sigstore":
-        record = json.loads(amber_record(run_dir(bundle, run_id)).read_text())
+    method = signing.get("method")
+    use_keyless = identity is not None or issuer is not None
+    if use_keyless and pubkey is not None:
+        raise RunError("pass either pubkey or identity and issuer, not both")
+
+    if use_keyless:
         named = (signing.get("identity"), signing.get("issuer"))  # the statement names its signer too: the same
+        record_ok = False
+        if method == "sigstore" and identity and issuer and (identity, issuer) == named:
+            record = json.loads(amber_record(run_dir(bundle, run_id)).read_text())
+            record_ok = verify_keyless(record, identity, issuer) == canonical(statement)
+        checks["signatures_verified"] = record_ok
+        checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
+        return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
+
+    if pubkey is not None:
+        # Signed with a key: both envelopes, every signature timestamped by a trusted authority, verify with it.
+        envelopes = {"statement": envelope, "witness": witness_envelope}
+        checks["timestamps"] = {name: timestamps(e) for name, e in envelopes.items()}
+        checks["timestamps_trusted"] = all(
+            e.get("signatures")
+            and {t["signature"] for t in checks["timestamps"][name] if t["trusted"]} >= set(range(len(e["signatures"])))
+            for name, e in envelopes.items()
+        )
+        public_key = serialization.load_pem_public_key(pubkey.read_bytes())
         checks["signatures_verified"] = (
-            identity is not None
-            and issuer is not None
-            and (identity, issuer) == named
-            and verify_keyless(record, identity, issuer) == canonical(statement)
+            method == "key"
+            and key_fingerprint(pubkey) == signing.get("key_fingerprint")
+            and all(signature_ok(e, public_key) for e in envelopes.values())
         )
         checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
         return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
 
-    # Signed with a key: both envelopes, every signature timestamped by a trusted authority, verify with it.
-    envelopes = {"statement": envelope, "witness": witness_envelope}
-    checks["timestamps"] = {name: timestamps(e) for name, e in envelopes.items()}
-    checks["timestamps_trusted"] = all(
-        e.get("signatures")
-        and {t["signature"] for t in checks["timestamps"][name] if t["trusted"]} >= set(range(len(e["signatures"])))
-        for name, e in envelopes.items()
-    )
-    public_key = serialization.load_pem_public_key(pubkey.read_bytes()) if pubkey else None
-    checks["signatures_verified"] = (
-        pubkey is not None
-        and key_fingerprint(pubkey) == signing.get("key_fingerprint")
-        and all(signature_ok(e, public_key) for e in envelopes.values())
-    )
-
-    checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
+    checks["signatures_verified"] = False
+    checks["verified"] = False
     return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
 
 
@@ -153,24 +159,29 @@ def verify_commit_runs(bundle: Path, commit: str) -> dict[str, dict[str, Any]]:
     for directory in sorted((bundle / "runs").glob("*/")):
         try:
             statement, _, witness_envelope = read_run(bundle, directory.name)
-        except RunError as e:
-            runs[directory.name] = {"statement": None, "report": {"verified": False, "error": str(e)}, "signer": None}
-            continue
-        if statement["subject"][0].get("digest", {}).get("gitCommit") != commit:
-            continue
+            digest = statement["subject"][0].get("digest") or {}
+            if digest.get("gitCommit") != commit:
+                continue
 
-        # The signer the run names: a key (the bundle's key.pub) or a keyless identity.
-        signing = statement["predicate"].get("signing") or {}
-        if signing.get("method") == "sigstore":
-            signer = expected = {"identity": signing.get("identity"), "issuer": signing.get("issuer")}
-        else:
-            key = bundle / PUBLIC_KEY_FILE
-            expected = {"pubkey": key}
-            signer = {"key_fingerprint": key_fingerprint(key) if key.is_file() else None}
-        try:
+            # The signer the run names: a key (the bundle's key.pub) or a keyless identity.
+            signing = statement["predicate"]["signing"]
+            method = signing.get("method")
+            if method == "sigstore":
+                signer = expected = {"identity": signing.get("identity"), "issuer": signing.get("issuer")}
+            elif method == "key":
+                key = bundle / PUBLIC_KEY_FILE
+                expected = {"pubkey": key}
+                signer = {"key_fingerprint": key_fingerprint(key) if key.is_file() else None}
+            else:
+                raise RunError(f"unknown signing method {method!r}")
             report = verify(bundle, directory.name, **expected)
         except Exception as e:  # noqa: BLE001 - a run that cannot be checked does not verify
-            report = {"verified": False, "error": f"{type(e).__name__}: {e}"}
+            runs[directory.name] = {
+                "statement": None,
+                "report": {"verified": False, "error": f"{type(e).__name__}: {e}"},
+                "signer": None,
+            }
+            continue
         runs[directory.name] = {
             "statement": statement,
             "witness_envelope": witness_envelope,

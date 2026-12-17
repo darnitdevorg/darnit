@@ -21,8 +21,8 @@ spec_version = "hello v0.1"
 description = "A single-control plugin that exists to document the packaging path."
 
 # -----------------------------------------------------------------------------
-# (Optional) MCP integration. The framework wires up an audit tool per
-# `[mcp.tools.<name>]` block. Built-in `audit`/`remediate`/`list_controls`
+# (Optional) MCP integration. The framework wires up one MCP tool per
+# `[mcp.tools.<name>]` block. The built-in `audit` and `list_controls`
 # tools are enough for most plugins.
 # -----------------------------------------------------------------------------
 [mcp]

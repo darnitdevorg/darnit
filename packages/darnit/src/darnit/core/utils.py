@@ -1,4 +1,4 @@
-"""Shared utility functions for the baseline MCP server."""
+"""Shared utility functions for the darnit compliance framework."""
 
 import functools
 import glob as glob_module

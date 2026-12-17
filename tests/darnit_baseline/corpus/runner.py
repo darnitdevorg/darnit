@@ -293,8 +293,11 @@ def load_fixture(path: Path) -> Fixture:
         for name, status in step_types.items():
             if status not in ("pass", "fail"):
                 raise CorpusError(f"{labels_path}: [fixture.plugin].step_types.{name} must be 'pass' or 'fail'")
+    raw_labels = data.get("labels", {})
+    if not isinstance(raw_labels, dict):
+        raise CorpusError(f"{labels_path}: labels must be a TOML table")
     labels: dict[str, Label] = {}
-    for control_id, entry in (data.get("labels") or {}).items():
+    for control_id, entry in raw_labels.items():
         expected = entry.get("expected") if isinstance(entry, dict) else None
         why = entry.get("why") if isinstance(entry, dict) else None
         if expected not in EXPECTED_VALUES:
