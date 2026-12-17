@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `skip_if_exists` setting to the `file_create` remediation handler to skip creating duplicate files when an alternate repository-contained document already matches, suppress `llm_enhance` propagation when `file_create` does not write a file (`action = "none"`), and configure `skip_if_exists` on OpenSSF Baseline documentation remediations `OSPS-DO-03.01` through `OSPS-SA-01.01` (refs #702).
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock
