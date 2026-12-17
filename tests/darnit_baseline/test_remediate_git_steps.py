@@ -283,7 +283,7 @@ def test_git_tools_find_run_on_checkout_without_remote_when_owner_repo_given(tmp
     identity = f"github.com/{owner}/{repo_name}"
     run_id = manifest.new_run_id()
     manifest.start_run(identity, checkout=repo, run_id=run_id)
-    (repo / "SECURITY.md").write_text("# Security Policy\n")
+    (repo / "SECURITY.md").write_bytes(b"# Security Policy\n")
     digest = content_digest(b"# Security Policy\n")
     manifest.record_file(identity, run_id, "SECURITY.md", digest, checkout=repo)
 
@@ -317,7 +317,7 @@ def test_git_tools_find_run_on_checkout_without_remote_when_owner_repo_given(tmp
     host_identity = "gitlab.com/custom-org/custom-repo"
     run_id_host = manifest.new_run_id()
     manifest.start_run(host_identity, checkout=repo, run_id=run_id_host)
-    (repo / "SUPPORT.md").write_text("# Support Policy\n")
+    (repo / "SUPPORT.md").write_bytes(b"# Support Policy\n")
     digest_host = content_digest(b"# Support Policy\n")
     manifest.record_file(host_identity, run_id_host, "SUPPORT.md", digest_host, checkout=repo)
 
