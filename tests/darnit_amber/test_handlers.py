@@ -126,6 +126,24 @@ class TestScanLine:
         _, kind = _scan_line("run: pnpm install --frozen-lockfile")
         assert kind == "safe"
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "yarn --frozen-lockfile",
+            "yarn install --frozen-lockfile",
+            "yarn --immutable",
+            "yarn install --immutable",
+        ],
+    )
+    def test_yarn_lockfile_install_is_safe(self, command: str) -> None:
+        _, kind = _scan_line(f"run: {command}")
+        assert kind == "safe"
+
+    def test_plain_yarn_install_is_still_violation(self) -> None:
+        pattern, kind = _scan_line("run: yarn install")
+        assert kind == "violation"
+        assert pattern == "yarn install"
+
     def test_returns_matched_pattern(self) -> None:
         pattern, kind = _scan_line("run: wget https://example.com/tool.tar.gz")
         assert kind == "violation"
