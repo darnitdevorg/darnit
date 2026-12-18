@@ -78,8 +78,11 @@ class DotProjectMapper:
         if self._config is None:
             local_config = self.reader.read()
 
-            # Resolve and merge org-level config if owner is provided
-            if self.owner:
+            # Resolve and merge org-level config if owner is provided, and
+            # only when the checkout is on GitHub: the org project is fetched
+            # from a GitHub repository, and a same-named GitHub org is not
+            # the audited tree (#1111).
+            if self.owner and self._is_github_checkout():
                 try:
                     resolver = OrgProjectResolver()
                     org_config = resolver.resolve(self.owner)
@@ -90,6 +93,13 @@ class DotProjectMapper:
             else:
                 self._config = local_config
         return self._config
+
+    def _is_github_checkout(self) -> bool:
+        from darnit.core.utils import detect_checkout_identity
+        from darnit.trust.identity import is_github_identity
+
+        identity = detect_checkout_identity(str(self.repo_path))
+        return identity is None or is_github_identity(identity.canonical)
 
     def get_context(self) -> dict[str, Any]:
         """Get all context variables from .project/ configuration.

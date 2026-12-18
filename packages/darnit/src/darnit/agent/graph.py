@@ -66,7 +66,7 @@ def audit(state: AuditState) -> AuditState:
         Updated state with audit_results populated.
     """
     owner, repo, resolved_path, default_branch, error = prepare_audit(
-        state.owner, state.repo, state.local_path
+        state.owner, state.repo, state.local_path, state.target
     )
 
     if error:

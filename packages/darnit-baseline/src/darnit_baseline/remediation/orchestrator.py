@@ -274,7 +274,7 @@ def _run_baseline_checks(
         Tuple of (AuditResult, None) on success or (None, error_message) on failure
     """
     # Prepare audit
-    owner, repo, resolved_path, default_branch, error = prepare_audit(owner, repo, local_path)
+    owner, repo, resolved_path, default_branch, error = prepare_audit(owner, repo, local_path, target)
     if error:
         return None, error
 
@@ -1796,7 +1796,7 @@ def _recheck(
     framework = _get_framework_config()
     if framework is None:
         raise RuntimeError("the framework configuration could not be loaded")
-    owner, repo, resolved_path, default_branch, error = prepare_audit(owner, repo, local_path)
+    owner, repo, resolved_path, default_branch, error = prepare_audit(owner, repo, local_path, target)
     if error:
         raise RuntimeError(error)
     operator_config = resolve_operator_config(resolved_path)

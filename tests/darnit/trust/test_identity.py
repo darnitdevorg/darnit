@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from darnit.trust.identity import IdentitySource, RepositoryIdentity, canonical_identity
+from darnit.trust.identity import (
+    IdentitySource,
+    RepositoryIdentity,
+    canonical_identity,
+    is_github_identity,
+    owner_repo,
+)
 
 
 @pytest.mark.unit
@@ -58,3 +64,31 @@ def test_trusted_eligibility_depends_on_source() -> None:
     assert RepositoryIdentity("github.com/a/b", IdentitySource.OPERATOR_TARGET).trusted_eligible
     assert RepositoryIdentity("github.com/a/b", IdentitySource.CI_METADATA).trusted_eligible
     assert not RepositoryIdentity("github.com/a/b", IdentitySource.CHECKOUT_HINT).trusted_eligible
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://gitlab.com/company/app.git", False),
+        ("https://attacker.example/company/app", False),
+        ("https://github.com/company/app", True),
+        ("git@github.com:company/app.git", True),
+        ("../confidential", False),
+        ("https://github.com/company/app?world", False),
+        ("https://github.com.evil.example/company/app", False),
+        ("https://notgithub.com/company/app", False),
+        ("github.com/company/app", True),
+        (None, False),
+        ("", False),
+    ],
+)
+def test_is_github_identity(value: str | None, expected: bool) -> None:
+    assert is_github_identity(value) is expected
+
+
+@pytest.mark.unit
+def test_owner_repo_takes_only_a_validated_github_identity() -> None:
+    assert owner_repo("github.com/company/app") == ("company", "app")
+    with pytest.raises(ValueError):
+        owner_repo("gitlab.com/company/app")

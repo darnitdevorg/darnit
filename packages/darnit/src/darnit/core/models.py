@@ -64,6 +64,12 @@ class ExecutionContext:
     # bypass the audit driver (legacy or unit-test constructions).
     stores: Any = None
 
+    # The repository identity the operator named (``--repo`` or MCP tool
+    # arguments), or None when the run audits the checkout itself. A gh_api
+    # handler checks it before calling GitHub: a target on another host must
+    # not become a GitHub API call (#1111).
+    target: str | None = None
+
 
 @dataclass
 class AuditResult:

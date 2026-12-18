@@ -13,7 +13,13 @@ from typing import Any, NamedTuple
 from darnit.core.error_class import ErrorClass
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import open_in_repository, within_repository
-from darnit.trust.identity import IdentitySource, RepositoryIdentity, canonical_identity, spelled_identity
+from darnit.trust.identity import (
+    IdentitySource,
+    RepositoryIdentity,
+    canonical_identity,
+    is_github_identity,
+    spelled_identity,
+)
 
 logger = get_logger("utils")
 
@@ -446,7 +452,12 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
 
 
 def _parse_github_url(url: str) -> tuple[str, str] | None:
-    """Parse owner/repo from a GitHub remote URL."""
+    """Parse owner/repo from a GitHub remote URL.
+
+    Not a source of GitHub identity: it accepts any host and any path
+    shape. Authorization goes through
+    :func:`darnit.trust.identity.is_github_identity`.
+    """
     match = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?$", url)
     if match:
         return match.group(1), match.group(2)
@@ -522,6 +533,7 @@ def detect_repo_from_git(
             "source": "explicit",
             "identity": None,
             "spelled_identity": None,
+            "is_github": None,
         }
 
     # Detect from git remotes
@@ -531,30 +543,43 @@ def detect_repo_from_git(
     source = None
     identity = None
     spelled = None
+    is_github = None
 
     for remote in remotes:
         url = _get_remote_url(remote, resolved_path)
         if url:
-            parsed = _parse_github_url(url)
-            if parsed:
-                detected_owner, detected_repo = parsed
-                source = remote
-                identity = canonical_identity(url)
-                spelled = spelled_identity(url)
-                break
+            identity = canonical_identity(url)
+            spelled = spelled_identity(url)
+            is_github = is_github_identity(spelled)
+            if is_github:
+                # Owner/repo come from the validated identity, never from a
+                # regex over the raw URL: a GitLab or lookalike remote must
+                # not supply a GitHub API target (#1111).
+                _, detected_owner, detected_repo = spelled.split("/")
+            source = remote
+            break
 
     # Apply explicit overrides for partial specification
     final_owner = owner or detected_owner
     final_repo = repo or detected_repo
 
     if not final_owner or not final_repo:
-        return None
+        # If a remote URL was found (spelled is set) but it's not GitHub,
+        # still return the dict with owner=None/repo=None so the host-qualified
+        # identity is available for reporting. If no remote was found at all,
+        # return None (existing behavior).
+        if spelled is None:
+            return None
 
     if (owner and not repo) or (repo and not owner):
         source = source or "explicit"
 
-    # Enrich with gh metadata
-    metadata = _gh_enrich(final_owner, final_repo, resolved_path)
+    # Enrich with gh metadata only for an explicit GitHub target or a GitHub
+    # remote. A non-GitHub remote must not be queried against GitHub — that
+    # would report a foreign same-named repo's PASS as if it were the audited
+    # tree. An explicit owner/repo with no remote at all names GitHub.
+    is_github = is_github_identity(spelled) if spelled is not None else True
+    metadata = _gh_enrich(final_owner, final_repo, resolved_path) if is_github else {}
 
     return {
         "owner": final_owner,
@@ -566,6 +591,7 @@ def detect_repo_from_git(
         "source": source or "fallback",
         "identity": identity,
         "spelled_identity": spelled,
+        "is_github": is_github,
     }
 
 

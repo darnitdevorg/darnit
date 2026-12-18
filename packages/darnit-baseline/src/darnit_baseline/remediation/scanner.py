@@ -986,6 +986,15 @@ def _scan_github_apps(local_path: str, owner: str | None = None, repo: str | Non
     if not owner:
         return []
 
+    # An owner name alone does not make this a GitHub checkout: /orgs/<owner>
+    # would report a same-named GitHub org's apps otherwise (#1111).
+    from darnit.core.utils import detect_checkout_identity
+    from darnit.trust.identity import is_github_identity
+
+    hint = detect_checkout_identity(local_path)
+    if hint is not None and not is_github_identity(hint.canonical):
+        return []
+
     import json
     import subprocess
 

@@ -41,12 +41,13 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, TypedDict
 
-from darnit.core.utils import gh_api_error_class, gh_api_with_status
+from darnit.core.utils import detect_repo_from_git, gh_api_error_class, gh_api_with_status
 from darnit.sieve.handler_registry import (
     HandlerContext,
     HandlerResult,
     HandlerResultStatus,
 )
+from darnit.trust.identity import is_github_identity
 
 logger = logging.getLogger(__name__)
 
@@ -475,6 +476,22 @@ def github_branch_protection_handler(
     owner = str(config.get("owner") or context.owner or "").strip()
     repo = str(config.get("repo") or context.repo or "").strip()
     branch = str(config.get("branch") or context.default_branch or "main").strip()
+    target = context.execution_context.target if context.execution_context else None
+    hint = detect_repo_from_git(context.local_path)
+    if (
+        target is None
+        and (hint or {}).get("identity") is not None
+        and not is_github_identity(hint["identity"])
+    ):
+        # A checkout on another host says nothing about this owner/repo on
+        # GitHub; the Sieve's emptiness check does not cover that (#1111).
+        # An operator target on GitHub overrides the checkout's host.
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="handler github_branch_protection needs a GitHub repository, "
+            "but the audited checkout is hosted elsewhere; it was not run",
+            error_class="unavailable",
+        )
     if not owner or not repo:
         # Same case and class as the gh_api handler (#579): the platform was
         # never asked, so the measurement is unavailable, not an evaluation

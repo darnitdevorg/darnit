@@ -140,6 +140,20 @@ class ContextSieve:
             },
         }
 
+    @staticmethod
+    def _api_is_github(local_path: str) -> bool:
+        """Whether the checkout is on GitHub, or names no host at all.
+
+        The API phase addresses ``/repos/{owner}/{repo}`` on GitHub. A
+        checkout whose origin is on another host (or a lookalike) must not
+        reach it (#1111).
+        """
+        from darnit.core.utils import detect_checkout_identity
+        from darnit.trust.identity import is_github_identity
+
+        hint = detect_checkout_identity(local_path)
+        return hint is None or is_github_identity(hint.canonical)
+
     def detect(
         self,
         key: str,
@@ -207,8 +221,8 @@ class ContextSieve:
             except Exception as e:
                 logger.warning(f"Heuristic detection failed for '{key}': {e}")
 
-        # Phase 3: API (requires owner/repo)
-        if "api" in detectors and owner and repo:
+        # Phase 3: API (requires owner/repo addressing a GitHub repository)
+        if "api" in detectors and owner and repo and self._api_is_github(local_path):
             try:
                 api_signals = detectors["api"](local_path, owner, repo)
                 signals.extend(api_signals)

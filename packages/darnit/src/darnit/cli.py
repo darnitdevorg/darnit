@@ -110,16 +110,37 @@ def audited_repository(repo_path: Path, target: str | None) -> dict[str, str]:
     remote's name (``"origin"`` or ``"upstream"``) when it came from the
     checkout, or ``"none"`` when no owner is known: the name is then the
     directory's, and steps that need ``$OWNER`` report ERROR ``unavailable``.
+
+    For non-GitHub targets/remotes, ``owner`` and ``repo`` are ``None`` so
+    that downstream GitHub API steps see no $OWNER/$REPO and report
+    ``unavailable``. The host-qualified identity is carried in ``identity``
+    for reporting only.
     """
     from darnit.core.utils import detect_repo_from_git
     from darnit.trust.decision import owner_repo_from_identity
+    from darnit.trust.identity import canonical_identity, is_github_identity
 
     if target:
+        if not is_github_identity(target):
+            # Non-GitHub explicit target: do not expose owner/repo for GitHub
+            # API calls; show host-qualified identity in reports only.
+            return {
+                "owner": None,
+                "repo": None,
+                "source": "--repo",
+                "path": str(repo_path),
+                "identity": canonical_identity(target),
+            }
         owner, repo = owner_repo_from_identity(target)
         return {"owner": owner, "repo": repo, "source": "--repo", "path": str(repo_path)}
     info = detect_repo_from_git(str(repo_path))
     if info:
-        return {"owner": info["owner"], "repo": info["repo"], "source": info["source"], "path": str(repo_path)}
+        if info.get("is_github"):
+            return {"owner": info["owner"], "repo": info["repo"], "source": info["source"], "path": str(repo_path)}
+        # Non-GitHub remote: do not expose owner/repo for GitHub API calls;
+        # show host-qualified identity in reports only.
+        identity = info.get("identity") or info.get("spelled_identity") or ""
+        return {"owner": None, "repo": None, "source": info["source"], "path": str(repo_path), "identity": identity}
     return {"owner": "", "repo": repo_path.name, "source": "none", "path": str(repo_path)}
 
 
@@ -132,7 +153,14 @@ def format_audited_repository(repository: dict[str, str]) -> str:
             "was not given; platform checks that need it cannot run)"
         )
     origin = "--repo" if source == "--repo" else f"git remote '{source}'"
-    return f"Repository: {repository['owner']}/{repository['repo']} (from {origin}), checkout {repository['path']}"
+    owner = repository.get("owner")
+    repo = repository.get("repo")
+    identity = repository.get("identity")
+    if owner and repo:
+        return f"Repository: {owner}/{repo} (from {origin}), checkout {repository['path']}"
+    if identity:
+        return f"Repository: {identity} (from {origin}), checkout {repository['path']}"
+    return f"Repository: {repository['path']} (from {origin}), checkout {repository['path']}"
 
 
 def format_results_text(
