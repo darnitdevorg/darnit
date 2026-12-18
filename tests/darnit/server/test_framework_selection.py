@@ -8,7 +8,9 @@ refused when it lies inside the audited repository.
 from __future__ import annotations
 
 import asyncio
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -130,6 +132,31 @@ class TestInsideCheckout:
         sibling.write_text("", encoding="utf-8")
 
         refuse_framework_inside_checkout(sibling, repo)
+
+    def test_relative_path_outside_checkout_is_accepted(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outside = tmp_path / "cwd-fw.toml"
+        outside.write_text("", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        refuse_framework_inside_checkout(outside.name, repo)
+
+    def test_different_drive_value_error_is_accepted(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _raise_value_error(_paths: list[str]) -> str:
+            raise ValueError("Paths don't have the same drive")
+
+        monkeypatch.setattr(os.path, "commonpath", _raise_value_error)
+        outside = tmp_path / "other-drive-fw.toml"
+
+        refuse_framework_inside_checkout(outside, repo)
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows drive/UNC path semantics")
+    def test_windows_cross_drive_and_unc_are_accepted(self) -> None:
+        refuse_framework_inside_checkout(r"D:\frameworks\custom.toml", r"C:\src\myrepo")
+        refuse_framework_inside_checkout(r"\\server\share\fw.toml", r"C:\src\myrepo")
 
 
 @pytest.mark.integration

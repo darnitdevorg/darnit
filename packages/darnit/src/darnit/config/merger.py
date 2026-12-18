@@ -33,7 +33,7 @@ except ImportError:
     import tomli as tomllib  # type: ignore
 
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import read_repository_text
+from darnit.core.repo_files import read_repository_text, within_repository
 
 from .framework_schema import (
     ControlConfig,
@@ -602,7 +602,7 @@ def refuse_framework_inside_checkout(framework_path: str | Path, audited_repo: s
     """
     resolved = Path(os.path.realpath(framework_path))
     repo = Path(os.path.realpath(audited_repo))
-    if os.path.commonpath([str(resolved), str(repo)]) == str(repo):
+    if within_repository(repo, resolved):
         raise FrameworkSelectionError(
             f"Refusing framework file {resolved}: it is inside the audited repository {repo}. "
             "A framework file must live outside any repository being audited."
