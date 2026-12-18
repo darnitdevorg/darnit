@@ -22,6 +22,8 @@ from mcp import StdioServerParameters
 from mcp.client.session import ClientSession
 from mcp.client.stdio import get_default_environment, stdio_client
 
+from darnit.conformance import contract_errors
+
 # Path to the openssf-baseline.toml config
 BASELINE_TOML = Path(str(files("darnit_baseline") / "openssf-baseline.toml"))
 
@@ -190,6 +192,8 @@ class TestMCPServerIntegration:
 
                 # Should have some results
                 assert len(audit_result["results"]) > 0
+                errors = contract_errors(audit_result["results"])
+                assert not errors, "MCP results break the conformance contract:\n" + "\n".join(errors)
 
     @pytest.mark.asyncio
     async def test_audit_with_tags_filter(self, test_repo, mcp_server_params):
