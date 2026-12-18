@@ -160,3 +160,90 @@ class TestDiscoveryOfTrimmedProtocol:
         from darnit.core.discovery import discover_implementations
 
         assert "broken-framework" not in discover_implementations()
+
+
+class TestRemovedProtocolMethodsAreNotInvoked:
+    """#487 removed five methods from `ComplianceImplementation`. CLAUDE.md and
+    framework-design.md section 6.3 promise that a plugin which still defines
+    them is discovered without any of them being called. This class guards that
+    promise: a plugin whose removed methods raise on call is discovered through
+    the normal plugin pipeline, and the framework reads every member of the
+    current protocol on it without invoking any of the removed ones.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _fake_entry_points(self, monkeypatch: pytest.MonkeyPatch):
+        import importlib.metadata
+
+        from darnit.core.discovery import clear_cache
+
+        class _RaiseOnRemovedMethod(FullyCompliantImplementation):
+            """Plugin whose removed methods flag every call site."""
+
+            name = "raise-on-removed-method"
+
+            def get_all_controls(self) -> list[ControlSpec]:
+                raise AssertionError(
+                    "get_all_controls was removed in #487 and must not be called"
+                )
+
+            def get_controls_by_level(self, level: int) -> list[ControlSpec]:
+                raise AssertionError(
+                    "get_controls_by_level was removed in #487 and must not be called"
+                )
+
+            def get_rules_catalog(self) -> dict[str, str]:
+                raise AssertionError(
+                    "get_rules_catalog was removed in #487 and must not be called"
+                )
+
+            def get_remediation_registry(self) -> dict[str, str]:
+                raise AssertionError(
+                    "get_remediation_registry was removed in #487 and must not be called"
+                )
+
+            def register_controls(self) -> None:
+                raise AssertionError(
+                    "register_controls was removed in #487 and must not be called"
+                )
+
+        self._impl_class = _RaiseOnRemovedMethod
+        monkeypatch.setattr(
+            importlib.metadata,
+            "entry_points",
+            lambda **_: [_EntryPoint("raise-on-removed-method", _RaiseOnRemovedMethod)],
+        )
+        clear_cache()
+        yield
+        clear_cache()
+
+    @pytest.mark.unit
+    def test_discovery_does_not_call_any_removed_method(self):
+        """`discover_implementations()` accepts the plugin and raises nothing.
+
+        If a future refactor reintroduces a call to any of the five removed
+        methods during discovery, the one that is called raises `AssertionError`
+        and the test fails with the method's name in the message.
+        """
+        from darnit.core.discovery import discover_implementations
+
+        found = discover_implementations()
+
+        assert isinstance(found.get("raise-on-removed-method"), self._impl_class)
+
+    @pytest.mark.unit
+    def test_current_protocol_members_are_readable_without_touching_removed_ones(self):
+        """Reading the five current protocol members on the discovered plugin
+        completes without raising. If any of those accesses, now or later,
+        delegates to a removed method, the delegate raises `AssertionError`
+        and the test fails.
+        """
+        from darnit.core.discovery import discover_implementations
+
+        impl = discover_implementations()["raise-on-removed-method"]
+
+        assert impl.name == "raise-on-removed-method"
+        assert impl.display_name == "Test Framework"
+        assert impl.version == "0.1.0"
+        assert impl.spec_version == "TEST v1"
+        assert impl.get_framework_config_path() == Path("/tmp/framework.toml")
