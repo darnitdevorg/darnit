@@ -352,6 +352,7 @@ class HarnessRun:
             owner,
             repo,
             self.local_path,
+            self.target,
         )
         if error:
             raise HarnessSetupError(

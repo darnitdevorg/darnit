@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import urlsplit
 
-CASE_INSENSITIVE_HOSTS = frozenset({"github.com", "gitlab.com"})
+GITHUB_HOST = "github.com"
+CASE_INSENSITIVE_HOSTS = frozenset({GITHUB_HOST, "gitlab.com"})
 
 _SCP_LIKE = re.compile(r"^(?:[^@/\s]+@)?(?P<host>[^:/\s]+):(?P<path>[^/\s].*)$")
 _SEGMENT = re.compile(r"^[A-Za-z0-9._~-]+$")
@@ -47,6 +48,12 @@ def _split(url: str) -> tuple[str, str] | None:
     if "://" in url:
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https", "ssh", "git"):
+            return None
+        # Query strings and fragments are not valid repository identity
+        # components; urlsplit would silently drop them, allowing
+        # traversal-like or query-contaminated paths to masquerade as
+        # valid GitHub identities (e.g. github.com/octocat/hello?world.git).
+        if parts.query or parts.fragment:
             return None
         host = parts.hostname or ""
         return host, parts.path
@@ -91,3 +98,28 @@ def spelled_identity(url: str) -> str | None:
     if len(segments) < 2 or not all(_SEGMENT.match(seg) and seg not in (".", "..") for seg in segments):
         return None
     return "/".join([host, *segments])
+
+
+def is_github_identity(value: str | None) -> bool:
+    """True when ``value`` is a repository URL or identity naming github.com exactly.
+
+    The security predicate behind every GitHub API call: an owner/repo pair
+    alone proves nothing, and a substring match on the host lets
+    ``github.com.evil.example`` through. Accepts anything
+    :func:`spelled_identity` accepts (HTTPS, SSH, bare) and rejects a
+    lookalike, a query, a fragment, a traversal, or a malformed input.
+    """
+    spelled = spelled_identity(value or "")
+    return spelled is not None and spelled.split("/", 1)[0] == GITHUB_HOST
+
+
+def owner_repo(identity: str) -> tuple[str, str]:
+    """Split a spelled identity into the ``(namespace, name)`` a GitHub endpoint takes.
+
+    Raises:
+        ValueError: ``identity`` is not a valid GitHub identity.
+    """
+    if not is_github_identity(identity):
+        raise ValueError(f"not a GitHub identity: {identity!r}")
+    _, namespace, name = identity.split("/")
+    return namespace, name

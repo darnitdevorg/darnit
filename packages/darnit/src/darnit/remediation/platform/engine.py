@@ -93,7 +93,9 @@ class TargetResult(BaseModel):
 
 
 def is_supported(repository: str) -> bool:
-    return repository.split("/", 1)[0] == GITHUB_HOST
+    from darnit.trust.identity import is_github_identity
+
+    return is_github_identity(repository)
 
 
 def platform_repository(local_path: str, owner: str | None, repo: str | None, host: str | None = None) -> str | None:

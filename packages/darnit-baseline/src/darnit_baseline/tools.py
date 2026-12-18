@@ -74,17 +74,27 @@ def _compact_result(r: dict[str, Any]) -> dict[str, Any]:
     return compact
 
 
-def _detect_repository(repo_path: Path, *, prefer_upstream: bool = False) -> tuple[str, str, str | None]:
+def _detect_repository(
+    repo_path: Path,
+    *,
+    prefer_upstream: bool = False,
+    owner: str | None = None,
+    repo: str | None = None,
+) -> tuple[str, str, str | None]:
     """``(owner, repo, identity)`` detected from the checkout's git remotes.
 
     ``identity`` is the remote's ``host/namespace/name``, with the path spelled
     as the remote spells it (None when it cannot be read). With no usable
     remote, owner is "" and repo is the directory name, as
     :func:`darnit.core.utils.detect_owner_repo` returns.
+
+    ``owner``/``repo`` are the caller's explicit values. Given both, no remote
+    is read at all: a checkout on another host must not lend its identity to
+    a GitHub repository the caller named (#1111).
     """
     from darnit.core.utils import detect_repo_from_git
 
-    info = detect_repo_from_git(str(repo_path), prefer_upstream=prefer_upstream)
+    info = detect_repo_from_git(str(repo_path), prefer_upstream=prefer_upstream, owner=owner, repo=repo)
     if not info:
         return "", repo_path.name, None
     return info["owner"], info["repo"], info.get("spelled_identity")
@@ -213,13 +223,22 @@ def audit_openssf_baseline(
         return f"Error: {e}"
 
     from darnit.trust.decision import target_from_owner_repo
+    from darnit.trust.identity import is_github_identity
 
     target = target_from_owner_repo(owner, repo, host)
 
-    # Auto-detect owner/repo from git (origin first)
-    detected = _detect_repository(repo_path, prefer_upstream=prefer_upstream)
+    # A named repository on another host is not this checkout, so its owner
+    # name must not address GitHub API calls, and the audit measures the
+    # checkout (#1111).
+    elsewhere = target is not None and not is_github_identity(target)
+
+    # The caller's pair names the repository; the checkout fills only what is
+    # missing (origin first).
+    detected = _detect_repository(repo_path, prefer_upstream=prefer_upstream, owner=owner, repo=repo)
     owner = owner or detected[0]
     repo = repo or detected[1]
+    if elsewhere:
+        owner = repo = None
     repository_url = _repository_url(target, owner, repo, detected) if owner and repo else None
 
     # Load framework config

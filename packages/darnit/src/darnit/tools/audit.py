@@ -20,6 +20,7 @@ from darnit.core.utils import (
     validate_local_path,
 )
 from darnit.sieve.models import CheckResult
+from darnit.trust.identity import is_github_identity
 
 if TYPE_CHECKING:
     from darnit.config.operator.loader import LoadedOperatorConfig
@@ -769,7 +770,10 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
 
 
 def prepare_audit(
-    owner: str | None, repo: str | None, local_path: str
+    owner: str | None,
+    repo: str | None,
+    local_path: str,
+    target: str | None = None,
 ) -> tuple[str | None, str | None, str, str, str | None]:
     """Prepare for running an audit by validating and resolving inputs.
 
@@ -777,6 +781,8 @@ def prepare_audit(
         owner: GitHub org/user (optional, auto-detected if not provided)
         repo: Repository name (optional, auto-detected if not provided)
         local_path: Path to repository
+        target: Repository identity the operator named (``host/namespace/name``),
+            used to decide whether the explicit target targets GitHub.
 
     Returns:
         Tuple of (owner, repo, resolved_path, default_branch, error_message)
@@ -789,9 +795,14 @@ def prepare_audit(
 
     default_branch = "main"
 
-    # If both owner and repo provided, use them directly
+    # Both owner and repo given: the caller named the repository, so the
+    # pair is an operator assertion that keeps the documented GitHub
+    # default. A target naming another host must not leak owner/repo into
+    # GitHub API calls (#1111); it names a repository this machine cannot
+    # read, so nothing is resolved for it.
     if owner and repo:
-        # Try to get default branch from git, but don't fail if we can't
+        if target is not None and not is_github_identity(target):
+            return None, None, resolved_path, "main", None
         detected = detect_repo_from_git(resolved_path)
         if detected:
             default_branch = detected.get("default_branch", "main")
@@ -1030,6 +1041,7 @@ def run_sieve_audit(
         owner=owner,
         repo=repo,
         local_path=local_path,
+        target=target,
     )
 
     # Feature 031: populate the MCP-server allowlist on the execution

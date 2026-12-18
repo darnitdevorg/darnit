@@ -2,14 +2,26 @@
 
 from typing import Any
 
-from darnit.context.auto_detect import detect_platform
-from darnit.core.utils import gh_api_error_class, gh_api_with_status
+from darnit.core.utils import detect_repo_from_git, gh_api_error_class, gh_api_with_status
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
+from darnit.trust.identity import is_github_identity
 
 
 def github_repository_owner_type(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Resolve the owner type from GitHub repository metadata."""
-    if not context.owner or not context.repo or detect_platform(context.local_path) not in (None, "github"):
+    target = context.execution_context.target if context.execution_context else None
+    hint = detect_repo_from_git(context.local_path)
+    hint_identity = (hint or {}).get("identity")
+    if target is None and hint_identity is not None and not is_github_identity(hint_identity):
+        # The checkout names another host: its owner/repo could belong to a
+        # same-named GitHub repository, and the platform classifier cannot
+        # tell (it matches hosts by substring).
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="GitHub repository identity is unavailable for owner type detection",
+            error_class="unavailable",
+        )
+    if not context.owner or not context.repo:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
             message="GitHub repository identity is unavailable for owner type detection",
