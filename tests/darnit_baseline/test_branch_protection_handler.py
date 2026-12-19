@@ -329,7 +329,7 @@ class TestRefMatchingViaHandler:
             "ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/mai*"]}
         }
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/branches/main/protection", None, 404, "HTTP 404: Branch not protected"),
             ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
             ("/rulesets/1", detail, 200, ""),
         ])

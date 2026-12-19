@@ -142,6 +142,32 @@ def test_classic_not_found_on_unprotected_branch_is_fail(platform, specs, contro
     )
     result = _verify(specs[control_id])
     assert result.status == "FAIL"
+    assert result.evidence["branch_protected"] is False
+
+
+@pytest.mark.parametrize("control_id", CONTROLS)
+@pytest.mark.parametrize(
+    ("status", "error", "error_class"),
+    [
+        (429, "HTTP 429: rate limited", "rate_limit"),
+        (403, "HTTP 403: Forbidden", "auth"),
+        (500, "HTTP 500: Server Error", "unavailable"),
+        (0, "connection reset", "unavailable"),
+    ],
+)
+def test_branch_read_failure_is_error_with_class(platform, specs, control_id, status, error, error_class) -> None:
+    """A failed branch read is a broken measurement, as for the two other calls."""
+    platform(
+        {
+            PROTECTION: NOT_FOUND,
+            RULESETS: {"status": 200, "body": []},
+            BRANCH: {"status": status, "error": error},
+        }
+    )
+    result = _verify(specs[control_id])
+    assert result.status == "ERROR"
+    assert result.error is not None
+    assert result.error["class"] == error_class
 
 
 def test_errored_level_is_not_compliant(platform, specs) -> None:
