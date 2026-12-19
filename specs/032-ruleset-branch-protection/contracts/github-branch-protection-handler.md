@@ -45,7 +45,8 @@ timeout = 30
 | Classic 404 `Branch not protected` AND rulesets list 200 empty | FAIL | `neither-surface-provided-protection` |
 | Classic 404 `Branch not protected` AND rulesets list 200 non-empty AND no active ruleset targets branch | FAIL | `neither-surface-provided-protection` |
 | Classic 404 with any other message (e.g. `Not Found` without admin access) AND no active ruleset satisfies requirement AND `GET /repos/{owner}/{repo}/branches/{branch}` reports `protected: false` | FAIL | `neither-surface-provided-protection` |
-| Same, but the branch reports `protected: true` or cannot be read | INCONCLUSIVE (WARN) | `insufficient-access` |
+| Same, but the branch reports `protected: true` or answers 404 | INCONCLUSIVE (WARN) | `insufficient-access` |
+| Same, but the branch read fails with any other status (401/403/429/5xx/no response) | ERROR (`auth`, `rate_limit` or `unavailable`) | `insufficient-access` |
 | Classic 200 without required signal AND rulesets list 200 AND no active ruleset satisfies requirement | FAIL | `neither-surface-provided-protection` |
 | Classic 401/403 | INCONCLUSIVE (WARN) | `insufficient-access` |
 | Rulesets list 401/403 (classic was 404 or lacking-signal) | INCONCLUSIVE (WARN) | `insufficient-access` |
