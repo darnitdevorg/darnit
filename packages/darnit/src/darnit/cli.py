@@ -1710,7 +1710,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 1
 
 
-_ENV_REFERENCE = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$")
+_ENV_REFERENCE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 _SECRET_KEY = re.compile(r"(?i)secret|token|password|passwd|credential|key")
 
 
@@ -1719,7 +1719,7 @@ def _redact_operator_settings(data: dict) -> dict:
 
     def env_name(value: object) -> str:
         match = _ENV_REFERENCE.match(str(value))
-        return f"${match.group(1)}" if match else "[redacted]"
+        return f"${match.group(1) or match.group(2)}" if match else "[redacted]"
 
     redacted = dict(data)
     redacted["mcp_servers"] = {
