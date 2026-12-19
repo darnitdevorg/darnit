@@ -509,6 +509,37 @@ class TestExecEmptyGitHubToken:
         assert os.environ["GITHUB_TOKEN"] == ""
 
 
+class TestExecShellPipelines:
+    """The HANDLER_AUTHORING.md examples: a pipeline reports only its last exit code."""
+
+    TRAP = ["sh", "-c", "cat requirements*.txt | grep -v '=='"]
+    GUARDED = [
+        "sh",
+        "-c",
+        'set -- requirements*.txt; [ -e "$1" ] || exit 2; cat "$@" | grep -v \'==\'',
+    ]
+    CODES = {"pass_exit_codes": [1], "fail_exit_codes": [0]}
+
+    def test_unguarded_pipeline_passes_with_no_input(self, ctx):
+        result = exec_handler({"command": self.TRAP, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_guarded_pipeline_is_inconclusive_with_no_input(self, ctx):
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.evidence["exit_code"] == 2
+
+    def test_guarded_pipeline_passes_when_all_pinned(self, tmp_path, ctx):
+        (tmp_path / "requirements.txt").write_text("requests==2.32.3\n")
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_guarded_pipeline_fails_when_one_is_unpinned(self, tmp_path, ctx):
+        (tmp_path / "requirements.txt").write_text("requests==2.32.3\nflask\n")
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+
+
 # =============================================================================
 # regex_handler
 # =============================================================================
