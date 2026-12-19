@@ -710,7 +710,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Explain where project claims and operator configuration live; writes nothing."""
     from darnit.config.operator.loader import default_config_path
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
     if args.framework:
         framework = args.framework
     else:

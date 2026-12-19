@@ -911,6 +911,36 @@ def test_plan_with_a_directory_path_still_plans(tmp_path, caplog):
     assert _path_errors(caplog) == []
 
 
+def test_init_with_a_missing_path_fails(tmp_path, caplog, capsys):
+    """#1259: init used to explain claims for a path that does not exist, exit 0."""
+    missing = tmp_path / "no-such-dir"
+
+    code = main(["init", str(missing)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path not found: {missing.resolve()}"]
+
+
+def test_init_with_a_file_path_fails(tmp_path, caplog, capsys):
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code = main(["init", str(file_path)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_init_with_a_directory_path_still_explains(tmp_path, caplog, capsys):
+    code = main(["init", str(tmp_path)])
+
+    assert code == 0
+    assert str(tmp_path.resolve() / ".project" / "darnit.yaml") in capsys.readouterr().out
+    assert _path_errors(caplog) == []
+
+
 class TestCreateParser:
     """Tests for CLI argument parsing."""
 

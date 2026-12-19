@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The handler authoring guide warns that an `exec` step wrapping a shell pipeline in `sh -c` sees only the last command's exit code, so a pipeline whose input is missing can PASS, and shows how to guard it (fixes #1253).
+- `darnit init` now checks the repository path as `darnit audit` and `darnit plan` do: a missing path fails with "Repository path not found" and a file fails with "Repository path is not a directory", both with exit 1. Before, it exited 0 and named a `.project/darnit.yaml` under the missing path or the file (fixes #1259).
 - `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
 - Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
