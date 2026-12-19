@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `substitute_dollar_vars` now expands braced `${VAR}` environment references consistently with `darnit config show`, and `_ENV_REFERENCE` in `darnit config show` only treats properly paired `${VAR}` or unbraced `$VAR` syntax as variable references (fixes #1241).
+
 - `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
 - Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
 - Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
