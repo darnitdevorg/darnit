@@ -114,6 +114,36 @@ Useful config keys:
 - `cwd`
 - `output_format = "json"` when you want `output.json` in CEL
 
+#### Shell pipelines report only their last command
+
+`command` runs without a shell. To use a pipe you wrap it in `sh -c`, and then
+the exit code that darnit sees is the last command's. If an earlier command
+fails, for example because the file it reads is missing, the last command still
+runs on empty input, and its exit code decides the step:
+
+```toml
+# Wrong: in a repository with no requirements*.txt, cat fails, grep reads
+# nothing and exits 1, and the step PASSes.
+command = ["sh", "-c", "cat requirements*.txt | grep -v '=='"]
+pass_exit_codes = [1]
+fail_exit_codes = [0]
+```
+
+Check the input before the pipeline, and exit with a code that is in neither
+list, so the step is INCONCLUSIVE and a later step decides:
+
+```toml
+command = ["sh", "-c", "set -- requirements*.txt; [ -e \"$1\" ] || exit 2; cat \"$@\" | grep -v '=='"]
+pass_exit_codes = [1]
+fail_exit_codes = [0]
+```
+
+`set -o pipefail` does not fix this by itself. Some `sh` implementations, such
+as `dash`, reject it, and where it works the failing command can exit with the
+same code as the success signal: here `cat` and `grep` both exit 1, so the step
+still PASSes. When a check needs no shell, write it as one command or as a
+`regex`/`pattern` step instead.
+
 Because the pipeline stops on the first conclusive result, put more expensive
 or more contextual passes later only when earlier passes may return
 `INCONCLUSIVE`.
