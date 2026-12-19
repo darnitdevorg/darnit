@@ -2416,7 +2416,10 @@ prompt = """Evaluate whether this governance document describes real project gov
 3. Is this substantive governance documentation, not just boilerplate?
 A file with only TODO placeholders or generic text without named roles MUST fail."""
 # Issue #402: enumerate real candidate paths (locator discover + llm_hints check_files).
-files_to_include = ["GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", "README.md", "CONTRIBUTING.md"]
+# $FOUND_FILE first, so the file file_exists found (docs/CODEOWNERS, .github/MAINTAINERS.md, ...)
+# is what the model judges; the handler reads only the first five entries, and a root
+# CODEOWNERS comes in as $FOUND_FILE when it is the file found.
+files_to_include = ["$FOUND_FILE", "GOVERNANCE.md", "MAINTAINERS.md", "README.md", "CONTRIBUTING.md"]
 confidence_threshold = 0.7
 analysis_hints = [
     "Look for named maintainers or team references (@username, name)",
@@ -3706,7 +3709,8 @@ use_locator = true
 [[controls."OSPS-VM-05.03".passes]]
 handler = "regex"
 file = "$FOUND_FILE"
-pattern = '(?i)(package-ecosystem|schedule|updates|"extends")'
+# "?extends"?: JSON5 Renovate configs may leave the key unquoted
+pattern = '(?i)(package-ecosystem|schedule|updates|"?extends"?\s*:)'
 min_matches = 1
 
 [[controls."OSPS-VM-05.03".passes]]
