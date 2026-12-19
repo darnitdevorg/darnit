@@ -156,6 +156,14 @@ def _is_bare_url(body: str) -> bool:
     return "://" in body and "@" not in body.split("://", 1)[0]
 
 
+_VCS_SCHEMES = ("git+", "hg+", "svn+", "bzr+")
+
+
+def _is_vcs_url(url: str) -> bool:
+    """True for a pip VCS URL (git+, hg+, svn+, bzr+)."""
+    return url.lower().startswith(_VCS_SCHEMES)
+
+
 def _url_is_pinned(url: str) -> bool:
     """A direct reference pins only at a full object id."""
     target = url.split("#", 1)[0]
@@ -163,14 +171,23 @@ def _url_is_pinned(url: str) -> bool:
     return bool(_FULL_OBJECT_ID.match(candidate))
 
 
+def _classify_url(url: str, hashes: list[str]) -> PinClassification:
+    """Classify a direct-URL requirement (PEP 508 or bare pip URL)."""
+    if not _is_vcs_url(url) and hashes:
+        # pip verifies --hash on archive URLs (wheels/sdists), pinning the
+        # requirement to an exact artifact.
+        return PinClassification.HASH_PINNED
+    if _url_is_pinned(url):
+        # Pinned, but never hash evidence: pip cannot enforce hashes on a
+        # VCS reference, so a file containing one is not a require-hashes
+        # file and must not borrow that tier's justification (FR-010).
+        return PinClassification.EXACTLY_PINNED
+    return PinClassification.NOT_PINNED
+
+
 def _classify_line(req: Requirement, hashes: list[str]) -> PinClassification:
     if req.url is not None:
-        if _url_is_pinned(req.url):
-            # Pinned, but never hash evidence: pip cannot enforce hashes on a
-            # VCS reference, so a file containing one is not a require-hashes
-            # file and must not borrow that tier's justification (FR-010).
-            return PinClassification.EXACTLY_PINNED
-        return PinClassification.NOT_PINNED
+        return _classify_url(req.url, hashes)
 
     clauses = list(req.specifier)
     if len(clauses) != 1:
@@ -219,7 +236,7 @@ def parse(text: str) -> tuple[list[RequirementLine], str | None]:
                     name=None,
                     hashes=hashes,
                     url=body,
-                    pin=(PinClassification.EXACTLY_PINNED if _url_is_pinned(body) else PinClassification.NOT_PINNED),
+                    pin=_classify_url(body, hashes),
                 )
             )
             continue

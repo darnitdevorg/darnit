@@ -35,6 +35,16 @@ class TestLineClassification:
         ("line", "expected"),
         [
             (f"numpy==1.26.4 --hash=sha256:{HASH}", PinClassification.HASH_PINNED),
+            (
+                f"pkg @ https://example.com/pkg-1.0-py3-none-any.whl --hash=sha256:{HASH}",
+                PinClassification.HASH_PINNED,
+            ),
+            (
+                f"https://example.com/pkg-1.0-py3-none-any.whl --hash=sha256:{HASH}",
+                PinClassification.HASH_PINNED,
+            ),
+            ("pkg @ https://example.com/pkg-1.0-py3-none-any.whl", PinClassification.NOT_PINNED),
+            ("https://example.com/pkg-1.0-py3-none-any.whl", PinClassification.NOT_PINNED),
             ("numpy==1.26.4", PinClassification.EXACTLY_PINNED),
             # `===` is arbitrary equality and is still exact.
             ("numpy===1.26.4", PinClassification.EXACTLY_PINNED),
@@ -55,6 +65,11 @@ class TestLineClassification:
             ("pkg @ git+https://x/y@main", PinClassification.NOT_PINNED),
             # Abbreviated ids resolve against repository state, so they do not pin.
             ("pkg @ git+https://x/y@abc1234", PinClassification.NOT_PINNED),
+            # pip cannot enforce --hash on VCS references, so hashes do not upgrade VCS URLs.
+            (f"pkg @ git+https://x/y@{SHA1} --hash=sha256:{HASH}", PinClassification.EXACTLY_PINNED),
+            (f"git+https://x/y@{SHA1} --hash=sha256:{HASH}", PinClassification.EXACTLY_PINNED),
+            (f"pkg @ git+https://x/y@main --hash=sha256:{HASH}", PinClassification.NOT_PINNED),
+            (f"pkg @ hg+https://x/y@default --hash=sha256:{HASH}", PinClassification.NOT_PINNED),
         ],
     )
     def test_line(self, line: str, expected: PinClassification) -> None:
@@ -76,6 +91,17 @@ class TestFileClassification:
     @pytest.mark.unit
     def test_all_hashed_is_hash_pinned(self) -> None:
         text = f"numpy==1.0 --hash=sha256:{HASH}\nclick==2.0 --hash=sha256:{HASH}\n"
+        assert classify(text).classification is FileClassification.HASH_PINNED
+
+    @pytest.mark.unit
+    def test_hashed_direct_url_with_hashed_packages_is_hash_pinned(self) -> None:
+        """Issue #1244: pip-compile --generate-hashes with a direct archive URL."""
+        text = (
+            "numpy==1.26.4 \\\n"
+            f"    --hash=sha256:{HASH}\n"
+            "en-core-web-sm @ https://example.com/en_core_web_sm-3.7.1-py3-none-any.whl \\\n"
+            f"    --hash=sha256:{HASH}\n"
+        )
         assert classify(text).classification is FileClassification.HASH_PINNED
 
     @pytest.mark.unit
