@@ -49,7 +49,7 @@ def _load_control(control_id: str) -> ControlSpec:
     return control_from_framework(control_id, config.controls[control_id])
 
 
-def _verify(repo: Path, control_id: str):
+def _verify(repo: Path, control_id: str, *, stop_on_llm: bool = False):
     ctx = CheckContext(
         owner="test",
         repo="test-repo",
@@ -57,7 +57,7 @@ def _verify(repo: Path, control_id: str):
         default_branch="main",
         control_id=control_id,
     )
-    return SieveOrchestrator(stop_on_llm=False).verify(_load_control(control_id), ctx)
+    return SieveOrchestrator(stop_on_llm=stop_on_llm).verify(_load_control(control_id), ctx)
 
 
 def _write(repo: Path, filename: str, text: str) -> None:
@@ -92,3 +92,26 @@ def test_still_fails_when_no_file_exists(tmp_path: Path, control_id: str) -> Non
 
     assert result.status == "FAIL"
     assert MISSING_MESSAGE in (result.message or "")
+
+
+def test_vm_05_03_reads_the_extends_key_of_a_json5_config(tmp_path: Path) -> None:
+    # JSON5 lets a Renovate config leave its keys unquoted
+    _write(tmp_path, "renovate.json5", "{\n  // see docs\n  extends: ['config:recommended'],\n}\n")
+
+    result = _verify(tmp_path, "OSPS-VM-05.03")
+
+    assert "Pattern not found" not in (result.message or "")
+    assert result.status != "FAIL"
+
+
+@pytest.mark.parametrize("filename", ["docs/CODEOWNERS", ".github/CODEOWNERS", "docs/MAINTAINERS.md"])
+def test_gv_01_01_asks_the_model_about_the_file_it_found(tmp_path: Path, filename: str) -> None:
+    _write(tmp_path, filename, OWNERS_TEXT)
+    _write(tmp_path, "README.md", "# demo\n")
+
+    result = _verify(tmp_path, "OSPS-GV-01.01", stop_on_llm=True)
+
+    assert result.status == "PENDING", result.message
+    judged = list(result.evidence["llm_consultation"]["file_contents"])
+    assert judged[0] == filename
+    assert "README.md" in judged
