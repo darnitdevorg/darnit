@@ -17,6 +17,14 @@ Verdict semantics:
   repository ruleset that targets the audited branch carries the signal.
 * FAIL when both surfaces respond successfully and neither carries the
   signal (locks feature 019's shipped invariant on the true-negative path).
+  A classic 404 counts as a response only when it says ``Branch not
+  protected``.
+* Any other classic 404 says nothing about protection: a login without
+  admin access gets ``Not Found`` even for a protected branch (feature 020).
+  The branch itself is then read, which needs no admin access. FAIL when it
+  reports ``protected: false``, else INCONCLUSIVE (WARN). A failed branch
+  read other than 404 is an ERROR with an error class, as for the two
+  surfaces above.
 * ERROR with an error class (feature 041) when either surface returns
   401/403 (``auth``), 429 or a rate-limit 403 (``rate_limit``), 5xx or no
   response (``unavailable``), when ``gh`` is not installed
@@ -526,8 +534,8 @@ def github_branch_protection_handler(
             error_class=gh_api_error_class(classic.status, classic.error),
         )
 
-    # Classic returned a definitive negative signal (404, or 200 without the
-    # specific field this control needs). Consult rulesets.
+    # Classic did not confirm protection (404, or 200 without the specific
+    # field this control needs). Consult rulesets.
     rulesets = _query_rulesets(
         owner, repo, branch, default_branch, requirement, minimum
     )
@@ -551,6 +559,47 @@ def github_branch_protection_handler(
         )
 
     if rulesets.source is VerdictSource.NEITHER_SURFACE_PROVIDED_PROTECTION:
+        # Only "Branch not protected" says classic protection is absent. After
+        # any other 404, ask the branch itself: that needs no admin access.
+        branch_says_unprotected = False
+        if classic.status == 404 and "branch not protected" not in classic.error.lower():
+            body, branch_status, branch_error = gh_api_with_status(
+                f"/repos/{owner}/{repo}/branches/{branch}"
+            )
+            if branch_status not in (200, 404):
+                return HandlerResult(
+                    status=HandlerResultStatus.ERROR,
+                    message=(
+                        f"could not read branch {branch!r} to check whether it is "
+                        f"protected (HTTP {branch_status})"
+                    ),
+                    evidence={
+                        "source": VerdictSource.INSUFFICIENT_ACCESS.value,
+                        "requirement": requirement.value,
+                        "classic_status": classic.status,
+                        "branch_status": branch_status,
+                    },
+                    error_class=gh_api_error_class(branch_status, branch_error),
+                )
+            branch_says_unprotected = isinstance(body, dict) and body.get("protected") is False
+            if not branch_says_unprotected:
+                return HandlerResult(
+                    status=HandlerResultStatus.INCONCLUSIVE,
+                    message=(
+                        f"cannot tell whether branch {branch!r} provides "
+                        f"{requirement.value}: no active ruleset does, and the classic "
+                        "protection settings could not be read (that needs admin access)"
+                    ),
+                    evidence={
+                        "source": VerdictSource.INSUFFICIENT_ACCESS.value,
+                        "requirement": requirement.value,
+                        "classic_status": classic.status,
+                        "rulesets_status": 200,
+                        "branch_status": branch_status,
+                        "considered_rulesets": rulesets.considered,
+                        "considered_rulesets_truncated": rulesets.truncated,
+                    },
+                )
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
             message=(
@@ -563,6 +612,7 @@ def github_branch_protection_handler(
                 "requirement": requirement.value,
                 "classic_status": classic.status,
                 "rulesets_status": 200,
+                **({"branch_protected": False} if branch_says_unprotected else {}),
                 "considered_rulesets": rulesets.considered,
                 "considered_rulesets_truncated": rulesets.truncated,
             },

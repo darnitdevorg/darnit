@@ -237,6 +237,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit run` reports a composition error, such as a control ID clash, as a one-line error with exit 1, as `darnit audit` does, instead of printing a stack trace.
 - Branch protection controls no longer PASS because of a tag ruleset: only rulesets that target branches count (fixes #922).
 - An `exec` sieve step whose working directory cannot be used (for example, an invalid path on Windows) now returns `ERROR` with `error_class="unavailable"` instead of raising `OSError`.
+- `github_branch_protection` (`OSPS-AC-03.01`, `OSPS-AC-03.02`, `OSPS-QA-03.01`, `OSPS-QA-07.01`) no longer FAILs a protected branch it cannot read. A login without admin access gets `Not Found` for classic protection even when the branch is protected; with no ruleset providing the requirement, the control is now WARN. It still FAILs on `Branch not protected`, or when the branch itself reports `protected: false`.
 
 ### Added
 

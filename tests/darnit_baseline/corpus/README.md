@@ -43,6 +43,7 @@ change.
 | `platform-no-protection` | Classic protection 404, no rulesets |
 | `platform-ruleset-protection` | Protection only through an active ruleset |
 | `platform-permission-denied` | 403 and 401 from the platform |
+| `platform-classic-not-found` | Classic protection answers `Not Found` (no admin access), the branch reports protected |
 | `platform-rate-limited` | 429, and a 403 whose message is a rate limit |
 | `platform-org-2fa-hidden` | Org hides its 2FA requirement; the auditor has 2FA |
 | `platform-user-2fa-enabled` | User-owned repo; the auditor's 2FA is evidence only |
