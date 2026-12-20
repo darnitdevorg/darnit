@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The handler authoring guide warns that an `exec` step wrapping a shell pipeline in `sh -c` sees only the last command's exit code, so a pipeline whose input is missing can PASS, and shows how to guard it (fixes #1253).
 - `get_pending_data` and `ResolvedContext.pending()` now offer values concluded by `auto_detect = true` detection pipelines as unconfirmed candidate proposals when confirming them would make at least one affected control not applicable (such as `has_releases = false`, while omitting concluded values like `platform = "github"` that exclude no control), and only confirmed context values exclude pending questions through control `when` clauses (fixes #526).
 - `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
 - Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
@@ -238,6 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit run` reports a composition error, such as a control ID clash, as a one-line error with exit 1, as `darnit audit` does, instead of printing a stack trace.
 - Branch protection controls no longer PASS because of a tag ruleset: only rulesets that target branches count (fixes #922).
 - An `exec` sieve step whose working directory cannot be used (for example, an invalid path on Windows) now returns `ERROR` with `error_class="unavailable"` instead of raising `OSError`.
+- `darnit run` says why a control's remediation did nothing in preview too (`not done: confirmation required: <key>`, as with `--apply`), and lists the steps of each manual remediation handler in preview and apply. Before, such controls were listed with nothing under them (fixes #1227).
 
 ### Added
 

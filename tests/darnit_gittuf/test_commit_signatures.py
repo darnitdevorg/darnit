@@ -43,9 +43,10 @@ def _isolated_git(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.
         monkeypatch.setenv(name, value)
 
 
-def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
-    result = subprocess.run(["git", *args], cwd=repo, input=stdin, capture_output=True, text=True, check=True)
-    return result.stdout.strip()
+def _git(repo: Path, *args: str, stdin: bytes | str | None = None) -> str:
+    payload = stdin.encode("utf-8") if isinstance(stdin, str) else stdin
+    result = subprocess.run(["git", *args], cwd=repo, input=payload, capture_output=True, check=True)
+    return result.stdout.decode("utf-8").strip()
 
 
 def _repo(tmp_path: Path, unsigned_commits: int = 1) -> Path:
@@ -114,7 +115,7 @@ def _commit_with_signature(repo: Path, signature: str) -> str:
         "committer Test <test@example.com> 1700000000 +0000\n"
         f"{header}\n\nfabricated signature\n"
     )
-    sha = _git(repo, "hash-object", "-t", "commit", "-w", "--stdin", stdin=commit)
+    sha = _git(repo, "hash-object", "-t", "commit", "-w", "--stdin", stdin=commit.encode("utf-8"))
     _git(repo, "update-ref", "HEAD", sha)
     return sha
 

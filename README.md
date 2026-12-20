@@ -146,7 +146,7 @@ See [`docs/getting-started/using-skills.md`](docs/getting-started/using-skills.m
 
 ### The CLI: dev + debug scaffolding
 
-`darnit audit`, `darnit run`, and `darnit serve` all exist for a reason, but only `darnit serve` is a product-facing command (the MCP server the skills talk to). The other two are development tools:
+`darnit audit`, `darnit run`, `darnit harness`, and `darnit serve` all exist for a reason, but only `darnit serve` is a product-facing command (the MCP server the skills talk to). The other three are development tools:
 
 | Command | Intended use | Not for |
 |---------|--------------|---------|
@@ -302,6 +302,8 @@ For implementation-level details (Python control handlers, custom MCP tools, rem
 
 ### Audit Tools
 - `audit_openssf_baseline` - Run compliance audit
+- `list_org_repos` - List repositories in a GitHub org or user account
+- `audit_org` - Audit a single repository from a GitHub org
 - `list_available_checks` - List all available controls
 - `generate_attestation` - Create signed attestation
 
