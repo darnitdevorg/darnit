@@ -44,9 +44,32 @@ def _split_control_ids(value: str) -> set[str]:
     """Split a comma-separated ``--include``/``--exclude`` value into control IDs.
 
     Whitespace around each ID is removed, so ``"A, B"`` selects ``A`` and ``B``
-    the same way ``"A,B"`` does (``--tags`` already behaves like this).
+    the same way ``"A,B"`` does (``--tags`` already behaves like this). Empty
+    parts, as in ``"A,"``, are dropped.
     """
-    return {part.strip() for part in value.split(",")}
+    return {part.strip() for part in value.split(",") if part.strip()}
+
+
+def _unknown_control_ids_error(args: argparse.Namespace, known_ids: set[str]) -> str | None:
+    """Name the ``--include``/``--exclude`` IDs that the framework does not define.
+
+    A mistyped ID matches no control. Without this check, ``--include A,TYPO``
+    audits only ``A`` and exits as if both were checked, and ``--exclude TYPO``
+    excludes nothing. Returns an error message, or ``None`` when every ID is known.
+    """
+    problems = []
+    for flag, value in (("--include", args.include), ("--exclude", args.exclude)):
+        if value is None:
+            continue
+        ids = _split_control_ids(value)
+        if not ids:
+            return f"{flag} lists no control IDs: {value!r}"
+        unknown = sorted(ids - known_ids)
+        if unknown:
+            problems.append(f"{flag} {', '.join(unknown)}")
+    if not problems:
+        return None
+    return f"Unknown control ID(s), not defined by the framework: {'; '.join(problems)}"
 
 
 def _resolve_version() -> str:
@@ -432,6 +455,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
     include_ids = _split_control_ids(args.include) if args.include else None
     exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
+    unknown_error = _unknown_control_ids_error(args, {getattr(c, "control_id", None) for c in controls})
+    if unknown_error:
+        logger.error(unknown_error)
+        return 1
+
     loaded_count = len(controls)
 
     # --profile narrows the run to the controls the named audit profile selects
@@ -567,6 +595,11 @@ def cmd_plan(args: argparse.Namespace) -> int:
     # Parse include/exclude lists
     include_ids = _split_control_ids(args.include) if args.include else None
     exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
+
+    unknown_error = _unknown_control_ids_error(args, set(config.controls))
+    if unknown_error:
+        logger.error(unknown_error)
+        return 1
 
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)

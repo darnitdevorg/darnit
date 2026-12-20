@@ -162,7 +162,7 @@ def _cli_audit(repo: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> d
             "-f",
             "openssf-baseline",
             "--include",
-            f"{CONTROL},{SERVER_CONTROL},PLANTED-01",
+            f"{CONTROL},{SERVER_CONTROL}",
             "-o",
             "json",
             "--no-fail",
@@ -186,6 +186,30 @@ def test_cli_audit_ignores_repository_tool_settings(
     assert "PLANTED-01" not in by_id
     assert by_id[SERVER_CONTROL]["status"] == "ERROR"
     assert "planted" in by_id[SERVER_CONTROL]["details"]
+
+
+@pytest.mark.integration
+def test_cli_audit_include_of_a_planted_control_is_unknown(
+    planted_repo: Path, markers: Path, operator_config: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A control defined only by the repository is not part of the framework, so --include names it as unknown."""
+    exit_code = cli_main(
+        [
+            "audit",
+            str(planted_repo),
+            "-f",
+            "openssf-baseline",
+            "--include",
+            f"{CONTROL},PLANTED-01",
+            "--no-fail",
+            "--operator-config",
+            str(operator_config),
+        ]
+    )
+
+    assert exit_code == 1
+    assert any("Unknown control ID(s)" in r.getMessage() and "PLANTED-01" in r.getMessage() for r in caplog.records)
+    _assert_nothing_ran(markers)
 
 
 @pytest.mark.integration
