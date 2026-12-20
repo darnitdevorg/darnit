@@ -1851,8 +1851,11 @@ use_locator = true
 [[controls."OSPS-LE-03.01".passes]]
 handler = "regex"
 file = "$FOUND_FILE"
-pattern = '(?i)(licensed under|permission is hereby granted|redistribute|subject to the terms|provided "as is"|without warranty)'
-min_matches = 2
+# Two grant-language phrases are required as before. If the Apache License
+# header is present, also require its closing "limitations under the License"
+# sentence so a file truncated after the grant clauses cannot conclude PASS.
+pattern = '''(?is)\A(?!.*Apache License(?!.*limitations\s+under\s+the\s+License\s*\.)).*?(licensed under|permission is hereby granted|redistribute|subject to the terms|provided "as is"|without warranty).*?(licensed under|permission is hereby granted|redistribute|subject to the terms|provided "as is"|without warranty)'''
+min_matches = 1
 existence = true
 
 [[controls."OSPS-LE-03.01".passes]]

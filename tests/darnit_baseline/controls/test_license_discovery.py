@@ -25,6 +25,15 @@ of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction.
 """
 
+_TEMPLATES = (
+    Path(__file__).resolve().parents[3]
+    / "packages"
+    / "darnit-baseline"
+    / "src"
+    / "darnit_baseline"
+    / "templates"
+)
+
 
 def _load_control(control_id: str) -> ControlSpec:
     from darnit.config.control_loader import control_from_framework
@@ -42,6 +51,12 @@ def _make_ctx(local_path: Path, control_id: str) -> CheckContext:
         default_branch="main",
         control_id=control_id,
     )
+
+
+def _verify_le_03_01(tmp_path: Path, license_text: str):
+    (tmp_path / "LICENSE").write_text(license_text, encoding="utf-8")
+    control = _load_control("OSPS-LE-03.01")
+    return SieveOrchestrator(stop_on_llm=False).verify(control, _make_ctx(tmp_path, control.control_id))
 
 
 @pytest.mark.parametrize("control_id", LICENSE_CONTROLS)
@@ -129,3 +144,24 @@ def test_le_02_01_matches_lowercase_license_files(tmp_path: Path, filename: str)
     pattern_attempt = result.pass_history[0]
     assert pattern_attempt.result.outcome.value == "pass"
     assert pattern_attempt.result.evidence.get("any_match") is True
+
+
+def test_le_03_01_does_not_pass_on_apache_license_truncated_after_section_four(tmp_path: Path) -> None:
+    """Repeated grant wording before section 4 must not prove a complete Apache license."""
+    apache = (_TEMPLATES / "license_apache.tmpl").read_text(encoding="utf-8")
+    truncated, marker, _ = apache.partition("   5. Submission of Contributions.")
+    assert marker, "canonical Apache template should contain section 5"
+
+    result = _verify_le_03_01(tmp_path, truncated)
+
+    assert result.status != "PASS"
+
+
+@pytest.mark.parametrize("template", ["license_apache.tmpl", "license_mit.tmpl"])
+def test_le_03_01_still_passes_complete_canonical_license_templates(tmp_path: Path, template: str) -> None:
+    license_text = (_TEMPLATES / template).read_text(encoding="utf-8")
+
+    result = _verify_le_03_01(tmp_path, license_text)
+
+    assert result.status == "PASS"
+    assert result.concluded_by == "regex"
