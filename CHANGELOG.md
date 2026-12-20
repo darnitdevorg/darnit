@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RE-02.01 treats `yarn install --frozen-lockfile` and the Yarn 2+ `yarn install --immutable` / `yarn --immutable` forms as lockfile-enforcing installs, as it already did for `yarn --frozen-lockfile`; plain `yarn install` still fails (fixes #1243).
 - `substitute_dollar_vars` now expands braced `${VAR}` environment references consistently with `darnit config show`, and `_ENV_REFERENCE` in `darnit config show` only treats properly paired `${VAR}` or unbraced `$VAR` syntax as variable references (fixes #1241).
 - The handler authoring guide warns that an `exec` step wrapping a shell pipeline in `sh -c` sees only the last command's exit code, so a pipeline whose input is missing can PASS, and shows how to guard it (fixes #1253).
 - `darnit init` now checks the repository path as `darnit audit` and `darnit plan` do: a missing path fails with "Repository path not found" and a file fails with "Repository path is not a directory", both with exit 1. Before, it exited 0 and named a `.project/darnit.yaml` under the missing path or the file (fixes #1259).
