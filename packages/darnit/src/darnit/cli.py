@@ -490,11 +490,22 @@ def cmd_audit(args: argparse.Namespace) -> int:
     )
 
     from darnit.tools.audit import audit_report_metadata
+    from darnit.trust.snapshots import format_audit_delta_text, record_and_diff_audit_snapshot
 
     metadata = {
         "repository": repository,
         **audit_report_metadata(operator_config, str(repo_path), target, config.framework_name),
     }
+    delta = record_and_diff_audit_snapshot(
+        repo_path,
+        config.framework_name,
+        results,
+        target=target,
+        case_insensitive_hosts=operator.trust.case_insensitive_hosts,
+        owner=owner or None,
+        repo=repo if owner else None,
+        filtered=len(controls) < loaded_count,
+    )
 
     # Output results
     if args.output == "json":
@@ -511,6 +522,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
             format_results_text(results, config.framework_name, show_all=args.show_all, repository=repository) + "\n"
         )
         sys.stdout.write(format_audit_metadata_text(metadata) + "\n")
+        if delta is not None:
+            sys.stdout.write(format_audit_delta_text(delta) + "\n")
 
     # Return non-zero if any failures
     failures = [r for r in results if r.get("status") == "FAIL"]

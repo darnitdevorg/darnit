@@ -288,6 +288,19 @@ def audit_openssf_baseline(
     if warning:
         metadata.setdefault("warnings", []).append(warning)
 
+    from darnit.trust.snapshots import record_and_diff_audit_snapshot
+
+    delta = record_and_diff_audit_snapshot(
+        repo_path,
+        "openssf-baseline",
+        results,
+        target=target,
+        case_insensitive_hosts=operator_config.config.trust.case_insensitive_hosts,
+        owner=owner or None,
+        repo=repo if owner else None,
+        filtered=bool(profile or tags_list or level < 3),
+    )
+
     # Format output
     if output_format == "badge":
         from .formatters.badge import generate_badge_url
@@ -347,6 +360,7 @@ def audit_openssf_baseline(
             framework_name="openssf-baseline",
             audit_metadata=metadata,
             target=target,
+            delta=delta,
         )
 
     if attest:
