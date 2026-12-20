@@ -364,10 +364,12 @@ jobs:
           PY
 
   # Every other job installs with `uv sync`, which uses uv.lock and the dev
-  # group. This one installs the built wheels with pip, as a user or the
-  # container image does, and runs one audit. It fails when darnit imports
-  # something it does not declare, or when a new release of a dependency
-  # breaks a fresh install. See #573.
+  # group. This one installs the built wheels with pip and a fresh, unlocked
+  # dependency resolve, as a `pip install darnit-mcp` user does, and runs one
+  # audit. It fails when darnit imports something it does not declare, or when
+  # a new release of a dependency breaks a fresh install. See #573. The
+  # container image is different: it installs at the versions uv.lock pins
+  # (dist/constraints.txt, see packaging/container/Dockerfile).
   non_dev_install_smoke:
     name: Non-dev install smoke (wheels + one audit)
     runs-on: ubuntu-latest
