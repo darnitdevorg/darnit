@@ -653,6 +653,8 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
     violations: list[Violation] = []
     unknown: list[str] = []
     fixture_meta: dict[str, dict[str, Any]] = {}
+    step_fail_runs: dict[tuple[str, int], int] = {}
+    step_fail_fixtures: dict[tuple[str, int], set[str]] = {}
 
     for fixture in fixtures:
         unknown.extend(f"{fixture.name}:{cid}" for cid in sorted(fixture.labels) if cid not in control_ids)
@@ -690,6 +692,10 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
             if obs.outcome == "PASS" and label.expected in _NOT_PASS_LABELS:
                 row.false_pass += 1
                 row.false_pass_fixtures.append(fixture.name)
+            if label.expected in _NOT_PASS_LABELS:
+                step_key = (obs.control_id, obs.step_index)
+                step_fail_runs[step_key] = step_fail_runs.get(step_key, 0) + 1
+                step_fail_fixtures.setdefault(step_key, set()).add(fixture.name)
 
         for control_id, label in sorted(fixture.labels.items()):
             result = run.results.get(control_id)
@@ -730,28 +736,32 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
         frameworks=[framework.name],
         fixtures=fixture_meta,
         rows=ordered,
-        steps=_summarize_steps(framework, ordered, controls),
+        steps=_summarize_steps(
+            framework,
+            ordered,
+            step_fail_runs=step_fail_runs,
+            step_fail_fixtures=step_fail_fixtures,
+        ),
         controls=controls,
         violations=violations,
         unknown_labels=unknown,
     )
 
 
-def _summarize_steps(framework: Framework, rows: list[StepRow], controls: list[ControlOutcome] | None = None) -> list[StepSummary]:
+def _summarize_steps(
+    framework: Framework,
+    rows: list[StepRow],
+    step_fail_runs: dict[tuple[str, int], int] | None = None,
+    step_fail_fixtures: dict[tuple[str, int], set[str]] | None = None,
+) -> list[StepSummary]:
     """One entry per declared step; a step is eligible for a PASS promotion only
     when it may not yet conclude PASS, produced at least one correct PASS, and
     produced no false PASS anywhere in the corpus."""
     by_step: dict[tuple[str, int], list[StepRow]] = {}
     for row in rows:
         by_step.setdefault((row.control_id, row.step_index), []).append(row)
-    non_pass_by_control: dict[str, list[str]] = {}
-    non_pass_runs_by_control: dict[str, int] = {}
-    for outcome in controls or []:
-        if outcome.status in {"FAIL", "NOT_PASS"}:
-            non_pass_runs_by_control[outcome.control_id] = non_pass_runs_by_control.get(outcome.control_id, 0) + 1
-            fx = non_pass_by_control.setdefault(outcome.control_id, [])
-            if outcome.fixture not in fx:
-                fx.append(outcome.fixture)
+    fail_runs = step_fail_runs or {}
+    fail_fixtures = step_fail_fixtures or {}
     summaries = []
     for control in sorted(framework.controls, key=lambda c: c.control_id):
         for index, invocation in enumerate(control.metadata.get("handler_invocations") or []):
@@ -759,6 +769,7 @@ def _summarize_steps(framework: Framework, rows: list[StepRow], controls: list[C
             may_pass = _may_conclude_pass(invocation)
             true_pass = sum(r.correct for r in step_rows if r.outcome == "PASS")
             false_pass = sum(r.false_pass for r in step_rows)
+            step_key = (control.control_id, index)
             summaries.append(
                 StepSummary(
                     framework=framework.name,
@@ -770,8 +781,8 @@ def _summarize_steps(framework: Framework, rows: list[StepRow], controls: list[C
                     true_pass=true_pass,
                     false_pass=false_pass,
                     eligible_for_promotion=not may_pass and true_pass > 0 and false_pass == 0,
-                    fail_not_pass_runs=non_pass_runs_by_control.get(control.control_id, 0),
-                    fail_not_pass_fixtures=sorted(non_pass_by_control.get(control.control_id, [])),
+                    fail_not_pass_runs=fail_runs.get(step_key, 0),
+                    fail_not_pass_fixtures=sorted(fail_fixtures.get(step_key, ())),
                 )
             )
     return summaries
