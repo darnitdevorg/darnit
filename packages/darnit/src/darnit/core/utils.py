@@ -668,8 +668,10 @@ def detect_default_branch(repo_path: str | Path) -> str:
 
     ``refs/remotes/origin/HEAD`` is read first. ``git clone`` creates it, but a
     checkout that only fetches one ref, as ``actions/checkout`` does, has no
-    such ref (#1274). The remote is then asked with ``git ls-remote --symref
-    origin HEAD``; ``main`` is used only when neither answers.
+    such ref (#1274). The CI platform's default branch is then used, when the
+    CI run is for the repository the checkout's origin names. No git
+    transport is started in the checkout: its configuration could run
+    commands (#617). ``main`` is used only when neither answers.
     """
     try:
         result = subprocess.run(
@@ -687,31 +689,29 @@ def detect_default_branch(repo_path: str | Path) -> str:
         prefix = "refs/remotes/origin/"
         if ref.startswith(prefix):
             return ref.removeprefix(prefix)
-    return _remote_default_branch(repo_path) or "main"
+    return _ci_default_branch(repo_path) or "main"
 
 
-def _remote_default_branch(repo_path: str | Path) -> str | None:
-    """The branch origin's HEAD points to, as ``git ls-remote --symref`` reports it, or None."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    try:
-        result = subprocess.run(
-            ["git", "ls-remote", "--symref", "origin", "HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=10,
-            env=env,
-        )
-    except (OSError, subprocess.SubprocessError):
+def _ci_default_branch(repo_path: str | Path) -> str | None:
+    """The default branch the CI platform reports, when the run is for this checkout's origin, or None.
+
+    GitHub Actions gives it in the event payload (``repository.default_branch``),
+    GitLab CI in ``CI_DEFAULT_BRANCH``; both are read by ``detect_ci_run``.
+    A CI job may audit a checkout of another repository, so the value is used
+    only when the run's repository is the one the checkout's origin names.
+    """
+    from darnit.trust.ci import detect_ci_run
+
+    run = detect_ci_run()
+    if run is None or not run.repository:
         return None
-    if result.returncode != 0:
+    branch = run.facts.get("default_branch")
+    if not isinstance(branch, str) or not branch:
         return None
-    # The first line is "ref: refs/heads/<branch>\tHEAD".
-    for line in result.stdout.splitlines():
-        target, _, name = line.partition("\t")
-        if name == "HEAD" and target.startswith("ref: refs/heads/"):
-            return target.removeprefix("ref: refs/heads/") or None
-    return None
+    checkout = detect_checkout_identity(str(repo_path))
+    if checkout is None or checkout.canonical != run.repository:
+        return None
+    return branch
 
 
 def get_git_ref(local_path: str) -> str | None:
