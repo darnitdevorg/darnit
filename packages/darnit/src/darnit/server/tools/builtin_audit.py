@@ -28,6 +28,7 @@ async def builtin_audit(
     host: str | None = None,
     *,
     _framework_name: str = "",
+    _framework_path: Path | None = None,
 ) -> str:
     """Run a compliance audit on a repository.
 
@@ -52,7 +53,9 @@ async def builtin_audit(
 
     from darnit.config import (
         load_controls_from_effective,
+        load_effective_config,
         load_effective_config_by_name,
+        refuse_framework_inside_checkout,
     )
     from darnit.config.operator.loader import OperatorConfigError, resolve_operator_config
     from darnit.core.discovery import get_implementation
@@ -80,7 +83,11 @@ async def builtin_audit(
 
     # Load effective config (framework TOML merged with operator configuration)
     try:
-        config = load_effective_config_by_name(_framework_name, operator=operator_config.config)
+        if _framework_path is not None:
+            refuse_framework_inside_checkout(_framework_path, repo_path)
+            config = load_effective_config(_framework_path, operator=operator_config.config)
+        else:
+            config = load_effective_config_by_name(_framework_name, operator=operator_config.config)
     except Exception as e:
         return f"Error loading framework config '{_framework_name}': {e}"
 
@@ -160,8 +167,13 @@ async def builtin_audit(
             default=str,
         )
 
-    # Use implementation display_name for report title
-    report_title = f"{impl.display_name} Audit Report" if impl else "Compliance Audit Report"
+    # Use implementation display_name (or framework metadata display_name) for report title
+    display_name = (
+        impl.display_name
+        if impl
+        else (config._framework_config.metadata.display_name if config._framework_config else "")
+    )
+    report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
 
     compliance = calculate_compliance(results, level)
     return format_results_markdown(

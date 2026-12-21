@@ -2,13 +2,12 @@
 
 A Terraform-like CLI for running compliance audits against repositories.
 
-IMPORTANT: This CLI is primarily intended for debugging and development.
-For production use, run darnit as an MCP server which enables full LLM
-consultation capabilities for intelligent check analysis.
+IMPORTANT: `darnit audit` and `darnit run` are development/test tools; their output
+is not a compliance result. To evaluate a project, use `darnit serve` or `darnit harness`.
 
 Usage:
     darnit serve [OPTIONS]              # Start MCP server (RECOMMENDED)
-    darnit audit [OPTIONS] [REPO_PATH]  # Debug: Run audit without LLM
+    darnit audit [OPTIONS] [REPO_PATH]  # Test: run checks without model judgments
     darnit plan [OPTIONS] [REPO_PATH]   # Debug: Show execution plan
     darnit validate [OPTIONS] PATH      # Validate framework config
     darnit init [OPTIONS] [REPO_PATH]   # Explain project claims and operator config
@@ -64,6 +63,14 @@ def _resolve_version() -> str:
         return importlib.metadata.version("darnit-core")
     except importlib.metadata.PackageNotFoundError:
         return "dev"
+
+
+# `darnit audit` and `darnit run` are development/test runs, not compliance results.
+DETERMINISTIC_TEST_RUN_MODE = "deterministic-test"
+DETERMINISTIC_TEST_LABEL = f"{DETERMINISTIC_TEST_RUN_MODE} (development/test run, not a compliance result)"
+SUPPORTED_SURFACES_HINT = (
+    "To evaluate a project, use 'darnit serve' (MCP server with agent skills) or 'darnit harness'."
+)
 
 
 # Output Formatters
@@ -145,6 +152,10 @@ def format_results_text(
     lines = [f"\n=== {framework_name} Audit Results ===\n"]
     if repository:
         lines.append(format_audited_repository(repository) + "\n")
+    lines += [
+        f"Run mode: {DETERMINISTIC_TEST_LABEL}",
+        f"Checks that need a judgment stay pending. {SUPPORTED_SURFACES_HINT}\n",
+    ]
 
     # Group by status
     by_status = {}
@@ -222,6 +233,8 @@ def format_results_json(
     output = {
         "framework": framework_name,
         **(metadata or {}),
+        # Last, so metadata cannot overwrite it.
+        "run_mode": DETERMINISTIC_TEST_RUN_MODE,
         "results": results,
         "summary": {
             "total": len(results),
@@ -353,11 +366,9 @@ def _resolve_repo_path(raw: str) -> Path | None:
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    """Run compliance audit against a repository.
+    """Run controls against a repository as a development/test run.
 
-    NOTE: This command runs without LLM consultation. Checks requiring
-    LLM analysis will return WARN/inconclusive. For full capabilities,
-    use 'darnit serve' and connect via MCP.
+    Model judgments are not resolved; the output is not a compliance result.
     """
     from darnit.config import (
         load_controls_from_effective,
@@ -371,10 +382,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
     from darnit.core.errors import AuthorityViolation
     from darnit.filtering import filter_controls, parse_tags_arg
 
-    # Warn about limited functionality in terminal mode
     logger.warning(
-        "Running in terminal mode (no LLM consultation). "
-        "For full capabilities, use 'darnit serve' with an MCP client."
+        "darnit audit is a development/test run without model judgments; "
+        f"its output is not a compliance result. {SUPPORTED_SURFACES_HINT}"
     )
 
     repo_path = _resolve_repo_path(args.repo_path)
@@ -710,7 +720,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Explain where project claims and operator configuration live; writes nothing."""
     from darnit.config.operator.loader import default_config_path
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
     if args.framework:
         framework = args.framework
     else:
@@ -1325,6 +1337,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         feedback_mode = "interactive" if sys.stdin.isatty() else "noninteractive"
 
     print("\nDarnit run")
+    print(f"  Run mode   : {DETERMINISTIC_TEST_LABEL}")
+    print(f"               {SUPPORTED_SURFACES_HINT}")
     print(f"  Repository : {repo_path}")
     print(f"  Feedback   : {feedback_mode}")
     print(f"  Trust      : {format_trust(trust)}")
@@ -1401,12 +1415,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     passed = len([r for r in check_results if r.get("status") == "PASS"])
     failed = len([r for r in check_results if r.get("status") == "FAIL"])
     warned = len([r for r in check_results if r.get("status") == "WARN"])
+    pending_results = len([r for r in check_results if r.get("status") == "PENDING"])
+    errored = len([r for r in check_results if r.get("status") == "ERROR"])
+    not_applicable = len([r for r in check_results if r.get("status") == "N/A"])
 
     print("Run complete.")
-    print(f"  Total  : {total}")
-    print(f"  Passed : {passed}")
-    print(f"  Failed : {failed}")
-    print(f"  Warned : {warned}")
+    print(f"  Total   : {total}")
+    print(f"  Passed  : {passed}")
+    print(f"  Failed  : {failed}")
+    print(f"  Warned  : {warned}")
+    print(f"  Pending : {pending_results}")
+    print(f"  Errored : {errored}")
+    print(f"  N/A     : {not_applicable}")
 
     if final_state.remediation_results:
         if args.apply:
@@ -1710,7 +1730,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 1
 
 
-_ENV_REFERENCE = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$")
+_ENV_REFERENCE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 _SECRET_KEY = re.compile(r"(?i)secret|token|password|passwd|credential|key")
 
 
@@ -1719,7 +1739,7 @@ def _redact_operator_settings(data: dict) -> dict:
 
     def env_name(value: object) -> str:
         match = _ENV_REFERENCE.match(str(value))
-        return f"${match.group(1)}" if match else "[redacted]"
+        return f"${match.group(1) or match.group(2)}" if match else "[redacted]"
 
     redacted = dict(data)
     redacted["mcp_servers"] = {
@@ -1928,10 +1948,13 @@ def create_parser() -> argparse.ArgumentParser:
     # audit command (debug)
     audit_parser = subparsers.add_parser(
         "audit",
-        help="[Debug] Run audit without LLM",
-        description="Run compliance audit in terminal mode. NOTE: This runs without LLM "
-                    "consultation - checks requiring analysis will return WARN/inconclusive. "
-                    "For full capabilities, use 'darnit serve' with an MCP client.",
+        help="[Test] Run checks without model judgments (not a compliance result)",
+        description="Development/test tool: run controls against a repository to test "
+                    "handlers, passes, and controls. Model judgments are not resolved, so "
+                    "checks that need one stay pending. The output is labeled run_mode "
+                    f"'{DETERMINISTIC_TEST_RUN_MODE}' and is not a compliance result: it never "
+                    "reports a level as compliant and produces no attestation. "
+                    + SUPPORTED_SURFACES_HINT,
     )
     audit_parser.add_argument(
         "repo_path",
@@ -2065,14 +2088,15 @@ def create_parser() -> argparse.ArgumentParser:
     list_parser = subparsers.add_parser("list", help="List available frameworks")
     list_parser.set_defaults(func=cmd_list)
 
-    # run command (agentic)
+    # run command (development/test)
     run_parser = subparsers.add_parser(
         "run",
-        help="Run full agentic workflow (LLM-powered)",
-        description="Run the full autonomous compliance pipeline. "
-                    "Loads project context, runs all checks, collects context, "
-                    "and remediates failures (previewed unless --apply is given). "
-                    "Requires an LLM API key.",
+        help="[Test] Run the audit, context, and remediation workflow without model judgments",
+        description="Development/test tool: run the audit -> collect context -> remediate "
+                    "workflow (remediation is previewed unless --apply is given). Model "
+                    "judgments are not resolved, so checks that need one stay pending and "
+                    "the output is not a compliance result. "
+                    + SUPPORTED_SURFACES_HINT,
     )
     run_parser.add_argument(
         "repo_path",

@@ -12,6 +12,7 @@ import functools
 import inspect
 from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -28,16 +29,33 @@ _LIST_TYPES = ("list", "list_or_path")
 TOOL_NAME = "confirm_project_data"
 
 
-def confirmable_definitions(framework_name: str | None, local_path: str = ".") -> dict[str, ContextDefinition]:
-    """Context definitions of ``framework_name`` only (contract: "Which server exposes it").
+def confirmable_definitions(
+    framework_name: str | None,
+    local_path: str = ".",
+    *,
+    framework_path: Path | None = None,
+) -> dict[str, ContextDefinition]:
+    """Context definitions of ``framework_name`` (or ``framework_path``) only (contract: "Which server exposes it").
 
-    Without a framework name, the definitions of the framework that applies
-    to ``local_path``.
+    Without a framework name or path, the definitions of the framework that
+    applies to ``local_path``.
     """
     from darnit.config.context_storage import framework_definitions, get_context_definitions
-    from darnit.config.merger import load_framework_by_name
+    from darnit.config.merger import load_framework_by_name, load_framework_config, resolve_framework_path
 
-    if not framework_name:
+    if framework_path is not None:
+        try:
+            definitions = framework_definitions(load_framework_config(framework_path))
+        except Exception as exc:  # noqa: BLE001 - a broken framework has no confirmable keys
+            logger.warning("Context keys of framework %r are not confirmable: %s", str(framework_path), exc)
+            definitions = {}
+        if not definitions and framework_name and resolve_framework_path(framework_name) is not None:
+            try:
+                definitions = framework_definitions(load_framework_by_name(framework_name))
+            except Exception as exc:  # noqa: BLE001 - a broken framework has no confirmable keys
+                logger.warning("Context keys of framework %r are not confirmable: %s", framework_name, exc)
+                definitions = {}
+    elif not framework_name:
         definitions = get_context_definitions(local_path)
     else:
         try:
@@ -163,6 +181,7 @@ def confirm_project_data_impl(
     repo: str | None = None,
     host: str | None = None,
     framework_name: str | None = None,
+    framework_path: Path | None = None,
     confirm_pass_candidate: list[str] | None = None,
     next_step: str | None = None,
     **values: Any,
@@ -208,6 +227,14 @@ def confirm_project_data_impl(
     if error:
         return f"❌ Error: {error}"
 
+    if framework_path is not None:
+        from darnit.config.merger import FrameworkSelectionError, refuse_framework_inside_checkout
+
+        try:
+            refuse_framework_inside_checkout(framework_path, resolved_path)
+        except FrameworkSelectionError as exc:
+            return f"❌ Error: {exc}"
+
     claims_result = (
         confirm_not_applicable_impl(
             resolved_path, confirm_not_applicable, owner=owner, repo=repo, host=host, framework_name=framework_name
@@ -230,7 +257,9 @@ def confirm_project_data_impl(
     expiries = {canonical_key(key): text for key, text in (expires_at or {}).items()}
 
     if not any(requests.values()) and not expiries:
-        return claims_result or _usage(confirmable_definitions(framework_name, resolved_path))
+        return claims_result or _usage(
+            confirmable_definitions(framework_name, resolved_path, framework_path=framework_path)
+        )
 
     from darnit.config.context_writes import (
         WriteResult,
@@ -260,7 +289,7 @@ def confirm_project_data_impl(
     except OperatorConfigError as e:
         return f"Error: {e}"
 
-    definitions = confirmable_definitions(framework_name, resolved_path)
+    definitions = confirmable_definitions(framework_name, resolved_path, framework_path=framework_path)
     target = target_from_owner_repo(owner, repo, host)
     now = datetime.now(UTC)
 
@@ -346,7 +375,7 @@ confirm_project_data(confirm_stored=["<key>"], reject_stored=["<key>"], owner=..
 """
 
 
-def neutral_confirm_tool(framework_name: str) -> Callable[..., str]:
+def neutral_confirm_tool(framework_name: str, *, framework_path: Path | None = None) -> Callable[..., str]:
     """The framework-neutral ``confirm_project_data`` bound to ``framework_name``: context values only."""
 
     def confirm_project_data(
@@ -371,22 +400,36 @@ def neutral_confirm_tool(framework_name: str) -> Callable[..., str]:
             repo=repo,
             host=host,
             framework_name=framework_name,
+            framework_path=framework_path,
             **values,
         )
 
-    return with_context_parameters(confirm_project_data, confirmable_definitions(framework_name))
+    return with_context_parameters(
+        confirm_project_data,
+        confirmable_definitions(framework_name, framework_path=framework_path),
+    )
 
 
-def register_confirmation_tool(server: Any, framework_name: str | None, defined_tools: Iterable[str]) -> None:
+def register_confirmation_tool(
+    server: Any,
+    framework_name: str | None,
+    defined_tools: Iterable[str],
+    *,
+    framework_path: Path | None = None,
+) -> None:
     """Register the neutral ``confirm_project_data`` unless the framework's TOML defines its own.
 
     A framework with no context keys gets no tool: it would have nothing to confirm.
     """
     if not framework_name or TOOL_NAME in set(defined_tools):
         return
-    if not confirmable_definitions(framework_name):
+    if not confirmable_definitions(framework_name, framework_path=framework_path):
         return
-    server.add_tool(neutral_confirm_tool(framework_name), name=TOOL_NAME, description=_NEUTRAL_DESCRIPTION)
+    server.add_tool(
+        neutral_confirm_tool(framework_name, framework_path=framework_path),
+        name=TOOL_NAME,
+        description=_NEUTRAL_DESCRIPTION,
+    )
     logger.debug("Registered the neutral %s for framework %s", TOOL_NAME, framework_name)
 
 

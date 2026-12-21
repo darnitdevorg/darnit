@@ -69,6 +69,41 @@ model = "claude-sonnet-5"
 
 
 @pytest.mark.unit
+def test_config_show_and_runtime_agree_on_braced_and_unbalanced_env_refs(tmp_path: Path, capsys, monkeypatch) -> None:
+    from darnit.config.framework_schema import StoresConfig
+
+    monkeypatch.setenv("SCANNER_TOKEN", "tok-123")
+    cfg = _write(
+        tmp_path / "op" / "config.toml",
+        """schema_version = 1
+
+[mcp_servers.scanner]
+command = ["scanner-mcp", "--stdio"]
+env = { PLAIN = "$SCANNER_TOKEN", BRACED = "${SCANNER_TOKEN}", UNCLOSED = "${SCANNER_TOKEN" }
+""",
+    )
+
+    assert cli_main(["config", "show", "--operator-config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert '"PLAIN": "$SCANNER_TOKEN"' in out
+    assert '"BRACED": "$SCANNER_TOKEN"' in out
+    assert '"UNCLOSED": "[redacted]"' in out
+
+    stores = StoresConfig.model_validate(
+        {
+            "attestation": {
+                "backend": "local",
+                "secret_access_key": "${SCANNER_TOKEN}",
+                "token": "$SCANNER_TOKEN",
+            }
+        }
+    )
+    assert stores.attestation is not None
+    assert stores.attestation.model_extra["secret_access_key"] == "tok-123"
+    assert stores.attestation.model_extra["token"] == "tok-123"
+
+
+@pytest.mark.unit
 def test_config_show_without_file_reports_builtin_defaults(capsys) -> None:
     assert cli_main(["config", "show"]) == 0
     out = capsys.readouterr().out

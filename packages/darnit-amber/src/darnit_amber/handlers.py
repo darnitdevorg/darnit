@@ -571,6 +571,9 @@ _SAFE_PATTERNS: tuple[str, ...] = (
     "pip install -e ",  # editable install of local source
     "npm ci",  # uses package-lock.json
     "yarn --frozen-lockfile",
+    "yarn install --frozen-lockfile",
+    "yarn --immutable",  # Yarn 2+ name for --frozen-lockfile
+    "yarn install --immutable",
     "pnpm install --frozen-lockfile",
 )
 

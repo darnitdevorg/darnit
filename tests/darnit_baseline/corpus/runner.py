@@ -183,6 +183,8 @@ class StepSummary:
     true_pass: int
     false_pass: int
     eligible_for_promotion: bool
+    fail_not_pass_runs: int = 0
+    fail_not_pass_fixtures: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -651,6 +653,8 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
     violations: list[Violation] = []
     unknown: list[str] = []
     fixture_meta: dict[str, dict[str, Any]] = {}
+    step_fail_runs: dict[tuple[str, int], int] = {}
+    step_fail_fixtures: dict[tuple[str, int], set[str]] = {}
 
     for fixture in fixtures:
         unknown.extend(f"{fixture.name}:{cid}" for cid in sorted(fixture.labels) if cid not in control_ids)
@@ -688,6 +692,10 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
             if obs.outcome == "PASS" and label.expected in _NOT_PASS_LABELS:
                 row.false_pass += 1
                 row.false_pass_fixtures.append(fixture.name)
+            if label.expected in _NOT_PASS_LABELS:
+                step_key = (obs.control_id, obs.step_index)
+                step_fail_runs[step_key] = step_fail_runs.get(step_key, 0) + 1
+                step_fail_fixtures.setdefault(step_key, set()).add(fixture.name)
 
         for control_id, label in sorted(fixture.labels.items()):
             result = run.results.get(control_id)
@@ -728,20 +736,32 @@ def measure(framework: Framework, fixtures: list[Fixture], version: str) -> Corp
         frameworks=[framework.name],
         fixtures=fixture_meta,
         rows=ordered,
-        steps=_summarize_steps(framework, ordered),
+        steps=_summarize_steps(
+            framework,
+            ordered,
+            step_fail_runs=step_fail_runs,
+            step_fail_fixtures=step_fail_fixtures,
+        ),
         controls=controls,
         violations=violations,
         unknown_labels=unknown,
     )
 
 
-def _summarize_steps(framework: Framework, rows: list[StepRow]) -> list[StepSummary]:
+def _summarize_steps(
+    framework: Framework,
+    rows: list[StepRow],
+    step_fail_runs: dict[tuple[str, int], int] | None = None,
+    step_fail_fixtures: dict[tuple[str, int], set[str]] | None = None,
+) -> list[StepSummary]:
     """One entry per declared step; a step is eligible for a PASS promotion only
     when it may not yet conclude PASS, produced at least one correct PASS, and
     produced no false PASS anywhere in the corpus."""
     by_step: dict[tuple[str, int], list[StepRow]] = {}
     for row in rows:
         by_step.setdefault((row.control_id, row.step_index), []).append(row)
+    fail_runs = step_fail_runs or {}
+    fail_fixtures = step_fail_fixtures or {}
     summaries = []
     for control in sorted(framework.controls, key=lambda c: c.control_id):
         for index, invocation in enumerate(control.metadata.get("handler_invocations") or []):
@@ -749,6 +769,7 @@ def _summarize_steps(framework: Framework, rows: list[StepRow]) -> list[StepSumm
             may_pass = _may_conclude_pass(invocation)
             true_pass = sum(r.correct for r in step_rows if r.outcome == "PASS")
             false_pass = sum(r.false_pass for r in step_rows)
+            step_key = (control.control_id, index)
             summaries.append(
                 StepSummary(
                     framework=framework.name,
@@ -760,6 +781,8 @@ def _summarize_steps(framework: Framework, rows: list[StepRow]) -> list[StepSumm
                     true_pass=true_pass,
                     false_pass=false_pass,
                     eligible_for_promotion=not may_pass and true_pass > 0 and false_pass == 0,
+                    fail_not_pass_runs=fail_runs.get(step_key, 0),
+                    fail_not_pass_fixtures=sorted(fail_fixtures.get(step_key, ())),
                 )
             )
     return summaries
