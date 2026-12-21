@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Remediation writes a file reached through a symbolic link inside the repository at the link's target, so the link stays a link; the uncommitted-changes check, run manifest, preview and `commit_remediation_changes` use the target path, and a link resolving outside the repository or into `.git` is refused in the preview too (#1286).
+- `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Dart/Flutter (`pubspec.lock` / `pubspec.yaml`), Elixir (`mix.lock` / `mix.exs`), and Swift (`Package.resolved` / `Package.swift`) lock files and loose manifests.
 - `matches_filter` now preserves `None` when `security_severity` is missing or unset instead of defaulting to `0.0`, so `severity` filters (such as `severity<3` in `darnit plan`) no longer match unscored controls while explicit `0.0` values continue to match (fixes #1258).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes `Gemfile` (`Bundler (Ruby)`) and `composer.json` (`Composer (PHP)`) as loose dependency manifests (#1276).
 - `darnit config trust add` and `remove` keep the comments on and inside `[trust].repos`: an array written one entry per line is edited in place, keeping its comment lines and the comments of the entries that stay, and any other layout keeps the comment after the array on its last line. Before, the whole value was rewritten on one line and those comments were dropped (#1277).

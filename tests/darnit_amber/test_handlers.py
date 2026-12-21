@@ -515,6 +515,24 @@ class TestRepoDepsPin:
         assert result.status == HandlerResultStatus.FAIL
         assert "composer.json" in result.message
 
+    def test_fail_with_only_pubspec_yaml(self, tmp_path: Path) -> None:
+        (tmp_path / "pubspec.yaml").write_text("name: app\ndependencies:\n  http: ^1.0.0\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "pubspec.yaml" in result.message
+
+    def test_fail_with_only_mix_exs(self, tmp_path: Path) -> None:
+        (tmp_path / "mix.exs").write_text('defmodule App.MixProject do\n  def deps, do: [{:jason, "~> 1.4"}]\nend\n')
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "mix.exs" in result.message
+
+    def test_fail_with_only_package_swift(self, tmp_path: Path) -> None:
+        (tmp_path / "Package.swift").write_text("// swift-tools-version:5.9\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "Package.swift" in result.message
+
     def test_pass_with_conda_lock_yml(self, tmp_path: Path) -> None:
         (tmp_path / "conda-lock.yml").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
@@ -534,6 +552,24 @@ class TestRepoDepsPin:
         (tmp_path / "bun.lock").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.PASS
+
+    def test_pass_with_pubspec_lock(self, tmp_path: Path) -> None:
+        (tmp_path / "pubspec.lock").write_text("packages: {}\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert "pubspec.lock" in result.message
+
+    def test_pass_with_mix_lock(self, tmp_path: Path) -> None:
+        (tmp_path / "mix.lock").write_text("%{}\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert "mix.lock" in result.message
+
+    def test_pass_with_package_resolved(self, tmp_path: Path) -> None:
+        (tmp_path / "Package.resolved").write_text('{"pins": [], "version": 2}\n')
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert "Package.resolved" in result.message
 
     def test_pass_with_pnpm_lock_yaml(self, tmp_path: Path) -> None:
         (tmp_path / "pnpm-lock.yaml").write_text("lock")
