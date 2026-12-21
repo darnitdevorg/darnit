@@ -128,6 +128,8 @@ def repro_deps_pinned_handler(
         "package.json": "npm package",
         "Cargo.toml": "Cargo manifest",
         "go.mod": "Go module",
+        "Gemfile": "Bundler (Ruby)",
+        "composer.json": "Composer (PHP)",
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]

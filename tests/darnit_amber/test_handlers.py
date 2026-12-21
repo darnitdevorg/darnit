@@ -503,6 +503,18 @@ class TestRepoDepsPin:
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
 
+    def test_fail_with_only_gemfile(self, tmp_path: Path) -> None:
+        (tmp_path / "Gemfile").write_text("source 'https://rubygems.org'\ngem 'rails'\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "Gemfile" in result.message
+
+    def test_fail_with_only_composer_json(self, tmp_path: Path) -> None:
+        (tmp_path / "composer.json").write_text('{"require": {"php": ">=8.1"}}\n')
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "composer.json" in result.message
+
     def test_pass_with_conda_lock_yml(self, tmp_path: Path) -> None:
         (tmp_path / "conda-lock.yml").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
