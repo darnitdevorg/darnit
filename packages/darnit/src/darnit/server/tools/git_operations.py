@@ -15,7 +15,7 @@ precondition is :func:`darnit.remediation.git_state.check_repository_state`.
 import os
 import subprocess
 
-from darnit.core.utils import detect_repo_from_git, validate_local_path
+from darnit.core.utils import detect_repo_from_git, run_text, validate_local_path
 from darnit.remediation import manifest
 from darnit.remediation.git_state import (
     PROTECTED_BRANCHES,
@@ -43,7 +43,7 @@ _REMOTE = "origin"
 
 
 def _gh(repo: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
+    return run_text(["gh", *args], cwd=repo, capture_output=True)
 
 
 def _error(message: str) -> str:
@@ -617,44 +617,40 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
 
     try:
         # Get current branch
-        result = subprocess.run(
+        result = run_text(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
         )
         if result.returncode != 0:
             return "Error: Not a git repository"
         current_branch = result.stdout.strip()
 
         # Get status
-        result = subprocess.run(
+        result = run_text(
             ["git", "status", "--porcelain"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
         )
         changes = result.stdout.strip()
         changed_files = [line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else line
                         for line in changes.split('\n') if line.strip()]
 
         # Check for unpushed commits
-        result = subprocess.run(
+        result = run_text(
             ["git", "log", "@{u}..HEAD", "--oneline"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
         )
         unpushed = result.stdout.strip().split('\n') if result.returncode == 0 and result.stdout.strip() else []
         unpushed = [c for c in unpushed if c.strip()]
 
         # Check for existing PR
         pr_url = None
-        result = subprocess.run(
+        result = run_text(
             ["gh", "pr", "view", "--json", "url", "-q", ".url"],
             cwd=resolved_path,
             capture_output=True,
-            text=True
         )
         if result.returncode == 0:
             pr_url = result.stdout.strip()
