@@ -23,6 +23,7 @@ from darnit.core.utils import (
 from darnit.sieve.models import CheckResult
 
 if TYPE_CHECKING:
+    from darnit.config.framework_schema import FrameworkMetadata
     from darnit.config.operator.loader import LoadedOperatorConfig
     from darnit.config.operator.schema import OperatorConfig
 
@@ -722,7 +723,7 @@ def judgment_audit(
     return results
 
 
-def framework_metadata(framework_name: str | None) -> dict[str, str]:
+def framework_metadata(framework_name: str | None, *, source: "FrameworkMetadata | None" = None) -> dict[str, str]:
     """Return the framework metadata block for the audit output header (issue #350).
 
     Every audit output format (markdown, JSON, SARIF, summary) includes
@@ -735,6 +736,8 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
             When None or the implementation is not installed, returns a
             best-effort block with the name (or "unknown") and an ISO
             timestamp -- never raises.
+        source: Metadata from the loaded TOML, when available, takes
+            precedence over an installed implementation with the same name.
 
     Returns:
         Dict with keys:
@@ -759,7 +762,7 @@ def framework_metadata(framework_name: str | None) -> dict[str, str]:
     try:
         from darnit.core.discovery import get_implementation
 
-        impl = get_implementation(framework_name)
+        impl = source or get_implementation(framework_name)
     except Exception:  # noqa: BLE001
         return fallback
     if impl is None:
@@ -1344,6 +1347,7 @@ def format_results_markdown(
     framework_name: str | None = None,
     audit_metadata: dict[str, Any] | None = None,
     target: str | None = None,
+    framework_info: dict[str, str] | None = None,
 ) -> str:
     """Format audit results as Markdown.
 
@@ -1377,11 +1381,12 @@ def format_results_markdown(
             framework's TOML may have none of them (#932).
         audit_metadata: Output of :func:`audit_report_metadata`, plus an
             optional ``warnings`` list.
+        framework_info: Output of :func:`framework_metadata` for the loaded framework.
 
     Returns:
         Markdown-formatted report
     """
-    meta = framework_metadata(framework_name)
+    meta = framework_info or framework_metadata(framework_name)
     header_lines = [f"# {report_title}", ""]
     if meta.get("display_name") or meta.get("name"):
         header_lines.append(

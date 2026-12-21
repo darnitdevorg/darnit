@@ -163,15 +163,16 @@ def _init_repo(path: Path) -> Path:
 class TestServeTomlFrameworkPath:
     """create_server(config_path) uses the given TOML file (framework-design 14.5)."""
 
-    def test_toml_only_framework_audit_list_and_confirm_work(self, tmp_path: Path, caplog) -> None:
+    @pytest.mark.parametrize("framework_name", ["my-standard", "hello"])
+    def test_served_framework_audit_list_and_confirm_work(self, tmp_path: Path, caplog, framework_name: str) -> None:
         repo = _init_repo(tmp_path / "repo")
         toml_path = tmp_path / "my-standard.toml"
         toml_path.write_text(
-            """
+            f"""
 [metadata]
-name = "my-standard"
+name = "{framework_name}"
 display_name = "My Standard"
-version = "0.1.0"
+version = "2.3.4"
 spec_version = "v1.0"
 
 [context.custom_flag]
@@ -181,7 +182,7 @@ prompt = "Is custom flag enabled?"
 [controls."MS-01"]
 name = "HasPolicy"
 description = "Repository has POLICY.md"
-tags = { level = 1, domain = "DOC" }
+tags = {{ level = 1, domain = "DOC" }}
 
 [[controls."MS-01".passes]]
 handler = "file_exists"
@@ -189,7 +190,7 @@ files = ["POLICY.md"]
 existence = true
 
 [mcp]
-name = "my-standard"
+name = "{framework_name}"
 
 [mcp.tools.audit]
 builtin = "audit"
@@ -211,7 +212,7 @@ description = "List controls"
         assert "custom_flag" in tools["confirm_project_data"].inputSchema["properties"]
 
         listed = json.loads(_call_tool_text(server, "list_controls", {}))
-        assert listed["framework"] == "my-standard"
+        assert listed["framework"] == framework_name
         assert listed["total"] == 1
         assert listed["level_1"]["controls"][0]["id"] == "MS-01"
 
@@ -224,6 +225,9 @@ description = "List controls"
         )
         assert fail_audit["results"][0]["id"] == "MS-01"
         assert fail_audit["results"][0]["status"] == "FAIL"
+        assert fail_audit["metadata"]["display_name"] == "My Standard"
+        assert fail_audit["metadata"]["version"] == "2.3.4"
+        assert fail_audit["metadata"]["spec_version"] == "v1.0"
 
         (repo / "POLICY.md").write_text("# Policy\n", encoding="utf-8")
         pass_audit = json.loads(
@@ -241,6 +245,8 @@ description = "List controls"
             {"local_path": str(repo), "owner": "acme", "repo": "demo", "output_format": "markdown"},
         )
         assert "# My Standard Audit Report" in md_report
+        assert "**Framework:** My Standard v2.3.4" in md_report
+        assert "**Spec Version:** v1.0" in md_report
 
     def test_edited_copy_of_installed_framework_is_not_shadowed(self, tmp_path: Path) -> None:
         hello_toml = Path(str(files("darnit_hello") / "hello.toml")).read_text(encoding="utf-8")
