@@ -14,6 +14,8 @@ image holds against the lock. Supporting another ecosystem is one resolver plus 
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import platform
@@ -137,8 +139,9 @@ def _resolve_python(paths: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
             name = re.search(r"^Name: *(.+)$", metadata, re.M)
             version = re.search(r"^Version: *(.+)$", metadata, re.M)
             if name and version:
-                for line in record.splitlines():
-                    owner[line.split(",", 1)[0]] = (name[1].strip(), version[1].strip())
+                for row in csv.reader(io.StringIO(record)):
+                    if row:
+                        owner[row[0]] = (name[1].strip(), version[1].strip())
 
         claimed |= {path for rel, path in files.items() if rel in owner or rel.startswith("_virtualenv")}
         for dist_name, dist_version in sorted({owner[rel] for rel in files if rel in owner}):
