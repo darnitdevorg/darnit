@@ -489,7 +489,10 @@ def _applicability_context(
         from darnit.context.auto_detect import collect_auto_context
 
         detected_context = collect_auto_context(
-            local_path, include_stored=False, definitions=resolved.definitions if resolved else definitions
+            local_path,
+            include_stored=False,
+            definitions=resolved.definitions if resolved else definitions,
+            target=target,
         )
         project_context.update(detected_context)
     except Exception as e:

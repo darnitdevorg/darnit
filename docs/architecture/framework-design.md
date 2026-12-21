@@ -1302,8 +1302,8 @@ Variable substitution SHALL apply identically to both inline `content` and file-
 
 **Variable Resolution**: `$OWNER`, `$REPO`, and `$BRANCH` MUST be resolved
 using `detect_repo_from_git()` from `darnit.core.utils` — the canonical repo
-identity detector. This function prefers the `upstream` git remote over
-`origin` so that audits on forks evaluate the upstream project. No other
+identity detector. This function checks the `origin` git remote before
+`upstream`, so a fork's checkout is identified as the fork (#344). No other
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
@@ -1896,6 +1896,7 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 - **Tool parameters that are judgment values** have no default. An omitted parameter is taken from confirmed context only; otherwise the tool writes nothing and reports `confirmation required: <key>` (for example `remediate_community_spec`, whose parameters map to the CSL `csl_*` keys).
 - **Attestations** carry no context values.
 - **Detection helpers** (`collect_auto_context`) return canonical key names, drop a detection of any key its definition marks as a judgment key, and overlay only usable values.
+- **Platform** (`platform`) is the audited repository's host: the host of the repository the operator or caller named (`--repo`, the MCP tools' `owner`/`repo`/`host`), otherwise the host of the remote the owner and name come from (`origin` before `upstream`). Another remote never decides it, so a GitHub fork with a GitLab `upstream` is not exempted from its `platform = "github"` controls (#1272).
 
 #### Scenario: Unconfirmed security contact in a remediation template
 - **WHEN** a remediation template reads `<< context.security_contact | default('security@example.org') >>` and `security_contact` has no usable value
