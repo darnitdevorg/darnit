@@ -664,7 +664,13 @@ def get_git_commit(local_path: str) -> str | None:
 
 
 def detect_default_branch(repo_path: str | Path) -> str:
-    """Read the full default branch name from origin/HEAD, falling back to main."""
+    """Read the full default branch name of origin, falling back to main.
+
+    ``refs/remotes/origin/HEAD`` is read first. ``git clone`` creates it, but a
+    checkout that only fetches one ref, as ``actions/checkout`` does, has no
+    such ref (#1274). The remote is then asked with ``git ls-remote --symref
+    origin HEAD``; ``main`` is used only when neither answers.
+    """
     try:
         result = subprocess.run(
             ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
@@ -681,7 +687,31 @@ def detect_default_branch(repo_path: str | Path) -> str:
         prefix = "refs/remotes/origin/"
         if ref.startswith(prefix):
             return ref.removeprefix(prefix)
-    return "main"
+    return _remote_default_branch(repo_path) or "main"
+
+
+def _remote_default_branch(repo_path: str | Path) -> str | None:
+    """The branch origin's HEAD points to, as ``git ls-remote --symref`` reports it, or None."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", "--symref", "origin", "HEAD"],
+            capture_output=True,
+            text=True,
+            cwd=repo_path,
+            timeout=10,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    # The first line is "ref: refs/heads/<branch>\tHEAD".
+    for line in result.stdout.splitlines():
+        target, _, name = line.partition("\t")
+        if name == "HEAD" and target.startswith("ref: refs/heads/"):
+            return target.removeprefix("ref: refs/heads/") or None
+    return None
 
 
 def get_git_ref(local_path: str) -> str | None:
