@@ -441,6 +441,62 @@ class TestMatchesFilters:
         assert matches_filters(control, filters) is False
 
 
+class TestSeverityFilter:
+    """Regression tests for missing vs explicit severity values (#1258)."""
+
+    def test_missing_severity_in_metadata_does_not_match(self):
+        control = MockControl(control_id="OSPS-AC-01.01", level=1, metadata={})
+        f = ControlFilter(field="severity", operator="<", value=3)
+        assert matches_filter(control, f) is False
+
+    def test_explicit_none_severity_does_not_match(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": None},
+        )
+        f = ControlFilter(field="severity", operator="<", value=3)
+        assert matches_filter(control, f) is False
+
+    def test_explicit_zero_severity_matches(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 0.0},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+        assert matches_filter(control, ControlFilter(field="severity", operator="=", value=0)) is True
+
+    def test_severity_below_threshold_matches(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 2.5},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+
+    def test_severity_above_threshold_does_not_match(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 5.0},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is False
+
+    def test_attribute_zero_severity_matches(self):
+        from types import SimpleNamespace
+
+        control = SimpleNamespace(control_id="OSPS-AC-01.01", level=1, security_severity=0.0)
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+        assert matches_filter(control, ControlFilter(field="severity", operator="=", value=0)) is True
+
+    def test_attribute_none_severity_does_not_match(self):
+        from types import SimpleNamespace
+
+        control = SimpleNamespace(control_id="OSPS-AC-01.01", level=1, security_severity=None)
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is False
+
+
 # =============================================================================
 # Test filter_controls
 # =============================================================================
