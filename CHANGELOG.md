@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `matches_filter` now preserves `None` when `security_severity` is missing or unset instead of defaulting to `0.0`, so `severity` filters (such as `severity<3` in `darnit plan`) no longer match unscored controls while explicit `0.0` values continue to match (fixes #1258).
+- `darnit-amber`'s `repro_deps_pinned_handler` now recognizes `Gemfile` (`Bundler (Ruby)`) and `composer.json` (`Composer (PHP)`) as loose dependency manifests (#1276).
 - RE-02.01 treats `yarn install --frozen-lockfile` and the Yarn 2+ `yarn install --immutable` / `yarn --immutable` forms as lockfile-enforcing installs, as it already did for `yarn --frozen-lockfile`; plain `yarn install` still fails (fixes #1243).
 - `substitute_dollar_vars` now expands braced `${VAR}` environment references consistently with `darnit config show`, and `_ENV_REFERENCE` in `darnit config show` only treats properly paired `${VAR}` or unbraced `$VAR` syntax as variable references (fixes #1241).
 - `darnit serve <file.toml>` now serves the passed TOML file in the built-in `audit`, `list_controls`, and neutral `confirm_project_data` tools (and refuses a framework file inside the audited repository), instead of resolving only installed `darnit.frameworks` entry points (#1157).
