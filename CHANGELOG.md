@@ -246,6 +246,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Branch protection controls no longer PASS because of a tag ruleset: only rulesets that target branches count (fixes #922).
 - An `exec` sieve step whose working directory cannot be used (for example, an invalid path on Windows) now returns `ERROR` with `error_class="unavailable"` instead of raising `OSError`.
 - `darnit run` says why a control's remediation did nothing in preview too (`not done: confirmation required: <key>`, as with `--apply`), and lists the steps of each manual remediation handler in preview and apply. Before, such controls were listed with nothing under them (fixes #1227).
+- An audit's `platform` is now the audited repository's: the host of the repository named with `--repo` (or the MCP tools' `owner`/`repo`/`host`), otherwise of the remote the owner and name come from, `origin` before `upstream`. Before, `upstream` was checked first and the named repository was ignored, so a GitHub fork with a GitLab `upstream` had every `platform = "github"` control reported N/A (11 at Level 1), real failures included (fixes #1272).
 
 ### Added
 

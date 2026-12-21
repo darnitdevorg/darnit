@@ -515,7 +515,7 @@ def _apply_declarative_remediation(
             local_path, framework_definitions(framework) if framework else None, target=target, detect=False
         )
         context_values: dict[str, Any] = collect_auto_context(
-            local_path, include_stored=False, definitions=resolved.definitions
+            local_path, include_stored=False, definitions=resolved.definitions, target=target
         )
         context_values.update(resolved.usable())
 

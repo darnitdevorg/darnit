@@ -28,30 +28,43 @@ if TYPE_CHECKING:
 logger = get_logger("context.auto_detect")
 
 
-def detect_platform(local_path: str) -> str | None:
-    """Detect hosting platform from git remote URL.
+def detect_platform(local_path: str, target: str | None = None) -> str | None:
+    """Detect the hosting platform of the audited repository.
 
-    Checks upstream remote first, then origin.
+    The platform is that of the repository the audit names (#1272):
+    ``target``'s host (``host/namespace/name``) when the operator or the
+    caller named one, otherwise the host of the remote the repository's
+    owner and name come from, ``origin`` before ``upstream`` as in
+    :func:`darnit.core.utils.detect_repo_from_git`. Another remote never
+    decides it.
 
     Returns:
         "github", "gitlab", "bitbucket", or None if unknown.
     """
-    for remote in ("upstream", "origin"):
+    if target:
+        return _platform_for_host(target.split("/", 1)[0])
+
+    for remote in ("origin", "upstream"):
         url = _get_remote_url(remote, local_path)
         if not url:
             continue
 
         hostname = _extract_hostname(url)
-        if not hostname:
-            continue
+        if hostname:
+            return _platform_for_host(hostname)
 
-        if "github.com" in hostname:
-            return "github"
-        if "gitlab.com" in hostname or "gitlab" in hostname:
-            return "gitlab"
-        if "bitbucket.org" in hostname or "bitbucket" in hostname:
-            return "bitbucket"
+    return None
 
+
+def _platform_for_host(hostname: str) -> str | None:
+    """The platform a repository host serves, or None if unknown."""
+    hostname = hostname.lower()
+    if "github.com" in hostname:
+        return "github"
+    if "gitlab.com" in hostname or "gitlab" in hostname:
+        return "gitlab"
+    if "bitbucket.org" in hostname or "bitbucket" in hostname:
+        return "bitbucket"
     return None
 
 
@@ -392,6 +405,7 @@ def collect_auto_context(
     *,
     include_stored: bool = True,
     definitions: Mapping[str, ContextDefinition] | None = None,
+    target: str | None = None,
 ) -> dict[str, Any]:
     """Collect all auto-detectable context. Returns flat dict with canonical keys.
 
@@ -411,6 +425,8 @@ def collect_auto_context(
         local_path: Repository root.
         include_stored: Overlay the resolver's usable values.
         definitions: Context definitions (default: the framework's).
+        target: The audited repository (``host/namespace/name``) when the
+            operator or the caller named one; it decides ``platform``.
     """
     if definitions is None:
         from darnit.config.context_storage import get_context_definitions
@@ -424,7 +440,7 @@ def collect_auto_context(
         context.update(resolve_context(local_path, definitions, detect=False).usable())
 
     detected: dict[str, Any] = {}
-    platform = detect_platform(local_path)
+    platform = detect_platform(local_path, target)
     if platform:
         detected["platform"] = platform
 
