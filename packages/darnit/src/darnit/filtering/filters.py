@@ -237,11 +237,11 @@ def matches_filter(control: Any, f: ControlFilter) -> bool:
 
     elif f.field == "severity":
         # Get severity from metadata
-        severity = 0.0
+        severity = None
         if hasattr(control, "metadata") and isinstance(control.metadata, dict):
-            severity = control.metadata.get("security_severity", 0.0)
+            severity = control.metadata.get("security_severity")
         elif hasattr(control, "security_severity"):
-            severity = control.security_severity or 0.0
+            severity = control.security_severity
 
         return compare(severity, f.operator, float(f.value))
 
