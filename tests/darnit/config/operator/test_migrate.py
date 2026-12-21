@@ -100,6 +100,17 @@ class TestClaims:
         assert sorted(result.written) == ["OSPS-BR-02.01", "OSPS-VM-02.01"]
         assert result.project_file == repo / ".project" / "darnit.yaml"
 
+    @pytest.mark.parametrize("reason", ["No", "off", "12:30"])
+    def test_reason_stays_a_string_on_rerun(self, repo: Path, reason: str) -> None:
+        (repo / ".baseline.toml").write_text(
+            f'[controls."OSPS-BR-02.01"]\nstatus = "n/a"\nreason = "{reason}"\n', encoding="utf-8"
+        )
+
+        migrate_baseline_toml(repo)
+
+        assert _extension(repo)["controls"]["OSPS-BR-02.01"]["reason"] == reason
+        assert migrate_baseline_toml(repo).unchanged == ["OSPS-BR-02.01"]
+
     def test_written_file_is_schema_conformant_and_read_as_claims(self, repo: Path) -> None:
         migrate_baseline_toml(repo)
         (repo / ".baseline.toml").unlink()

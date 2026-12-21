@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit config migrate` preserves reasons such as `"No"` and `"12:30"` as strings so the next run can read the generated `.project/darnit.yaml` (#1279).
 - `matches_filter` now preserves `None` when `security_severity` is missing or unset instead of defaulting to `0.0`, so `severity` filters (such as `severity<3` in `darnit plan`) no longer match unscored controls while explicit `0.0` values continue to match (fixes #1258).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes `Gemfile` (`Bundler (Ruby)`) and `composer.json` (`Composer (PHP)`) as loose dependency manifests (#1276).
 - RE-02.01 treats `yarn install --frozen-lockfile` and the Yarn 2+ `yarn install --immutable` / `yarn --immutable` forms as lockfile-enforcing installs, as it already did for `yarn --frozen-lockfile`; plain `yarn install` still fails (fixes #1243).
