@@ -248,6 +248,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `exec` sieve step whose working directory cannot be used (for example, an invalid path on Windows) now returns `ERROR` with `error_class="unavailable"` instead of raising `OSError`.
 - `darnit run` says why a control's remediation did nothing in preview too (`not done: confirmation required: <key>`, as with `--apply`), and lists the steps of each manual remediation handler in preview and apply. Before, such controls were listed with nothing under them (fixes #1227).
 
+- Updated container `entrypoint.sh` subcommand dispatch and container installation docs (`docs/install/README.md`, `docs/install/container.md`, `packaging/container/README.md`) to match current `darnit` CLI subcommands (fixes #909).
+
 ### Added
 
 - Configure the full-audit cache lifetime through operator `[cache] ttl_seconds`
