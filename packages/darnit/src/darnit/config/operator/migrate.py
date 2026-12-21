@@ -184,12 +184,16 @@ def _read_project_file(repo: Path) -> dict[str, Any]:
 
 def _set_claims(claims: dict[str, dict[str, Any]]):
     """Round-trip mutation that sets only the migrated claims under ``controls:``."""
+    from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
     def mutate(data: Any) -> None:
         controls = data.get("controls")
         if not isinstance(controls, dict):
             controls = data["controls"] = {}
         for control_id, claim in claims.items():
+            # PyYAML reads plain scalars such as No and 12:30 as a boolean and an integer.
+            if "reason" in claim:
+                claim = {**claim, "reason": DoubleQuotedScalarString(claim["reason"])}
             controls[control_id] = claim
 
     return mutate
