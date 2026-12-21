@@ -230,8 +230,8 @@ CEL syntax is C/Java-style (`&&`, `||`, `!`, NOT Python's `and`/`or`/`not`). Bac
 ## Step 5 — install and test locally
 
 ```bash
-# Editable install
-pip install -e .
+# Editable install, with darnit-core from a darnit checkout (see below)
+pip install -e /path/to/darnit/packages/darnit -e .
 
 # Confirm darnit discovers your plugin
 darnit plan --framework your-framework
@@ -240,6 +240,8 @@ darnit plan --framework your-framework
 # Run the audit against a sample repo
 darnit audit --framework your-framework /path/to/sample/repo
 ```
+
+Run the install from your plugin's folder. `pip install -e .` on its own installs the released `darnit-core` 0.1.1 from PyPI, which does not load the plugin class, so the audit runs without your implementation. Installing `darnit-core` from a darnit checkout alongside your plugin avoids that until 0.2.0 is on PyPI.
 
 For a programmatic smoke test:
 
