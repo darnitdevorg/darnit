@@ -36,9 +36,10 @@ Documentation = "https://github.com/darnitdevorg/darnit/blob/main/docs/packaging
 [project.entry-points."darnit.implementations"]
 hello = "darnit_hello:register"
 
-# Optional second entry point for framework TOML discovery. Used by darnit
-# tools that need to locate the implementation's `<name>.toml` config file
-# without importing the package.
+# Second entry point, for framework TOML discovery. darnit uses it to locate
+# the implementation's `<name>.toml` config file without importing the
+# package. `darnit audit --framework hello` and `darnit serve --framework hello`
+# need it, so keep it in your own plugin.
 [project.entry-points."darnit.frameworks"]
 hello = "darnit_hello:get_framework_path"
 

@@ -343,3 +343,61 @@ class TestAuthFields:
         assert result.error["class"] == "auth"
         assert "two_factor_requirement_enabled" in result.error["cause"]
         assert "visible only to organization owners" in result.error["cause"]
+
+
+class TestGhApiStrictCelExpressions:
+    """Feature 044 FR-001: gh_api expr must be boolean and never crash on syntax errors."""
+
+    @pytest.mark.parametrize(
+        "expr",
+        [
+            "response.body.name",
+            "response.status_code",
+            "response.body.items",
+            "response.body",
+            "response.body.empty_str",
+            "response.body.zero",
+            "response.body.empty_list",
+        ],
+    )
+    def test_non_boolean_expr_is_evaluation_error(self, recorded, expr: str) -> None:
+        recorded(
+            {
+                PROTECTION: {
+                    "status": 200,
+                    "body": {
+                        "name": "repo",
+                        "items": ["a"],
+                        "empty_str": "",
+                        "zero": 0,
+                        "empty_list": [],
+                    },
+                }
+            }
+        )
+        result = _run({"expr": expr})
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert result.evidence is not None
+        assert result.evidence["expr"] == expr
+        assert "not a boolean" in result.evidence["expr_error"]
+
+    @pytest.mark.parametrize("expr", ["response.body ==", "response.body.name &&"])
+    def test_cel_syntax_error_returns_evaluation_error(self, recorded, expr: str) -> None:
+        recorded({PROTECTION: {"status": 200, "body": {"name": "repo"}}})
+        result = _run({"expr": expr})
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "evaluation"
+        assert result.evidence is not None
+        assert result.evidence["expr"] == expr
+        assert "CELCompilationError" in result.evidence["expr_error"]
+
+    def test_non_boolean_and_syntax_error_through_orchestrator(self, recorded) -> None:
+        recorded({PROTECTION: {"status": 200, "body": {"name": "repo"}}})
+        for expr in ("response.body.name", "response.body =="):
+            result = _verify(
+                HandlerInvocation(handler="gh_api", endpoint=STEP["endpoint"], expr=expr),
+                HandlerInvocation(handler="manual", steps=["Inspect manually"]),
+            )
+            assert result.status == "ERROR"
+            assert result.error["class"] == "evaluation"

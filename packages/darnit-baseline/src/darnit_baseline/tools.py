@@ -14,6 +14,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from darnit.core.utils import detect_default_branch as _detect_default_branch
+
 # OSPS control-ID-to-tool mapping for audit report remediation suggestions.
 # This keeps all OSPS-specific knowledge in the implementation package.
 OSPS_REMEDIATION_MAP: dict = {
@@ -35,6 +37,7 @@ OSPS_REMEDIATION_MAP: dict = {
     "bulk_description": "Auto-fix multiple compliance issues at once",
     "branch_name": "fix/openssf-baseline",
     "framework_name": "OpenSSF Baseline",
+    "pending_data_tool": "get_pending_data",
 }
 
 
@@ -1804,27 +1807,6 @@ def create_test_repository(
 # =============================================================================
 
 
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
-
-
 def list_org_repos(
     owner: str,
     include_archived: bool = False,
@@ -1920,6 +1902,7 @@ def audit_org(
         summary=summary,
         compliance=compliance,
         level=level,
+        remediation_map=OSPS_REMEDIATION_MAP,
         framework_name="openssf-baseline",
         audit_metadata={
             k: result[k]

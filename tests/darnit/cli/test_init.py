@@ -40,13 +40,12 @@ def test_init_explains_claims_and_operator_configuration(
     assert cli_main(["init", str(tmp_path)]) == 0
     out = capsys.readouterr().out
 
-    assert ".project/darnit.yaml" in out
+    assert ".project/darnit.yaml" in out.replace("\\", "/")
     assert "status: n/a" in out and "reason:" in out
     assert str(config_dir / "config.toml") in out
     assert "darnit config show" in out
     assert "darnit config trust add" in out
     assert "--framework" in out
-
 
 @pytest.mark.unit
 def test_init_points_existing_baseline_toml_at_migrate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

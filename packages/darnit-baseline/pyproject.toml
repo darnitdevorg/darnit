@@ -23,15 +23,15 @@ classifiers = [
 dependencies = [
     "darnit-core>=0.1.1",
     "tree-sitter>=0.25",
-    # tree-sitter-language-pack 1.8+ changed two APIs the threat-model
-    # pipeline depends on:
-    #   1. parser.parse() now wants str only (not bytes) and exposes a
-    #      separate parse_bytes() for the old contract.
-    #   2. tree.root_node became a callable method instead of a property.
-    # Cap at <1.8 until darnit's parsing layer supports both shapes. See #268.
-    # 1.6.3 installs without an importable tree_sitter_language_pack module
-    # (seen on Linux x86_64, Python 3.12), so stop below it too.
-    "tree-sitter-language-pack>=1.5,<1.6.3",
+    # The threat model takes only grammars (get_language) from the pack and
+    # parses with py-tree-sitter's own Parser, so the pack's 1.8+ binding API
+    # changes do not reach it (#268). Excluded releases:
+    #   1.6.3        installs without an importable tree_sitter_language_pack
+    #                module (#573).
+    #   1.8.0, 1.9.x get_language returns the pack's own Language type, which
+    #                py-tree-sitter cannot use.
+    # <3: 2.x is tested; a new major is not assumed to keep get_language.
+    "tree-sitter-language-pack>=1.5,!=1.6.3,!=1.8.0,!=1.9.*,<3",
 ]
 
 [project.urls]

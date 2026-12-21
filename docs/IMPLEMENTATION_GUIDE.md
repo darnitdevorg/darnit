@@ -119,6 +119,7 @@ create a working MCP server with just a TOML file:
 # my-standard.toml
 [metadata]
 name = "my-standard"
+display_name = "My Standard"
 version = "0.1.0"
 schema_version = "0.1.0-alpha"
 spec_version = "v1.0"
@@ -189,21 +190,20 @@ darnit-mystandard/
 ├── pyproject.toml
 └── src/
     └── darnit_mystandard/
-        ├── __init__.py           # register() function
+        ├── __init__.py           # register() and get_framework_path()
         ├── implementation.py     # ComplianceImplementation class
-        ├── mystandard.toml       # Framework configuration
-        ├── controls/
-        │   ├── __init__.py
-        │   └── level1.py         # Python-defined controls
-        └── remediation/
-            ├── __init__.py
-            └── registry.py       # Remediation action mappings
+        └── mystandard.toml       # Framework configuration (controls live here)
 ```
 
 ### pyproject.toml
 
-The critical piece is the entry point registration. darnit discovers implementations
-through the `darnit.implementations` entry point group:
+The critical piece is the entry point registration. darnit reads two entry point
+groups, and a plugin needs both:
+
+- `darnit.implementations` loads your implementation class.
+- `darnit.frameworks` tells darnit where your framework TOML is. `darnit list`,
+  `darnit audit --framework mystandard` and `darnit serve --framework mystandard`
+  find a framework by name only through this group.
 
 ```toml
 [project]
@@ -212,11 +212,14 @@ version = "0.1.0"
 description = "My Compliance Standard checks for darnit"
 requires-python = ">=3.11"
 dependencies = [
-    "darnit>=0.1.0",
+    "darnit-core>=0.1.0",
 ]
 
 [project.entry-points."darnit.implementations"]
 mystandard = "darnit_mystandard:register"
+
+[project.entry-points."darnit.frameworks"]
+mystandard = "darnit_mystandard:get_framework_path"
 
 [build-system]
 requires = ["hatchling"]
@@ -226,14 +229,20 @@ build-backend = "hatchling.build"
 packages = ["src/darnit_mystandard"]
 ```
 
-The entry point format is `name = "module:function"`. When darnit starts, it calls
-`importlib.metadata.entry_points(group="darnit.implementations")`, loads each entry
-point, and calls the returned function.
+The entry point format is `name = "module:function"`. darnit calls `register()` to
+get your implementation and `get_framework_path()` to get the path to your TOML.
+Use the same name for both entry points.
+
+Without the `darnit.frameworks` entry point, the implementation is still loaded,
+but `darnit list` does not show it, and `darnit audit --framework mystandard`
+fails with `Framework 'mystandard' not found`.
 
 ### The register() function
 
 ```python
 # src/darnit_mystandard/__init__.py
+from pathlib import Path
+
 
 def register():
     """Register the My Standard implementation with darnit.
@@ -242,6 +251,11 @@ def register():
     """
     from .implementation import MyStandardImplementation
     return MyStandardImplementation()
+
+
+def get_framework_path() -> Path:
+    """Return the path to mystandard.toml, for the darnit.frameworks entry point."""
+    return Path(__file__).parent / "mystandard.toml"
 ```
 
 The lazy import inside `register()` is intentional — it avoids loading the
@@ -966,6 +980,7 @@ registry.register(
     phase="deterministic",         # Phase affinity (deterministic, pattern, llm, manual)
     handler_fn=license_header_handler,
     description="Check source files for license headers",
+    ceiling={"fail"},               # What the step may conclude
 )
 ```
 
@@ -994,12 +1009,20 @@ def register_handlers(self):
 
     registry.register("license_header", "deterministic", license_header_handler,
                        description="Check source files for license headers",
+                       ceiling={"fail"},
                        settings={"file_extensions", "header_pattern", "min_files"})
     registry.register("scorecard", "deterministic", scorecard_handler,
-                       description="Run OpenSSF Scorecard checks")
+                       description="Run OpenSSF Scorecard checks",
+                       ceiling={"fail"})
 
     registry.set_plugin_context(None)  # Always clear when done
 ```
+
+`ceiling` is the most a step type may conclude. Without it, results are evidence
+only (unless a TOML step records a `promotion`), and a control that nothing else
+concludes ends as WARN. Steps that decide from file presence or text register
+`{"fail"}` (framework-design.md 3.0.1). Register `{"pass", "fail"}` only when the
+step measures the whole requirement, such as a platform API call.
 
 A plugin cannot replace a step type core or another plugin already registered. If you
 register a handler named `"exec"`, the registration is refused, logged at WARNING, and
@@ -1205,7 +1228,8 @@ from .handlers.license_check import license_header_handler
 registry = get_sieve_handler_registry()
 registry.set_plugin_context("mystandard")
 registry.register("license_header", "deterministic", license_header_handler,
-                   description="Check source files for license headers")
+                   description="Check source files for license headers",
+                   ceiling={"fail"})
 registry.set_plugin_context(None)
 ```
 
@@ -1230,9 +1254,9 @@ steps = ["Review source files for license headers", "Verify header matches proje
 
 **4. Expected audit output**:
 
-Pass case:
+All headers present. The step can only fail the control, so it goes on to `manual`:
 ```
-MS-LE-01  PASS  License header found in 15/15 files  (deterministic, confidence=1.0)
+MS-LE-01  WARN  License header found in 15/15 files (evidence only)
 ```
 
 Fail case:
@@ -1311,7 +1335,8 @@ def register_handlers(self) -> None:
     registry = get_sieve_handler_registry()
     registry.set_plugin_context(self.name)
     registry.register("api_check", "deterministic", handlers.api_check_handler,
-                       "Check repository via API")
+                       "Check repository via API",
+                       ceiling={"pass", "fail"})
     registry.set_plugin_context(None)
 ```
 
@@ -1664,18 +1689,24 @@ Add an assertion in your tests to catch this early.
 
 ### Entry point naming conventions
 
-The entry point name in `pyproject.toml` becomes the key used to look up your
-implementation:
+The entry point names in `pyproject.toml` are the names darnit looks your
+framework up by:
 
 ```toml
 [project.entry-points."darnit.implementations"]
 mystandard = "darnit_mystandard:register"
 #  ↑ This name must match impl.name
+
+[project.entry-points."darnit.frameworks"]
+mystandard = "darnit_mystandard:get_framework_path"
+#  ↑ And this one must match both
 ```
 
-If the entry point name doesn't match `impl.name`, discovery will still work but
-the implementation will be stored under `impl.name`, not the entry point name.
-Keep them consistent.
+darnit stores the implementation under `impl.name`, but `--framework` and the
+`[plugins] allowed` list use the entry point name. If they differ, `--framework`
+finds your TOML but not your implementation, so `register_handlers()` is never
+called and your custom step types are not registered. Discovery logs a warning
+naming both.
 
 ### Control registration is global
 
@@ -1800,6 +1831,24 @@ conflict in one of three ways:
 | Strict (default) | Registration fails; the error names both sources and the conflicting ID | The conservative default. If you don't know which source you want, you don't have a posture yet — fix that first. |
 | `allow_conflicts = true` at the composition root | Later `[[compose]]` block in TOML file order wins; INFO log emitted naming both sources | Use sparingly. The log line is your audit trail. |
 | `[overrides."ID"]` block | Override fields layer onto the **earliest** compose block's contribution; mode-independent (works in strict AND under `allow_conflicts`) | When you've made an explicit decision about which source's behavior wins. The override block IS your per-control acknowledgement. |
+
+### Templates and context keys come with the controls
+
+Controls refer to `[templates]` and `[context]` entries by name, so a composite
+also gets every template and context key of each source that has at least one
+control in the resolved set.
+
+- The composite's own `[templates.X]` or `[context.X]` replaces the source's.
+- Two sources that define the same name differently are refused, like a control
+  ID conflict. Declare the name in the composite, or set `allow_conflicts = true`
+  (later compose block wins, for every control that uses the name). An
+  `[overrides."ID"]` block does not settle a definition conflict.
+- A context key's `affects` lists are combined. Sources may also word a question
+  differently (`hint`, `no_detect_hint`, `presentation_hint`, `examples`); the
+  later compose block's wording is used.
+- The composite's own definition also applies to the inherited controls that use
+  the name, not only to the composite's own controls.
+- A source's `file =` template is read from the source's folder.
 
 ### Provenance traces to the originating implementation
 

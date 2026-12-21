@@ -294,7 +294,49 @@ def _unknown_control_keys_message(source: str, unknown: list[tuple[Any, Any]]) -
     return f"{source}: {keys} (framework-design 2.3)"
 
 
-def _parse_framework_only(path: Path) -> FrameworkConfig:
+def resolve_template_file(name: str, file: str, framework_path: Path) -> Path:
+    """The path of a ``file =`` template shipped beside ``framework_path``.
+
+    Raises:
+        ValueError: If the path is absolute or leaves the framework's folder
+        FileNotFoundError: If the file does not exist
+    """
+    resolved = _template_path(name, file, framework_path.parent.resolve(), strict=False)
+    if not resolved.exists():
+        raise FileNotFoundError(
+            f"Template file '{file}' for template '{name}' "
+            f"not found relative to framework config '{framework_path}'"
+        )
+    return resolved
+
+
+def _template_path(name: str, file: str, base_dir: Path, *, strict: bool) -> Path:
+    """Resolve a template within its already resolved framework directory."""
+    if Path(file).is_absolute():
+        raise ValueError(
+            f"Template '{name}' specifies absolute path '{file}'. "
+            f"Template files must be relative paths within the plugin package."
+        )
+
+    resolved = (base_dir / file).resolve(strict=strict)
+    try:
+        resolved.relative_to(base_dir)
+    except ValueError as err:
+        raise ValueError(
+            f"Template '{name}' resolves to {resolved}, outside framework "
+            f"directory {base_dir}. Template files must live within "
+            f"the plugin package."
+        ) from err
+
+    return resolved
+
+
+# Cache each parsed TOML, before composition. A flattened config also depends
+# on nested sources and the contents of their file-backed templates.
+_framework_config_cache: dict[Path, tuple[bytes, FrameworkConfig]] = {}
+
+
+def _parse_framework_only(path: Path, *, use_cache: bool = False) -> FrameworkConfig:
     """Parse + template-validate a framework TOML — WITHOUT resolving composition.
 
     This is the helper that the composition resolver's default
@@ -311,6 +353,7 @@ def _parse_framework_only(path: Path) -> FrameworkConfig:
 
     Args:
         path: Path to framework TOML file
+        use_cache: Share a read-only parse. The default returns a fresh model.
 
     Returns:
         Parsed FrameworkConfig (composition state still present if any)
@@ -319,11 +362,20 @@ def _parse_framework_only(path: Path) -> FrameworkConfig:
         FileNotFoundError: If file doesn't exist
         ValueError: If file is invalid
     """
-    if not path.exists():
-        raise FileNotFoundError(f"Framework config not found: {path}")
+    resolved = path.resolve()
+    try:
+        contents = resolved.read_bytes()
+    except FileNotFoundError:
+        raise FileNotFoundError(f"Framework config not found: {path}") from None
 
-    with open(path, "rb") as f:
-        data = tomllib.load(f)
+    if use_cache:
+        # An edit can leave both the timestamp and file size unchanged.
+        digest = hashlib.sha256(contents).digest()
+        cached = _framework_config_cache.get(resolved)
+        if cached is not None and cached[0] == digest and cached[1]._source_path == str(path):
+            return cached[1]
+
+    data = tomllib.loads(contents.decode("utf-8"))
 
     # Convert to schema model
     try:
@@ -336,53 +388,21 @@ def _parse_framework_only(path: Path) -> FrameworkConfig:
     config._source_path = str(path)
 
     # Validate template file paths at load time
-    # Check if file templates exist relative to the framework config location
-    # and prevent path traversal outside the plugin packages
-    base_dir = path.parent.resolve()
     for name, template in config.templates.items():
         if template.file:
-            template_path = Path(template.file)
+            resolve_template_file(name, template.file, path)
 
-            if template_path.is_absolute():
-                raise ValueError(
-                    f"Template '{name}' specifies absolute path '{template.file}'. "
-                    f"Template files must be relative paths within the plugin package."
-                )
-
-            resolved = (base_dir / template_path).resolve()
-            try:
-                resolved.relative_to(base_dir)
-            except ValueError as err:
-                raise ValueError(
-                    f"Template '{name}' resolves to {resolved}, outside framework "
-                    f"directory {base_dir}. Template files must live within "
-                    f"the plugin package."
-                ) from err
-
-            if not resolved.exists():
-                raise FileNotFoundError(
-                    f"Template file '{template.file}' for template '{name}' "
-                    f"not found relative to framework config '{path}'"
-                )
-
+    if use_cache:
+        _framework_config_cache[resolved] = (digest, config)
     return config
-
-
-# Parsed framework configs are large (the baseline TOML is 4000+ lines) and
-# were previously re-parsed several times per audit. Keyed by resolved path,
-# invalidated when the file's contents change so .toml edits are picked up
-# even in a long-running MCP server. Contents, not mtime: a rewrite within
-# one timestamp tick keeps the same mtime. Composed frameworks are keyed on
-# the top-level file's contents only; editing a composition *source* without
-# touching the top file serves stale until the top file changes.
-_framework_config_cache: dict[Path, tuple[bytes, FrameworkConfig]] = {}
 
 
 def load_framework_config(path: Path) -> FrameworkConfig:
     """Load framework configuration from TOML file.
 
-    Results are cached per resolved path and invalidated when the file's
-    contents change. Callers MUST treat the returned config as read-only.
+    Parsed TOMLs are cached by path and content. Composition runs on each
+    load so edits to sources and inherited templates take effect. Callers
+    MUST treat the returned config as read-only.
 
     If the parsed config has any ``[[compose]]`` blocks or
     ``[overrides."…"]`` blocks, this function resolves composition exactly
@@ -405,17 +425,7 @@ def load_framework_config(path: Path) -> FrameworkConfig:
         CompositionError: Any composition-resolution failure (missing
             source, cycle, conflict, orphan override, etc.).
     """
-    resolved = path.resolve()
-    try:
-        digest = hashlib.sha256(resolved.read_bytes()).digest()
-    except FileNotFoundError:
-        raise FileNotFoundError(f"Framework config not found: {path}") from None
-
-    cached = _framework_config_cache.get(resolved)
-    if cached is not None and cached[0] == digest:
-        return cached[1]
-
-    config = _parse_framework_only(path)
+    config = _parse_framework_only(path, use_cache=True)
 
     # Composition resolution runs EXACTLY ONCE at the top of this call chain.
     # The resolver's `source_loader` calls `_parse_framework_only` (not this
@@ -427,7 +437,6 @@ def load_framework_config(path: Path) -> FrameworkConfig:
         config = resolve_composition(config)
         config._source_path = str(path)
 
-    _framework_config_cache[resolved] = (digest, config)
     return config
 
 
@@ -444,7 +453,7 @@ BASELINE_TOML = ".baseline.toml"
 _OPERATOR_SHAPED_FILES = (".darnit/config.toml", ".darnit.toml", "darnit.toml", ".config/darnit/config.toml")
 _PROJECT_EXTENSION_FILE = ".project/darnit.yaml"
 _PROJECT_TOOL_KEYS = frozenset(
-    {"operator", "plugins", "mcp_servers", "custom_controls", "stores", "llm", "trust", "policy", "adapters", "passes"}
+    {"operator", "plugins", "mcp_servers", "custom_controls", "stores", "cache", "llm", "trust", "policy", "adapters", "passes"}
 )
 _CLAIM_KEYS = frozenset({"status", "reason"})
 

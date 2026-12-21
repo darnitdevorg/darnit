@@ -45,9 +45,25 @@ from .confidence import (
     SignalSource,
     calculate_confidence,
 )
-from .security_insights import find_security_insights, security_contact_from_insights
+from .security_insights import find_security_insights, maintainers_from_insights, security_contact_from_insights
 
 logger = get_logger("context.sieve")
+
+
+def _load_security_insights(local_path: str) -> tuple[str, Any] | None:
+    """The repository-relative name and parsed content of the Security Insights file.
+
+    None when there is no file, or it cannot be read inside the repository
+    or parsed as YAML.
+    """
+    name = find_security_insights(local_path)
+    if name is None:
+        return None
+    try:
+        return name, yaml.safe_load(read_repository_text(local_path, Path(local_path) / name))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        logger.debug(f"Error reading {name}: {e}")
+        return None
 
 
 @dataclass
@@ -274,7 +290,34 @@ class ContextSieve:
                 except Exception as e:
                     logger.debug(f"Error reading {codeowners_path}: {e}")
 
+        signals.extend(self._maintainers_from_security_insights(local_path))
         return signals
+
+    def _maintainers_from_security_insights(self, local_path: str) -> list[ContextSignal]:
+        """Propose the maintainers an OpenSSF Security Insights file names (#497).
+
+        Only entries naming a GitHub account unambiguously become handles
+        (security_insights.maintainers_from_insights). Like the contact, the
+        signal becomes a candidate labelled with the file, never the value.
+        """
+        loaded = _load_security_insights(local_path)
+        if loaded is None:
+            return []
+        name, data = loaded
+        maintainers = maintainers_from_insights(data)
+        if not maintainers:
+            return []
+        return [
+            ContextSignal(
+                source=SignalSource.EXPLICIT_FILE,
+                value=maintainers,
+                # Below MAINTAINERS.md (0.95): the file is a project
+                # declaration, but only its GitHub-linked members are read.
+                raw_confidence=0.9,
+                method=f"Parsed {name}",
+                evidence={"file": name, "count": len(maintainers)},
+            )
+        ]
 
     def _detect_maintainers_heuristic(self, local_path: str) -> list[ContextSignal]:
         """Detect maintainers from heuristic sources.
@@ -469,14 +512,10 @@ class ContextSieve:
         candidate labelled with the repository-relative file name, never the
         key's value (framework-design.md 7.12).
         """
-        name = find_security_insights(local_path)
-        if name is None:
+        loaded = _load_security_insights(local_path)
+        if loaded is None:
             return []
-        try:
-            data = yaml.safe_load(read_repository_text(local_path, Path(local_path) / name))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
-            logger.debug(f"Error reading {name}: {e}")
-            return []
+        name, data = loaded
         contact = security_contact_from_insights(data)
         if not contact:
             return []

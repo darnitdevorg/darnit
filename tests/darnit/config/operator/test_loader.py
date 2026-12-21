@@ -22,10 +22,9 @@ def config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.delenv(var, raising=False)
     return home / ".config" / "darnit"
 
-
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text.encode("utf-8"))
     path.chmod(0o600)
     return path
 
@@ -70,6 +69,16 @@ def test_validation_error_names_file_and_dotted_key(config_home: Path) -> None:
         load_operator_config()
     assert str(path) in str(exc.value)
     assert "trust.repo" in str(exc.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", ["0", '"60"'])
+def test_invalid_cache_ttl_names_file_and_dotted_key(config_home: Path, value: str) -> None:
+    path = _write(config_home / "config.toml", f"schema_version = 1\n[cache]\nttl_seconds = {value}\n")
+    with pytest.raises(OperatorConfigError) as exc:
+        load_operator_config()
+    assert str(path) in str(exc.value)
+    assert "cache.ttl_seconds" in str(exc.value)
 
 
 @pytest.mark.unit

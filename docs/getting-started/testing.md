@@ -31,7 +31,7 @@ uv run pytest tests/darnit/sieve/test_orchestrator.py -v
 ### A specific test function
 
 ```bash
-uv run pytest tests/darnit/sieve/test_orchestrator.py::test_deterministic_pass -v
+uv run pytest tests/darnit/sieve/test_orchestrator.py -k test_high_confidence_pass -v
 ```
 
 ### Integration tests
@@ -40,7 +40,7 @@ uv run pytest tests/darnit/sieve/test_orchestrator.py::test_deterministic_pass -
 uv run pytest tests/integration/ -v
 ```
 
-These are excluded from the default test run because they're slower.
+These are slower because they start the MCP server, so the first command above skips them.
 
 ### Developer verification flow
 
@@ -88,7 +88,7 @@ tests/
 │   ├── formatters/              # Output formatting tests
 │   └── remediation/             # Remediation tests
 │
-└── integration/                 # End-to-end tests (require network)
+└── integration/                 # End-to-end tests (start the MCP server)
 ```
 
 **Convention**: Test file names mirror source file names with a `test_` prefix. For example:
@@ -192,7 +192,8 @@ def test_cel_expression_with_json_output():
         }
     }
     result = evaluate_cel('output.json.enabled == true', context)
-    assert result is True
+    assert result.success
+    assert result.value is True
 ```
 
 ## Test Conventions

@@ -1,4 +1,8 @@
-"""Tests for AC-01.01 and AC-02.01 owner-only org fields reporting ERROR [auth] (issue #753)."""
+"""Tests for AC-01.01 and AC-02.01 permission-gated fields reporting ERROR [auth].
+
+Owner-only organization fields (issue #753) and the user step's
+``two_factor_authentication``, which ``/user`` omits without read:user (issue #900).
+"""
 
 from __future__ import annotations
 
@@ -102,6 +106,53 @@ class TestAc0101OrgOwnerFields:
         (result,) = _audit("OSPS-AC-01.01", tmp_path)
         assert result["status"] == "PASS"
         assert result.get("error_class") is None
+
+
+USER_REPO_ENDPOINT = f"/repos/{OWNER}/{REPO}"
+
+
+@pytest.mark.unit
+class TestAc0101UserOwnerFields:
+    """A user-owned repository reads the auditor's ``/user`` record (issue #900)."""
+
+    def test_shipped_user_step_declares_auth_fields(self) -> None:
+        step = load_framework_config(BASELINE_TOML).controls["OSPS-AC-01.01"].passes[1]
+        assert step.when == {"github_owner_type": "User"}
+        assert step.model_extra["endpoint"] == "/user"
+        assert step.model_extra["auth_fields"] == {
+            "two_factor_authentication": "requires the read:user scope (gh auth refresh -s read:user)"
+        }
+
+    def test_ac_01_01_reports_auth_error_when_user_omits_2fa_field(self, recorded_platform, tmp_path: Path) -> None:
+        responder = recorded_platform(
+            {
+                USER_REPO_ENDPOINT: {"status": 200, "body": {"owner": {"type": "User"}}},
+                "/user": {"status": 200, "body": {"login": "auditor"}},
+            }
+        )
+        (result,) = _audit("OSPS-AC-01.01", tmp_path)
+        assert [call.endpoint for call in responder.calls] == [USER_REPO_ENDPOINT, "/user"]
+        assert result["status"] == "ERROR"
+        assert result["error_class"] == "auth"
+        assert result["error"]["class"] == "auth"
+        assert "two_factor_authentication" in result["error"]["cause"]
+        assert "read:user" in result["error"]["cause"]
+
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_ac_01_01_visible_user_2fa_stays_evidence_only(
+        self, recorded_platform, tmp_path: Path, enabled: bool
+    ) -> None:
+        responder = recorded_platform(
+            {
+                USER_REPO_ENDPOINT: {"status": 200, "body": {"owner": {"type": "User"}}},
+                "/user": {"status": 200, "body": {"login": "auditor", "two_factor_authentication": enabled}},
+            }
+        )
+        (result,) = _audit("OSPS-AC-01.01", tmp_path)
+        assert [call.endpoint for call in responder.calls] == [USER_REPO_ENDPOINT, "/user"]
+        assert result["status"] == "WARN"
+        assert result.get("error_class") is None
+        assert result["evidence"]["response"]["body"] == {"login": "auditor", "two_factor_authentication": enabled}
 
 
 @pytest.mark.unit

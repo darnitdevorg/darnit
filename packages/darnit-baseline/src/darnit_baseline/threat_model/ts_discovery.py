@@ -1701,10 +1701,13 @@ def _normalize_one_opengrep_finding(
     end_line = end.get("line", line)
     end_col = end.get("col", col)
 
-    # Resolve relative path — Opengrep returns absolute paths
+    # Match both scanner path forms using the host's separator rules. On
+    # POSIX a backslash can be part of the filename.
+    reported = Path(path)
+    relative = reported.as_posix()
     relpath = path
     for sf in scanned_files:
-        if str(sf.path) == path or sf.relpath == path:
+        if sf.path == reported or sf.relpath == relative:
             relpath = sf.relpath
             break
 

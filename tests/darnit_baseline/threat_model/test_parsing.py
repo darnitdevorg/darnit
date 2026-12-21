@@ -14,6 +14,7 @@ from darnit_baseline.threat_model.parsing import (
     SUPPORTED_LANGUAGES,
     detect_language_from_path,
     make_query,
+    node_text,
     parse_source,
     run_query,
 )
@@ -102,71 +103,47 @@ def test_unsupported_language_raises() -> None:
         parse_source("rust", b"fn main() {}")
 
 
-def test_parse_source_handles_both_language_pack_apis(monkeypatch) -> None:
-    """Regression: tree-sitter-language-pack changed parser.parse() arg
-    type between releases — 1.5.x took bytes, 1.8.x takes str only.
-    parse_source() must work against either by trying bytes first and
-    falling back to a UTF-8 decode on TypeError.
+def test_parser_tree_and_nodes_are_py_tree_sitter_objects() -> None:
+    """#268: tree-sitter-language-pack 1.8+ returns its own Parser, Tree and
+    Node types from get_parser (root_node is a method, nodes have no type or
+    text). The pipeline must get py-tree-sitter objects whichever pack
+    release is installed."""
+    import tree_sitter as ts
 
-    Simulates the 1.8.x binding by monkeypatching the parser to reject
-    bytes and only accept str.
-    """
-    from darnit_baseline.threat_model import parsing
-
-    real_parser = parsing.get_tree_sitter_parser("python")
-
-    class StrOnlyParserWrapper:
-        """Mimics the tree-sitter-language-pack 1.8 binding's parse()
-        which raises TypeError unless given a str."""
-
-        def parse(self, source):
-            if not isinstance(source, str):
-                raise TypeError(
-                    "argument 'source': 'bytes' object is not an instance of 'str'"
-                )
-            return real_parser.parse(source.encode("utf-8"))
-
-    monkeypatch.setattr(
-        parsing, "get_tree_sitter_parser", lambda _lang: StrOnlyParserWrapper()
-    )
-
-    # Even though the underlying parser rejects bytes, parse_source must
-    # still succeed by transparently falling back to the str path.
-    tree = parse_source("python", b"def foo(): pass\n")
-    assert tree is not None
-    query = make_query("python", "(identifier) @id")
-    matches = list(run_query(query, tree.root_node))
-    assert any(
-        match[1].get("id", []) and parsing.node_text(match[1]["id"][0], b"def foo(): pass\n") == "foo"
-        if isinstance(match, tuple) and len(match) >= 2
-        else False
-        for match in matches
-    ) or len(matches) >= 1  # at least one identifier captured
+    assert isinstance(parsing.get_tree_sitter_parser("python"), ts.Parser)
+    tree = parse_source("python", b"x = 1\n")
+    assert isinstance(tree, ts.Tree)
+    assert isinstance(tree.root_node, ts.Node)
+    assert tree.root_node.type == "module"
 
 
-def test_parse_source_handles_non_utf8_bytes_under_str_binding(monkeypatch) -> None:
-    """Regression: when the binding requires str, parse_source must decode
-    bytes safely even if they contain invalid UTF-8 sequences. The decode
-    uses errors='replace' so a single bad byte doesn't tank the audit.
-    """
-    from darnit_baseline.threat_model import parsing
+class _ForeignLanguage:
+    """Stands in for the grammar object tree-sitter-language-pack 1.8.0 and
+    1.9.x return: their own binding's Language, not a tree_sitter.Language."""
 
-    real_parser = parsing.get_tree_sitter_parser("python")
 
-    class StrOnlyParserWrapper:
-        def parse(self, source):
-            if not isinstance(source, str):
-                raise TypeError("source must be str")
-            return real_parser.parse(source.encode("utf-8"))
+def test_grammar_from_another_binding_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#268: a grammar py-tree-sitter cannot use must fail with a message
+    that names the cause, not a TypeError from deep inside tree-sitter."""
+    monkeypatch.setattr(parsing, "get_language", lambda _name: _ForeignLanguage())
 
-    monkeypatch.setattr(
-        parsing, "get_tree_sitter_parser", lambda _lang: StrOnlyParserWrapper()
-    )
+    with pytest.raises(ValueError, match="cannot be used with py-tree-sitter"):
+        parsing.get_tree_sitter_parser("python")
+    with pytest.raises(ValueError, match="cannot be used with py-tree-sitter"):
+        make_query("python", "(identifier) @id")
 
-    # Embed a bare 0xFF byte (invalid UTF-8 start) into otherwise-valid Python.
-    naughty = b"def foo():\n    return '\xff'\n"
-    tree = parse_source("python", naughty)
-    assert tree is not None  # didn't raise UnicodeDecodeError
+
+def test_node_offsets_index_the_bytes_that_were_parsed() -> None:
+    """node_text slices the source by node byte offsets, so the source must
+    be parsed as the exact bytes given. Parsing decoded text instead shifts
+    every offset after a non-ASCII or invalid UTF-8 byte."""
+    source = b"s = '\xc3\xa9\xe2\x98\x83'  # \xff\xfe\ndef target():\n    pass\n"
+
+    tree = parse_source("python", source)
+    query = make_query("python", "(function_definition name: (identifier) @name)")
+    names = [node_text(caps["name"][0], source) for caps in run_query(query, tree.root_node)]
+
+    assert names == ["target"]
 
 
 def test_make_query_when_tree_sitter_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:

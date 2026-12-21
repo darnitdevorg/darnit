@@ -39,7 +39,7 @@ All MCP tool handlers specific to an implementation SHALL be registered via the 
 
 #### Scenario: Framework builtin tools remain generic
 - **WHEN** the framework's built-in MCP tools are loaded
-- **THEN** only generic tools SHALL be present (audit, list_controls, remediate)
+- **THEN** only generic tools SHALL be present (audit, list_controls)
 - **AND** no implementation-specific tools SHALL be built into the framework
 
 ### Requirement: LLM directive prefix on get_pending_data

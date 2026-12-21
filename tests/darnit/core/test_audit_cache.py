@@ -60,6 +60,12 @@ class TestGitHelpers:
         dirty = _is_working_tree_dirty(str(temp_git_repo))
         assert dirty is True
 
+    @pytest.mark.unit
+    @pytest.mark.parametrize("error", [subprocess.TimeoutExpired("git", 10), OSError("unavailable")])
+    def test_is_working_tree_dirty_unknown_on_error(self, temp_git_repo: Path, error):
+        with patch("darnit.core.audit_cache.subprocess.run", side_effect=error):
+            assert _is_working_tree_dirty(str(temp_git_repo)) is None
+
 
 class TestCacheDir:
     """Tests for _get_cache_dir."""
@@ -190,6 +196,30 @@ class TestStalenessDetection:
         )
 
         # Cache is stale: both commit AND dirty state changed
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_cache_miss_when_git_status_fails(self, temp_git_repo: Path, sample_results, sample_summary):
+        (temp_git_repo / "dirty.txt").write_text("changed")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        (temp_git_repo / ".git" / "index").write_bytes(b"invalid index")
+        assert _get_head_commit(str(temp_git_repo)) is not None
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_cache_written_with_unknown_state_stays_a_miss(
+        self, temp_git_repo: Path, sample_results, sample_summary,
+    ):
+        (temp_git_repo / "dirty.txt").write_text("changed")
+        index = temp_git_repo / ".git" / "index"
+        original = index.read_bytes()
+        index.write_bytes(b"invalid index")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+
+        index.write_bytes(original)
+        assert _is_working_tree_dirty(str(temp_git_repo)) is True
         assert read_audit_cache(str(temp_git_repo)) is None
 
 
@@ -589,6 +619,31 @@ def _read_full_audit(repo, *, target=None):
     return read_full_audit_cache(str(repo), "openssf-baseline", level=3, target=target)
 
 
+@pytest.fixture
+def cache_clock(monkeypatch):
+    current = [datetime(2026, 1, 1, tzinfo=UTC)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current[0].astimezone(tz) if tz is not None else current[0].replace(tzinfo=None)
+
+    monkeypatch.setattr("darnit.core.audit_cache.datetime", Clock)
+    return current
+
+
+def _cache_operator(repo: Path, seconds: int | None, name: str = "operator.toml"):
+    from darnit.config.operator.loader import load_operator_config
+
+    path = repo.parent / name
+    content = "schema_version = 1\n"
+    if seconds is not None:
+        content += f"[cache]\nttl_seconds = {seconds}\n"
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o600)
+    return load_operator_config(path, audit_target=repo)
+
+
 class TestFullAuditCacheRead:
     """read_full_audit_cache is what remediation reads (#542, #659)."""
 
@@ -610,6 +665,63 @@ class TestFullAuditCacheRead:
         assert _read_full_audit(temp_git_repo, target=None) is None
         assert _read_full_audit(temp_git_repo, target="github.com/org/other") is None
         assert _read_full_audit(temp_git_repo, target="github.com/org/trusted") is not None
+
+    @pytest.mark.parametrize(
+        ("seconds", "age", "hit"),
+        [(60, 60, True), (60, 61, False), (7200, 3601, True), (None, 3600, True), (None, 3601, False)],
+    )
+    @pytest.mark.parametrize("framework", ["openssf-baseline", "amber"])
+    def test_operator_ttl_controls_expiry(
+        self, temp_git_repo, sample_results, sample_summary, cache_clock, seconds, age, hit, framework
+    ):
+        from darnit.tools.audit import read_full_audit_cache
+
+        operator = _cache_operator(temp_git_repo, seconds)
+        _write_full_audit(temp_git_repo, sample_results, sample_summary, framework=framework)
+        cache_clock[0] += timedelta(seconds=age)
+
+        cache = read_full_audit_cache(str(temp_git_repo), framework, level=3, operator_config=operator)
+
+        assert (cache is not None) is hit
+
+    def test_launch_configuration_is_resolved_once(self, temp_git_repo, sample_results, sample_summary, cache_clock):
+        from darnit.config.operator.loader import resolve_operator_config, set_launch_options
+
+        operator = _cache_operator(temp_git_repo, 60)
+        set_launch_options(operator.source)
+        _write_full_audit(temp_git_repo, sample_results, sample_summary)
+        cache_clock[0] += timedelta(seconds=61)
+
+        with patch("darnit.config.operator.loader.resolve_operator_config", wraps=resolve_operator_config) as resolve:
+            assert _read_full_audit(temp_git_repo) is None
+        resolve.assert_called_once_with(str(temp_git_repo))
+
+    def test_explicit_operator_configuration_takes_precedence(
+        self, temp_git_repo, sample_results, sample_summary, cache_clock
+    ):
+        from darnit.config.operator.loader import set_launch_options
+        from darnit.tools.audit import read_full_audit_cache
+
+        explicit = _cache_operator(temp_git_repo, 60)
+        other = _cache_operator(temp_git_repo, 7200, name="other-operator.toml")
+        set_launch_options(other.source)
+        _write_full_audit(temp_git_repo, sample_results, sample_summary)
+        cache_clock[0] += timedelta(seconds=61)
+
+        assert read_full_audit_cache(str(temp_git_repo), "openssf-baseline", level=3, operator_config=explicit) is None
+
+    @pytest.mark.parametrize("config_name", [".baseline.toml", ".darnit/config.toml", ".project/darnit.yaml"])
+    def test_repository_cannot_extend_the_ttl(
+        self, temp_git_repo, sample_results, sample_summary, cache_clock, config_name
+    ):
+        path = temp_git_repo / config_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = "cache:\n  ttl_seconds: 86400\n" if path.suffix == ".yaml" else "[cache]\nttl_seconds = 86400\n"
+        path.write_text(content, encoding="utf-8")
+        _write_full_audit(temp_git_repo, sample_results, sample_summary)
+        cache_clock[0] += timedelta(seconds=3601)
+
+        assert _read_full_audit(temp_git_repo) is None
 
 
 class TestFullAuditCacheInvalidation:

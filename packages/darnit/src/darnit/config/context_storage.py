@@ -398,6 +398,15 @@ def _run_detect_pipeline(
     return None
 
 
+def _same_detected_value(a: Any, b: Any) -> bool:
+    """Whether two detected values are the same; lists compare as sets of
+    case-insensitive entries, since two files may list the same people in a
+    different order."""
+    if isinstance(a, list) and isinstance(b, list):
+        return {str(x).strip().lower() for x in a} == {str(x).strip().lower() for x in b}
+    return a == b
+
+
 def _sieve_method(result: Any) -> str:
     """How the sieve found ``result.value``, naming the files that gave it.
 
@@ -411,7 +420,7 @@ def _sieve_method(result: Any) -> str:
         {
             signal.evidence["file"]
             for signal in result.signals
-            if signal.value == result.value
+            if _same_detected_value(signal.value, result.value)
             and isinstance(signal.evidence, dict)
             and isinstance(signal.evidence.get("file"), str)
         }

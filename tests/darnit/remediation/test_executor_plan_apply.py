@@ -580,6 +580,51 @@ def test_run_preview_shows_a_template_error(repo: Path) -> None:
     assert any(line.strip().startswith("error: template 't': uses an undefined variable") for line in lines), lines
 
 
+def _run_lines(result, applied: bool) -> list[str]:
+    from darnit.cli import _remediation_lines
+
+    row = {"control_id": "C-1", "success": result.success, "message": result.message, "details": result.details}
+    return [line.strip() for line in _remediation_lines([row], applied=applied)]
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_run_output_says_a_remediation_needs_a_confirmation(repo: Path, applied: bool) -> None:
+    """`darnit run` says why a remediation that reads an unconfirmed key did nothing, in preview too (#1227)."""
+    executor = RemediationExecutor(
+        local_path=str(repo),
+        templates={"t": TemplateConfig(content="<< context.security_contact >>\n")},
+        unconfirmed_keys={"security_contact"},
+    )
+    config = RemediationConfig(handlers=[HandlerInvocation(handler="file_create", path="SECURITY.md", template="t")])
+    result = executor.execute("C-1", config, dry_run=not applied)
+
+    assert result.success is False
+    assert "not done: confirmation required: security_contact" in _run_lines(result, applied)
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_run_output_lists_the_steps_of_a_manual_remediation(repo: Path, applied: bool) -> None:
+    """A manual remediation reports its steps (framework-design.md 15.4), in preview and apply (#1227)."""
+    executor = RemediationExecutor(local_path=str(repo))
+    config = RemediationConfig(
+        handlers=[HandlerInvocation(handler="manual", steps=["Declare dependencies", "Commit a lockfile"])]
+    )
+    result = executor.execute("C-1", config, dry_run=not applied)
+
+    lines = _run_lines(result, applied)
+    assert lines[1:] == ["manual: Declare dependencies", "manual: Commit a lockfile"], lines
+
+
+def test_run_preview_of_a_ready_remediation_says_nothing_is_missing(repo: Path) -> None:
+    """A previewed remediation that will run gets no "not done" line (#1227)."""
+    executor = RemediationExecutor(local_path=str(repo))
+    config = RemediationConfig(handlers=[HandlerInvocation(handler="file_create", path="OUT.md", content="x\n")])
+    result = executor.execute("C-1", config, dry_run=True)
+
+    assert result.success is True
+    assert not any(line.startswith("not done") for line in _run_lines(result, applied=False))
+
+
 def test_every_report_names_the_creating_control():
     """The MCP preview (what a person approves from), the approval text and the CLI all say
     `not written (created by OSPS-DO-03.01)`, not the bare reason code (review of #758)."""

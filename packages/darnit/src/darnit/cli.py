@@ -2,13 +2,12 @@
 
 A Terraform-like CLI for running compliance audits against repositories.
 
-IMPORTANT: This CLI is primarily intended for debugging and development.
-For production use, run darnit as an MCP server which enables full LLM
-consultation capabilities for intelligent check analysis.
+IMPORTANT: `darnit audit` and `darnit run` are development/test tools; their output
+is not a compliance result. To evaluate a project, use `darnit serve` or `darnit harness`.
 
 Usage:
     darnit serve [OPTIONS]              # Start MCP server (RECOMMENDED)
-    darnit audit [OPTIONS] [REPO_PATH]  # Debug: Run audit without LLM
+    darnit audit [OPTIONS] [REPO_PATH]  # Test: run checks without model judgments
     darnit plan [OPTIONS] [REPO_PATH]   # Debug: Show execution plan
     darnit validate [OPTIONS] PATH      # Validate framework config
     darnit init [OPTIONS] [REPO_PATH]   # Explain project claims and operator config
@@ -35,9 +34,18 @@ from pathlib import Path
 from typing import Any
 
 from darnit.core.logging import configure_logging, get_logger
+from darnit.core.utils import detect_default_branch as _detect_default_branch
 from darnit.sieve.models import CheckResult
 
 logger = get_logger("cli")
+
+def _split_control_ids(value: str) -> set[str]:
+    """Split a comma-separated ``--include``/``--exclude`` value into control IDs.
+
+    Whitespace around each ID is removed, so ``"A, B"`` selects ``A`` and ``B``
+    the same way ``"A,B"`` does (``--tags`` already behaves like this).
+    """
+    return {part.strip() for part in value.split(",")}
 
 
 def _resolve_version() -> str:
@@ -55,6 +63,14 @@ def _resolve_version() -> str:
         return importlib.metadata.version("darnit-core")
     except importlib.metadata.PackageNotFoundError:
         return "dev"
+
+
+# `darnit audit` and `darnit run` are development/test runs, not compliance results.
+DETERMINISTIC_TEST_RUN_MODE = "deterministic-test"
+DETERMINISTIC_TEST_LABEL = f"{DETERMINISTIC_TEST_RUN_MODE} (development/test run, not a compliance result)"
+SUPPORTED_SURFACES_HINT = (
+    "To evaluate a project, use 'darnit serve' (MCP server with agent skills) or 'darnit harness'."
+)
 
 
 # Output Formatters
@@ -136,6 +152,10 @@ def format_results_text(
     lines = [f"\n=== {framework_name} Audit Results ===\n"]
     if repository:
         lines.append(format_audited_repository(repository) + "\n")
+    lines += [
+        f"Run mode: {DETERMINISTIC_TEST_LABEL}",
+        f"Checks that need a judgment stay pending. {SUPPORTED_SURFACES_HINT}\n",
+    ]
 
     # Group by status
     by_status = {}
@@ -213,6 +233,8 @@ def format_results_json(
     output = {
         "framework": framework_name,
         **(metadata or {}),
+        # Last, so metadata cannot overwrite it.
+        "run_mode": DETERMINISTIC_TEST_RUN_MODE,
         "results": results,
         "summary": {
             "total": len(results),
@@ -331,12 +353,22 @@ def _describe_filters(args: argparse.Namespace) -> str:
     return ", ".join(f"{flag} {value}" for flag, value in flags if value)
 
 
-def cmd_audit(args: argparse.Namespace) -> int:
-    """Run compliance audit against a repository.
+def _resolve_repo_path(raw: str) -> Path | None:
+    """Resolve the repository path argument, or log why it cannot be used and return None."""
+    repo_path = Path(raw).resolve()
+    if not repo_path.exists():
+        logger.error(f"Repository path not found: {repo_path}")
+        return None
+    if not repo_path.is_dir():
+        logger.error(f"Repository path is not a directory: {repo_path}")
+        return None
+    return repo_path
 
-    NOTE: This command runs without LLM consultation. Checks requiring
-    LLM analysis will return WARN/inconclusive. For full capabilities,
-    use 'darnit serve' and connect via MCP.
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Run controls against a repository as a development/test run.
+
+    Model judgments are not resolved; the output is not a compliance result.
     """
     from darnit.config import (
         load_controls_from_effective,
@@ -345,18 +377,18 @@ def cmd_audit(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
+    from darnit.core.errors import AuthorityViolation
     from darnit.filtering import filter_controls, parse_tags_arg
 
-    # Warn about limited functionality in terminal mode
     logger.warning(
-        "Running in terminal mode (no LLM consultation). "
-        "For full capabilities, use 'darnit serve' with an MCP client."
+        "darnit audit is a development/test run without model judgments; "
+        f"its output is not a compliance result. {SUPPORTED_SURFACES_HINT}"
     )
 
-    repo_path = Path(args.repo_path).resolve()
-    if not repo_path.exists():
-        logger.error(f"Repository path not found: {repo_path}")
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
         return 1
 
     operator_config = _load_operator_config(args, repo_path)
@@ -374,6 +406,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path, operator=operator)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 # Try as framework name
                 config = load_effective_config_by_name(args.framework, operator=operator)
@@ -387,7 +422,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Load controls
-    controls = load_controls_from_effective(config)
+    try:
+        controls = load_controls_from_effective(config)
+    except AuthorityViolation as e:
+        logger.error(f"Failed to load framework: {e}")
+        return 1
     if not controls:
         logger.warning("No controls loaded from configuration")
         return 0
@@ -400,8 +439,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     loaded_count = len(controls)
 
@@ -501,10 +540,14 @@ def cmd_plan(args: argparse.Namespace) -> int:
         load_effective_config_by_name,
         refuse_framework_inside_checkout,
     )
+    from darnit.config.merger import is_framework_path_like
     from darnit.core.composition import CompositionError
+    from darnit.core.errors import AuthorityViolation
     from darnit.filtering import matches_filters, parse_tags_arg
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
 
     # Load configuration
     try:
@@ -513,6 +556,9 @@ def cmd_plan(args: argparse.Namespace) -> int:
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
                 config = load_effective_config(framework_path)
+            elif is_framework_path_like(args.framework):
+                logger.error(f"Framework file not found: {framework_path}")
+                return 1
             else:
                 config = load_effective_config_by_name(args.framework)
         else:
@@ -529,13 +575,18 @@ def cmd_plan(args: argparse.Namespace) -> int:
         return 1
 
     # Parse include/exclude lists
-    include_ids = set(args.include.split(",")) if args.include else None
-    exclude_ids = set(args.exclude.split(",")) if args.exclude else set()
+    include_ids = _split_control_ids(args.include) if args.include else None
+    exclude_ids = _split_control_ids(args.exclude) if args.exclude else set()
 
     # --profile narrows the plan to the controls the named audit profile selects.
     profile = getattr(args, "profile", None)
     if profile:
-        profile_ids = _resolve_profile_ids(profile, config, load_controls_from_effective(config))
+        try:
+            controls = load_controls_from_effective(config)
+        except AuthorityViolation as e:
+            logger.error(f"Failed to load framework: {e}")
+            return 1
+        profile_ids = _resolve_profile_ids(profile, config, controls)
         if profile_ids is None:
             return 1
         include_ids = profile_ids if include_ids is None else include_ids & profile_ids
@@ -553,7 +604,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if filters:
         logger.info(f"Filters: {', '.join(f'{f.field}{f.operator}{f.value}' for f in filters)}")
     if args.include:
-        logger.info(f"Include: {', '.join(sorted(set(args.include.split(','))))}")
+        logger.info(f"Include: {', '.join(sorted(_split_control_ids(args.include)))}")
     if exclude_ids:
         logger.info(f"Exclude: {', '.join(sorted(exclude_ids))}")
 
@@ -669,7 +720,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Explain where project claims and operator configuration live; writes nothing."""
     from darnit.config.operator.loader import default_config_path
 
-    repo_path = Path(args.repo_path).resolve()
+    repo_path = _resolve_repo_path(args.repo_path)
+    if repo_path is None:
+        return 1
     if args.framework:
         framework = args.framework
     else:
@@ -1115,9 +1168,6 @@ def cmd_install(args: argparse.Namespace) -> int:
                 logger.error(f"Invalid JSON in settings file: {settings_path}: {e}")
                 return 1
 
-            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
-            shutil.copy2(settings_path, backup_path)
-
         mcp_servers = config.setdefault("mcpServers", {})
 
         if "darnit" in mcp_servers and not args.force:
@@ -1125,6 +1175,10 @@ def cmd_install(args: argparse.Namespace) -> int:
             if response not in {"y", "yes"}:
                 logger.info("Install cancelled.")
                 return 1
+
+        if settings_path.exists():
+            backup_path = settings_path.with_suffix(settings_path.suffix + ".bak")
+            shutil.copy2(settings_path, backup_path)
 
         mcp_servers["darnit"] = darnit_entry
 
@@ -1196,6 +1250,9 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
         elif not applied:
             if "template_error" in result.get("details", {}):
                 body.append(f"error: {result.get('message', '')}")
+            elif result.get("success") is False and result.get("message"):
+                # Such as "confirmation required: <key>", as the apply says it (#1227).
+                body.append(f"not done: {result['message']}")
             for item in result.get("plan", []):
                 for change in item["file_changes"]:
                     if change["action"] == "none":
@@ -1220,8 +1277,20 @@ def _remediation_lines(results: list[dict], applied: bool) -> list[str]:
             ]
             if not result.get("success") and not result.get("needs_approval"):
                 body.append(f"not done: {result.get('message', '')}")
+        # A manual remediation reports its steps (framework-design.md 15.4; #1227).
+        body += [f"manual: {step}" for step in _manual_steps(result)]
         lines += [f"    {_ascii(line)}" for line in body]
     return lines
+
+
+def _manual_steps(result: dict) -> list[str]:
+    """The steps of a result's ``manual`` remediation handlers, in order."""
+    return [
+        str(step)
+        for handler in (result.get("details") or {}).get("handlers", [])
+        if handler.get("handler") == "manual"
+        for step in (handler.get("evidence") or {}).get("verification_steps", [])
+    ]
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -1239,6 +1308,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     from darnit.agent.graph import audit, collect_context, remediate, route
     from darnit.agent.state import AuditState
     from darnit.config.merger import load_effective_config_auto
+    from darnit.core.composition import CompositionError
 
     repo_path = str(Path(args.repo_path).resolve())
 
@@ -1257,7 +1327,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         framework_name = load_effective_config_auto(
             framework_name=args.framework, operator=operator_config.config
         ).framework_name
-    except (ValueError, FileNotFoundError) as e:
+    except (ValueError, FileNotFoundError, CompositionError) as e:
         logger.error(f"Failed to load framework {args.framework!r}: {e}")
         return 1
 
@@ -1267,6 +1337,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         feedback_mode = "interactive" if sys.stdin.isatty() else "noninteractive"
 
     print("\nDarnit run")
+    print(f"  Run mode   : {DETERMINISTIC_TEST_LABEL}")
+    print(f"               {SUPPORTED_SURFACES_HINT}")
     print(f"  Repository : {repo_path}")
     print(f"  Feedback   : {feedback_mode}")
     print(f"  Trust      : {format_trust(trust)}")
@@ -1343,12 +1415,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     passed = len([r for r in check_results if r.get("status") == "PASS"])
     failed = len([r for r in check_results if r.get("status") == "FAIL"])
     warned = len([r for r in check_results if r.get("status") == "WARN"])
+    pending_results = len([r for r in check_results if r.get("status") == "PENDING"])
+    errored = len([r for r in check_results if r.get("status") == "ERROR"])
+    not_applicable = len([r for r in check_results if r.get("status") == "N/A"])
 
     print("Run complete.")
-    print(f"  Total  : {total}")
-    print(f"  Passed : {passed}")
-    print(f"  Failed : {failed}")
-    print(f"  Warned : {warned}")
+    print(f"  Total   : {total}")
+    print(f"  Passed  : {passed}")
+    print(f"  Failed  : {failed}")
+    print(f"  Warned  : {warned}")
+    print(f"  Pending : {pending_results}")
+    print(f"  Errored : {errored}")
+    print(f"  N/A     : {not_applicable}")
 
     if final_state.remediation_results:
         if args.apply:
@@ -1387,9 +1465,10 @@ def cmd_harness(args: argparse.Namespace) -> int:
     """Run the harness: end-to-end audit with in-band LLM dispatch.
 
     Feature 026. Non-interactive by default; consumes the configured
-    provider's API key (ANTHROPIC_API_KEY, or OPENAI_API_KEY; #764)
-    from env; dispatches LLM steps via PydanticAILLMStep; produces a
-    Markdown or JSON report; exits with a documented code.
+    provider's API key (ANTHROPIC_API_KEY, or OPENAI_API_KEY; #764) from
+    env (or pings [llm] base_url for local/OpenAI-compatible endpoints);
+    dispatches LLM steps via PydanticAILLMStep; produces a Markdown or
+    JSON report; exits with a documented code.
     """
     import asyncio
     import sys
@@ -1574,6 +1653,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     try:
         from darnit.server import create_server
+        from darnit.server.stdin_isolation import isolate_stdin
     except ImportError:
         logger.error("MCP server dependencies not installed. Run: pip install mcp")
         return 1
@@ -1597,6 +1677,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         try:
             server = create_server(config_path, **launch)
             logger.info(f"Starting MCP server from {config_path}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1641,6 +1722,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 return 1
             server = create_server(str(framework_path), **launch)
             logger.info(f"Starting MCP server with framework: {framework_name}")
+            isolate_stdin()
             server.run()
             return 0
         except Exception as e:
@@ -1648,7 +1730,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 1
 
 
-_ENV_REFERENCE = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$")
+_ENV_REFERENCE = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$")
 _SECRET_KEY = re.compile(r"(?i)secret|token|password|passwd|credential|key")
 
 
@@ -1657,7 +1739,7 @@ def _redact_operator_settings(data: dict) -> dict:
 
     def env_name(value: object) -> str:
         match = _ENV_REFERENCE.match(str(value))
-        return f"${match.group(1)}" if match else "[redacted]"
+        return f"${match.group(1) or match.group(2)}" if match else "[redacted]"
 
     redacted = dict(data)
     redacted["mcp_servers"] = {
@@ -1782,30 +1864,6 @@ def cmd_config_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
-# Helpers
-
-
-def _detect_default_branch(repo_path: Path) -> str:
-    """Detect the default branch name."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-        if result.returncode == 0:
-            # refs/remotes/origin/main -> main
-            return result.stdout.strip().split("/")[-1]
-    except (subprocess.SubprocessError, FileNotFoundError):
-        pass
-
-    return "main"
-
-
 # Main Entry Point
 
 
@@ -1890,10 +1948,13 @@ def create_parser() -> argparse.ArgumentParser:
     # audit command (debug)
     audit_parser = subparsers.add_parser(
         "audit",
-        help="[Debug] Run audit without LLM",
-        description="Run compliance audit in terminal mode. NOTE: This runs without LLM "
-                    "consultation - checks requiring analysis will return WARN/inconclusive. "
-                    "For full capabilities, use 'darnit serve' with an MCP client.",
+        help="[Test] Run checks without model judgments (not a compliance result)",
+        description="Development/test tool: run controls against a repository to test "
+                    "handlers, passes, and controls. Model judgments are not resolved, so "
+                    "checks that need one stay pending. The output is labeled run_mode "
+                    f"'{DETERMINISTIC_TEST_RUN_MODE}' and is not a compliance result: it never "
+                    "reports a level as compliant and produces no attestation. "
+                    + SUPPORTED_SURFACES_HINT,
     )
     audit_parser.add_argument(
         "repo_path",
@@ -2027,14 +2088,15 @@ def create_parser() -> argparse.ArgumentParser:
     list_parser = subparsers.add_parser("list", help="List available frameworks")
     list_parser.set_defaults(func=cmd_list)
 
-    # run command (agentic)
+    # run command (development/test)
     run_parser = subparsers.add_parser(
         "run",
-        help="Run full agentic workflow (LLM-powered)",
-        description="Run the full autonomous compliance pipeline. "
-                    "Loads project context, runs all checks, collects context, "
-                    "and remediates failures (previewed unless --apply is given). "
-                    "Requires an LLM API key.",
+        help="[Test] Run the audit, context, and remediation workflow without model judgments",
+        description="Development/test tool: run the audit -> collect context -> remediate "
+                    "workflow (remediation is previewed unless --apply is given). Model "
+                    "judgments are not resolved, so checks that need one stay pending and "
+                    "the output is not a compliance result. "
+                    + SUPPORTED_SURFACES_HINT,
     )
     run_parser.add_argument(
         "repo_path",
@@ -2072,7 +2134,9 @@ def create_parser() -> argparse.ArgumentParser:
         description=(
             "End-to-end audit driver with in-band LLM dispatch. Reads "
             'ANTHROPIC_API_KEY (or OPENAI_API_KEY with [llm] provider = "openai" '
-            "in operator configuration) from env; dispatches LLM steps itself so "
+            "in operator configuration) from env, or uses an operator-configured "
+            "[llm] base_url for local/OpenAI-compatible endpoints without requiring "
+            "an API key; dispatches LLM steps itself so "
             "no control ends up awaiting a model judgment in the report. Non-interactive; "
             "batch answers via --answers or auto-discovered .project/project.yaml."
         ),

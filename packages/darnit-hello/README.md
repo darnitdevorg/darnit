@@ -23,15 +23,17 @@ src/darnit_hello/
 
 ```bash
 # From a darnit checkout
-pip install -e packages/darnit-hello
+uv sync
 
 # Confirm darnit discovers it
-darnit plan --framework hello
+uv run darnit plan --framework hello
 # → HELLO-01.01: ReadmeExists
 
 # Run the audit
-darnit audit --framework hello
+uv run darnit audit --framework hello
 ```
+
+Use `uv` here rather than `pip install -e packages/darnit-hello`. Plain `pip` installs the released `darnit-core` from PyPI instead of the one in your checkout, and until 0.2.0 is out darnit then finds no implementation for `hello`. `uv sync` installs both from the checkout.
 
 The audit reports `FAIL` if the repository has no top-level README. If it finds one, it reports `WARN` so a reviewer can check the contents.
 
@@ -44,7 +46,7 @@ The audit reports `FAIL` if the repository has no top-level README. If it finds 
 
 ## Where to go next
 
-`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first. Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
+`darnit-hello` is the plugin template: deliberately the smallest plugin that the framework will discover, audit, and report against. Read this one first. Before writing custom checks, read the [Control Conclusion Guide](https://github.com/darnitdevorg/darnit/blob/main/docs/HANDLER_AUTHORING.md#8-how-control-results-are-concluded) in `docs/HANDLER_AUTHORING.md` (covering handler outcomes, step ceilings, corpus promotions, empty scans, `when`-gated `N/A`, and keeping audits read-only). Once you understand the entry-point + ComplianceImplementation surface, look at `darnit-amber` and `darnit-gittuf` for custom step types registered in `register_handlers()`, and `darnit-baseline` for a full framework. (`darnit-testchecks` is a test-only plugin, not a template.)
 
 ## License
 

@@ -86,7 +86,7 @@ class ScannedFile:
     """A file the discovery pipeline will parse.
 
     ``path`` is an absolute filesystem path. ``relpath`` is the path relative
-    to the repository root used for display in findings. ``language`` is the
+    to the repository root, with forward slashes for display in findings. ``language`` is the
     tree-sitter grammar name returned by ``parsing.detect_language_from_path``.
     """
 
@@ -178,9 +178,9 @@ def walk_repo(
                 logger.debug("skipping %s: resolves outside the repository", fpath)
                 continue
             try:
-                relpath = str(fpath.relative_to(root))
+                relpath = fpath.relative_to(root).as_posix()
             except ValueError:
-                relpath = str(fpath)
+                relpath = fpath.as_posix()
             try:
                 size = fpath.stat().st_size
             except OSError:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import tomllib
 from pathlib import Path
@@ -29,8 +30,10 @@ class TestAdd:
 
         data = tomllib.loads(config.read_text(encoding="utf-8"))
         assert data == {"schema_version": 1, "trust": {"repos": ["github.com/example/own"]}}
-        assert stat.S_IMODE(config.stat().st_mode) == 0o600
-        assert stat.S_IMODE(config.parent.stat().st_mode) == 0o700
+        if os.name != "nt":
+            assert stat.S_IMODE(config.stat().st_mode) == 0o600
+        expected_directory_mode = 0o777 if os.name == "nt" else 0o700
+        assert stat.S_IMODE(config.parent.stat().st_mode) == expected_directory_mode
 
     def test_default_location_is_the_resolved_operator_config(self, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setattr(loader, "user_config_dir", lambda: tmp_path / "xdg" / "darnit")
