@@ -734,5 +734,126 @@ class TestLlmEnhancePropagation:
             assert "llm_enhance" not in handlers[0]
 
 
+class TestInRepoSymlinkWrites:
+    """Regression tests for in-repository symlink targets (#1286)."""
+
+    def _init_git_repo(self, path):
+        import subprocess
+
+        subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=path, check=True)
+
+    def test_modify_through_in_repo_symlink_keeps_link_and_updates_target(self, tmp_path):
+        import subprocess
+
+        from darnit.remediation.executor import FileChange, content_digest
+
+        self._init_git_repo(tmp_path)
+        target = tmp_path / "docs" / "THREAT_MODEL.md"
+        target.parent.mkdir()
+        target.write_text("old content\n", encoding="utf-8")
+        link = tmp_path / "THREAT_MODEL.md"
+        link.symlink_to("docs/THREAT_MODEL.md")
+        subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+        executor = RemediationExecutor(local_path=str(tmp_path), owner="testorg", repo="testrepo")
+        change = FileChange(
+            path="THREAT_MODEL.md",
+            action="modify",
+            content="new content\n",
+            before_digest=content_digest(b"old content\n"),
+        )
+        applied = executor._write(change)
+
+        assert applied.path == "docs/THREAT_MODEL.md"
+        assert link.is_symlink()
+        assert target.read_text(encoding="utf-8") == "new content\n"
+
+    def test_planned_write_reports_symlink_target_path(self, tmp_path):
+        import subprocess
+
+        from darnit.remediation.executor import FileChange, content_digest
+
+        self._init_git_repo(tmp_path)
+        target = tmp_path / "docs" / "THREAT_MODEL.md"
+        target.parent.mkdir()
+        target.write_text("old content\n", encoding="utf-8")
+        link = tmp_path / "THREAT_MODEL.md"
+        link.symlink_to("docs/THREAT_MODEL.md")
+        subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+        executor = RemediationExecutor(local_path=str(tmp_path), owner="testorg", repo="testrepo")
+        planned = executor._planned_write(
+            FileChange(
+                path="THREAT_MODEL.md",
+                action="modify",
+                content="new content\n",
+                before_digest=content_digest(b"old content\n"),
+            )
+        )
+        assert planned.path == "docs/THREAT_MODEL.md"
+        assert planned.action == "modify"
+
+    def test_uncommitted_target_change_detected_through_symlink(self, tmp_path):
+        import subprocess
+
+        from darnit.remediation.executor import FileChange, content_digest
+
+        self._init_git_repo(tmp_path)
+        target = tmp_path / "docs" / "THREAT_MODEL.md"
+        target.parent.mkdir()
+        target.write_text("old content\n", encoding="utf-8")
+        link = tmp_path / "THREAT_MODEL.md"
+        link.symlink_to("docs/THREAT_MODEL.md")
+        subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp_path, check=True)
+
+        target.write_text("user edit\n", encoding="utf-8")
+        executor = RemediationExecutor(local_path=str(tmp_path), owner="testorg", repo="testrepo")
+        planned = executor._planned_write(
+            FileChange(
+                path="THREAT_MODEL.md",
+                action="modify",
+                content="new content\n",
+                before_digest=content_digest(b"old content\n"),
+            )
+        )
+        assert planned.action == "none"
+        assert planned.reason == "user_changes_present"
+        assert planned.path == "docs/THREAT_MODEL.md"
+
+    def test_symlink_outside_repo_is_refused(self, tmp_path):
+        from darnit.remediation.executor import FileChange, WriteRefused
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        self._init_git_repo(repo)
+        outside = tmp_path / "outside.md"
+        outside.write_text("secret\n", encoding="utf-8")
+        (repo / "link.md").symlink_to(outside)
+
+        executor = RemediationExecutor(local_path=str(repo), owner="testorg", repo="testrepo")
+        with pytest.raises(WriteRefused, match="outside the repository"):
+            executor._write(FileChange(path="link.md", action="create", content="bad\n"))
+
+    def test_dangling_symlink_is_refused_for_create(self, tmp_path):
+        import subprocess
+
+        from darnit.remediation.executor import FileChange, WriteRefused
+
+        self._init_git_repo(tmp_path)
+        (tmp_path / "dangling.md").symlink_to("missing.md")
+        subprocess.run(["git", "add", "dangling.md"], cwd=tmp_path, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "add dangling symlink"], cwd=tmp_path, check=True)
+
+        executor = RemediationExecutor(local_path=str(tmp_path), owner="testorg", repo="testrepo")
+        with pytest.raises(WriteRefused, match="exists"):
+            executor._write(FileChange(path="dangling.md", action="create", content="new\n"))
+        assert not (tmp_path / "missing.md").exists()
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

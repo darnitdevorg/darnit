@@ -797,6 +797,27 @@ class RemediationExecutor:
         except OSError:
             return False
 
+    def _resolve_target(self, path: str) -> tuple[str, str, str]:
+        """Resolve ``path`` inside the repository, following symlinks (#1286).
+
+        Returns ``(root, target_path, full_path)`` where ``target_path`` is
+        POSIX-style and relative to ``root``. A dangling symlink keeps its
+        unresolved path so ``create`` refuses it via ``os.path.lexists``
+        instead of creating the missing target.
+
+        Raises:
+            WriteRefused: ``path`` resolves outside the repository.
+        """
+        root = os.path.realpath(self.local_path)
+        full_path = os.path.join(root, path)
+        if not within_repository(root, full_path):
+            raise WriteRefused(f"{path} resolves outside the repository")
+        resolved = os.path.realpath(full_path)
+        if os.path.islink(full_path) and not os.path.exists(resolved):
+            return root, path, full_path
+        rel = os.path.relpath(resolved, root).replace(os.sep, "/")
+        return root, rel, resolved
+
     def _planned_write(self, change: FileChange) -> FileChange:
         """``change`` as :meth:`_write` would apply it, by the same read-only checks (FR-011, FR-021).
 
@@ -805,14 +826,21 @@ class RemediationExecutor:
         ignores comes back with ``ignored = True``.
 
         Raises:
-            WriteRefused: the target's git state cannot be read.
+            WriteRefused: the target is outside the repository or its git
+                state cannot be read.
         """
         if not change.changes:
             return change
-        user_changes, ignored = self._vcs_state(change.path)
+        _, target_path, _ = self._resolve_target(change.path)
+        user_changes, ignored = self._vcs_state(target_path)
         if user_changes:
-            return FileChange(path=change.path, action="none", reason="user_changes_present")
-        return change.model_copy(update={"ignored": True}) if ignored else change
+            return FileChange(path=target_path, action="none", reason="user_changes_present")
+        updates: dict[str, Any] = {}
+        if target_path != change.path:
+            updates["path"] = target_path
+        if ignored:
+            updates["ignored"] = True
+        return change.model_copy(update=updates) if updates else change
 
     def _claim_path(self, control_id: str, change: FileChange, mode: str) -> FileChange:
         """One creation per path in a run: later controls see who creates it (#755).
@@ -854,32 +882,34 @@ class RemediationExecutor:
         if not change.changes:
             return change
         assert change.content is not None
-        root = os.path.realpath(self.local_path)
-        full_path = os.path.join(root, change.path)
-        if not within_repository(root, full_path):
-            raise WriteRefused(f"{change.path} resolves outside the repository")
-        user_changes, ignored = self._vcs_state(change.path)
+        _, target_path, full_path = self._resolve_target(change.path)
+        user_changes, ignored = self._vcs_state(target_path)
         if user_changes:
-            return FileChange(path=change.path, action="none", reason="user_changes_present")
+            return FileChange(path=target_path, action="none", reason="user_changes_present")
         if change.action == "create" and os.path.lexists(full_path):
-            raise WriteRefused(f"{change.path} exists; it was planned as a new file")
+            raise WriteRefused(f"{target_path} exists; it was planned as a new file")
         if change.action == "modify":
             try:
                 with open(full_path, "rb") as f:
                     current = f.read()
             except OSError as e:
-                raise WriteRefused(f"{change.path} cannot be read: {e}") from e
+                raise WriteRefused(f"{target_path} cannot be read: {e}") from e
             if content_digest(current) != change.before_digest:
-                raise WriteRefused(f"{change.path} changed since it was planned")
+                raise WriteRefused(f"{target_path} changed since it was planned")
 
         repository, run_id = self._ensure_run()
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
         _write_bytes_atomic(full_path, change.content.encode("utf-8"))
-        manifest.record_file(repository, run_id, change.path, change.after_digest or "", checkout=self.local_path)
+        manifest.record_file(repository, run_id, target_path, change.after_digest or "", checkout=self.local_path)
         from darnit.core.utils import clear_dir_entries_cache
 
         clear_dir_entries_cache()
-        return change.model_copy(update={"ignored": True}) if ignored else change
+        updates: dict[str, Any] = {}
+        if target_path != change.path:
+            updates["path"] = target_path
+        if ignored:
+            updates["ignored"] = True
+        return change.model_copy(update=updates) if updates else change
 
     def amend_created(self, created: FileChange, content: str) -> FileChange:
         """Replace the content of a file this run created, through the single writer (framework-design 4.3).
