@@ -14,7 +14,22 @@ import sys
 
 import pytest
 
-from darnit.sieve.mcp_trust import verify
+from darnit.sieve.mcp_trust import _extract_repo_ref, verify
+
+
+@pytest.mark.parametrize(
+    ("publisher", "expected"),
+    [
+        ("https://github.com/example/repo", "example/repo"),
+        ("example/repo", "example/repo"),
+        ("https://github.com/example", None),
+        ("example", None),
+        ("http://github.com/example/repo", None),
+        ("https://example.com/example/repo", None),
+    ],
+)
+def test_extract_repo_ref_accepts_only_github_https_urls_or_bare_names(publisher, expected):
+    assert _extract_repo_ref(publisher) == expected
 
 
 def _has_sigstore() -> bool:
