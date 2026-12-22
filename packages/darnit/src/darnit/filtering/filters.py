@@ -215,10 +215,8 @@ def matches_filter(control: Any, f: ControlFilter) -> bool:
             parts = control.control_id.split("-")
             if len(parts) >= 2:
                 domain = parts[1]
-        if f.operator == "=":
-            return domain == f.value
-        elif f.operator == "!=":
-            return domain != f.value
+        if f.operator in ("=", "!="):
+            return compare(domain, f.operator, f.value)
         return False
 
     elif f.field == "tags":
