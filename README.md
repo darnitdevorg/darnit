@@ -429,8 +429,9 @@ You can create your own compliance framework by:
 2. **Define your framework in TOML** (`my-framework.toml`):
 
 ```toml
-[framework]
+[metadata]
 name = "my-framework"
+display_name = "My Framework"
 version = "1.0.0"
 
 [mcp]
@@ -444,7 +445,7 @@ description = "Run compliance audit"
 [controls."MY-01.01"]
 name = "MyFirstControl"
 description = "Description of the control"
-level = 1
+tags = { level = 1 }
 ```
 
 3. **Configure Claude Code to use your framework**:
@@ -467,7 +468,6 @@ The MCP server respects these environment variables:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GITHUB_TOKEN` | GitHub API token for repo checks | From `gh auth` |
-| `DARNIT_LOG_LEVEL` | Logging level (DEBUG, INFO, WARN) | INFO |
 
 ### Audit Cache Lifetime
 
