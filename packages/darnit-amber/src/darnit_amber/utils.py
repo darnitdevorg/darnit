@@ -138,6 +138,50 @@ def amber_record(directory: Path) -> Path:
     return keyless if keyless.exists() else directory / AMBER_FILE
 
 
+def validate_run_statement(statement: Any) -> dict[str, Any]:
+    """Validate that ``statement`` matches the expected amber run v1 in-toto shape."""
+    if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
+        raise RunError(f"statement does not carry a {PREDICATE_TYPE} predicateType")
+
+    subject = statement.get("subject")
+    if not isinstance(subject, list) or not subject or not all(isinstance(item, dict) for item in subject):
+        raise RunError("statement subject must be a non-empty list of objects")
+    digest = subject[0].get("digest")
+    if digest is not None and not isinstance(digest, dict):
+        raise RunError("statement subject[0].digest must be an object")
+
+    predicate = statement.get("predicate")
+    if not isinstance(predicate, dict):
+        raise RunError("statement predicate must be an object")
+
+    witness = predicate.get("witness")
+    if (
+        not isinstance(witness, dict)
+        or not isinstance(witness.get("payload_sha256"), str)
+        or not witness["payload_sha256"]
+    ):
+        raise RunError("statement predicate.witness.payload_sha256 must be a non-empty string")
+
+    if not isinstance(predicate.get("command"), str):
+        raise RunError("statement predicate.command must be a string")
+
+    runner = predicate.get("runner")
+    if not isinstance(runner, list) or not all(isinstance(item, str) for item in runner):
+        raise RunError("statement predicate.runner must be a list of strings")
+
+    if not isinstance(predicate.get("outputs"), dict):
+        raise RunError("statement predicate.outputs must be an object")
+
+    if not isinstance(predicate.get("signing"), dict):
+        raise RunError("statement predicate.signing must be an object")
+
+    environment = predicate.get("environment")
+    if environment is not None and not isinstance(environment, dict):
+        raise RunError("statement predicate.environment must be an object or null")
+
+    return statement
+
+
 def read_run(bundle: Path, run_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """A stored run: amber's statement, the envelope that carries it, and Witness's envelope."""
     try:
@@ -152,6 +196,10 @@ def read_run(bundle: Path, run_id: str) -> tuple[dict[str, Any], dict[str, Any],
 
     if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
         raise RunError(f"run {run_id} does not carry a {PREDICATE_TYPE} statement")
+    try:
+        validate_run_statement(statement)
+    except RunError as e:
+        raise RunError(f"run {run_id} has invalid statement: {e}") from e
     return statement, envelope, witness_envelope
 
 

@@ -74,6 +74,14 @@ def discover_implementations() -> dict[str, ComplianceImplementation]:
             impl = register_func()
 
             if isinstance(impl, ComplianceImplementation):
+                # Lookups use impl.name; the allow-list and framework TOML lookup use ep.name.
+                if impl.name != ep.name:
+                    logger.warning(
+                        f"Entry point {ep.name} returned an implementation named {impl.name!r}; "
+                        f"darnit finds its framework and handlers only when the two names are equal"
+                    )
+                if impl.name in _implementations:
+                    logger.warning(f"Entry point {ep.name} replaces the implementation already named {impl.name!r}")
                 _implementations[impl.name] = impl
                 packages.add(ep.module.partition(".")[0])
                 logger.info(f"Discovered implementation: {impl.name} v{impl.version}")

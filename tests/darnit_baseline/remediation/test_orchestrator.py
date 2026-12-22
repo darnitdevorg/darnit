@@ -632,3 +632,183 @@ def test_fenced_json_omits_file_contents(
     assert plan_fc[0]["path"] == "GOVERNANCE.md"
     assert plan_fc[0]["action"] == "create"
     assert plan_fc[0]["after_digest"] == fc.after_digest
+
+
+# ---------------------------------------------------------
+# Regression: scheduled_paths respects preflight (#1222)
+# ---------------------------------------------------------
+
+
+@patch("darnit_baseline.remediation.orchestrator._get_framework_config")
+@patch("darnit.core.audit_cache.read_audit_cache")
+@patch("darnit_baseline.remediation.orchestrator._preflight_context_check")
+@patch("darnit_baseline.remediation.orchestrator._apply_control_remediation")
+def test_preflight_blocked_control_paths_excluded_from_scheduled_paths(
+    mock_apply,
+    mock_preflight,
+    mock_read_cache,
+    mock_get_framework,
+    temp_git_repo,
+):
+    """Preflight-blocked controls must not contribute their ``file_create``
+    paths to ``scheduled_paths``.
+
+    Downstream the scan uses ``scheduled_paths`` to treat about-to-be-written
+    files as present, so a leaked path makes templates (SUPPORT.md's
+    ``scan.security_policy_link``, the Security Assessment doc's
+    ``scan.security_policy_link_from_docs``) emit links to files the same
+    run has already decided to skip for missing confirmation (#1222).
+    """
+    # Two remediable controls: one ready, one blocked by the preflight.
+    framework = FrameworkConfig(
+        metadata=FrameworkMetadata(name="Test", display_name="Test", version="1.0"),
+        controls={
+            "C-READY": ControlConfig(
+                name="Ready control",
+                description="Writes SUPPORT.md",
+                level=1,
+                passes=[],
+                remediation=RemediationConfig(
+                    type="declarative",
+                    strategy="first_match",
+                    handlers=[HandlerInvocation(handler="file_create", path="SUPPORT.md", template="t")],
+                ),
+            ),
+            "C-BLOCKED": ControlConfig(
+                name="Blocked control",
+                description="Writes SECURITY.md",
+                level=1,
+                passes=[],
+                remediation=RemediationConfig(
+                    type="declarative",
+                    strategy="first_match",
+                    handlers=[HandlerInvocation(handler="file_create", path="SECURITY.md", template="t")],
+                ),
+            ),
+        },
+        templates={"t": TemplateConfig(content="unused in this test\n")},
+    )
+    mock_get_framework.return_value = framework
+
+    mock_read_cache.return_value = {
+        "results": [
+            {"id": "C-READY", "status": "FAIL"},
+            {"id": "C-BLOCKED", "status": "FAIL"},
+        ]
+    }
+
+    # Preflight blocks C-BLOCKED for a missing context key.
+    mock_preflight.return_value = (
+        False,
+        {
+            "missing_context": ["security_contact"],
+            "key_to_controls": {"security_contact": ["C-BLOCKED"]},
+            "prompts": ["Please confirm security_contact."],
+            "auto_detected": {},
+            "candidates": {},
+        },
+    )
+
+    # Spy: record the scheduled_paths each per-control invocation sees.
+    seen_paths: list[set[str]] = []
+
+    def record(control_id, **kwargs):
+        seen_paths.append(set(kwargs.get("scheduled_paths") or ()))
+        return {
+            "control_id": control_id,
+            "status": "would_apply",
+            "description": control_id,
+            "controls": [control_id],
+            "plan": [],
+        }
+
+    mock_apply.side_effect = record
+
+    remediate_audit_findings(
+        local_path=str(temp_git_repo),
+        owner="test-owner",
+        repo="test-repo",
+        dry_run=True,
+    )
+
+    assert seen_paths, "Expected _apply_control_remediation to be invoked at least once"
+    scheduled = seen_paths[0]
+    assert "SUPPORT.md" in scheduled, (
+        "Ready control's file_create path should be scheduled: "
+        f"got {scheduled!r}"
+    )
+    assert "SECURITY.md" not in scheduled, (
+        "Preflight-blocked control's file_create path must not be scheduled "
+        f"(#1222): got {scheduled!r}"
+    )
+    # Every per-control invocation sees the same scheduled_paths set the
+    # orchestrator computed once; make sure the leak doesn't reappear later.
+    for later in seen_paths[1:]:
+        assert "SECURITY.md" not in later, (
+            f"Blocked path leaked in a later invocation: {later!r}"
+        )
+
+# ---------------------------------------------------------
+# Regression: templates waiting on confirmation (#1222)
+# ---------------------------------------------------------
+
+
+class _Resolved:
+    """Stand-in for ``ResolvedContext`` with fixed usable and unusable keys."""
+
+    def __init__(self, usable=None, unusable=()):
+        self.definitions = {}
+        self._usable = dict(usable or {})
+        self._unusable = list(unusable)
+
+    def usable(self):
+        return dict(self._usable)
+
+    def unusable_keys(self):
+        return list(self._unusable)
+
+
+def test_template_context_keys_finds_attribute_and_item_reads():
+    from darnit_baseline.remediation.orchestrator import _template_context_keys
+
+    content = (
+        "<% if context.security_contact %>mail << context.security_contact >><% endif %>\n"
+        "<< context['maintainers'] >> << scan.security_policy_link >> << project.name >>\n"
+    )
+    assert _template_context_keys(content) == {"security_contact", "maintainers"}
+
+
+def test_template_context_keys_ignores_broken_template():
+    from darnit_baseline.remediation.orchestrator import _template_context_keys
+
+    assert _template_context_keys("<% if %>") == set()
+
+
+@pytest.mark.parametrize(
+    "usable, expected",
+    [
+        ({}, {"SUPPORT.md"}),
+        ({"security_contact": "security@acme.example"}, {"SUPPORT.md", "SECURITY.md"}),
+    ],
+    ids=["contact-unconfirmed", "contact-confirmed"],
+)
+def test_security_md_scheduled_only_when_contact_is_usable(temp_git_repo, usable, expected):
+    """The shipped SECURITY.md template reads ``context.security_contact``.
+
+    Without a usable contact it stops with "confirmation required" when it
+    renders, so SECURITY.md must not be scheduled and SUPPORT.md must not
+    link it (#1222). With a confirmed contact it is written and scheduled.
+    """
+    from darnit_baseline.remediation.orchestrator import (
+        _get_framework_config,
+        _reads_unconfirmed_context,
+        _scheduled_file_create_paths,
+    )
+
+    framework = _get_framework_config()
+    resolved = _Resolved(usable=usable, unusable=[] if usable else ["security_contact"])
+    with patch("darnit.context.auto_detect.collect_auto_context", return_value={}):
+        uncertain = _reads_unconfirmed_context(framework, str(temp_git_repo), "acme", "widget", resolved)
+
+    scheduled = _scheduled_file_create_paths(framework, ["OSPS-VM-02.01", "OSPS-DO-03.01"], uncertain=uncertain)
+    assert scheduled & {"SUPPORT.md", "SECURITY.md"} == expected

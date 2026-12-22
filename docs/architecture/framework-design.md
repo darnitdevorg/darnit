@@ -100,6 +100,8 @@ A composite also takes the `[templates]` and `[context]` definitions of every so
 - A context key's `affects` lists SHALL be combined.
 - A source's `file =` template SHALL be read from the source's folder.
 
+Reloading a composite in the same process SHALL pick up changes to its direct and nested source TOMLs and inherited template files, even when the composite's own TOML is unchanged.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:
@@ -1300,8 +1302,8 @@ Variable substitution SHALL apply identically to both inline `content` and file-
 
 **Variable Resolution**: `$OWNER`, `$REPO`, and `$BRANCH` MUST be resolved
 using `detect_repo_from_git()` from `darnit.core.utils` — the canonical repo
-identity detector. This function prefers the `upstream` git remote over
-`origin` so that audits on forks evaluate the upstream project. No other
+identity detector. This function checks the `origin` git remote before
+`upstream`, so a fork's checkout is identified as the fork (#344). No other
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
@@ -1595,6 +1597,10 @@ All control definitions MUST originate from the framework TOML and be loaded by 
 #### Scenario: Plugin lacks a required member
 - **WHEN** an object returned by a `darnit.implementations` entry point has no `get_framework_config_path`
 - **THEN** discovery MUST NOT register it as an implementation
+
+#### Scenario: Implementation name differs from its entry point name
+- **WHEN** an implementation's `name` is not its `darnit.implementations` entry point name, or a second entry point returns an implementation with a name already discovered
+- **THEN** discovery SHALL log a warning naming both, and register the implementation under its `name` as before
 
 #### Scenario: Plugin extends checking with custom handler
 - **WHEN** a plugin needs custom checking logic beyond built-in pass types
@@ -1890,6 +1896,7 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 - **Tool parameters that are judgment values** have no default. An omitted parameter is taken from confirmed context only; otherwise the tool writes nothing and reports `confirmation required: <key>` (for example `remediate_community_spec`, whose parameters map to the CSL `csl_*` keys).
 - **Attestations** carry no context values.
 - **Detection helpers** (`collect_auto_context`) return canonical key names, drop a detection of any key its definition marks as a judgment key, and overlay only usable values.
+- **Platform** (`platform`) is the audited repository's host: the host of the repository the operator or caller named (`--repo`, the MCP tools' `owner`/`repo`/`host`), otherwise the host of the remote the owner and name come from (`origin` before `upstream`). Another remote never decides it, so a GitHub fork with a GitLab `upstream` is not exempted from its `platform = "github"` controls (#1272).
 
 #### Scenario: Unconfirmed security contact in a remediation template
 - **WHEN** a remediation template reads `<< context.security_contact | default('security@example.org') >>` and `security_contact` has no usable value
@@ -2120,6 +2127,11 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - **THEN** a mismatch on any supplied expectation SHALL be treated as a cache miss
 - **AND** a caller supplying none of them SHALL be unaffected
 - **AND** an envelope whose `version` differs from `CACHE_VERSION` SHALL be a miss, since an older envelope may hold a filtered audit
+
+#### Requirement: Unknown working-tree state is a cache miss
+- **WHEN** Git cannot determine the working-tree state, whether from a nonzero exit, timeout, or operating-system error
+- **THEN** the state SHALL remain unknown rather than being treated as dirty
+- **AND** a cache entry written with unknown state, or read while the state is unknown, SHALL be a cache miss
 
 #### Requirement: Remediation consumes cached audit results
 - **WHEN** `remediate_audit_findings()` is called
@@ -2591,7 +2603,7 @@ Every writer goes through the executor, the platform engine, and the run manifes
 | `remediate_community_spec` (darnit-csl) | `dry_run = True` by default; its README edit is a `FileChange` in the preview and the manifest; `approve` carries the digests of individually approved items (CSL-02.01 and CSL-03.01 are `safe = false` because they replace an existing document) |
 | `create_security_policy` | Writes through the executor and the manifest; keeps its explicit-create semantics |
 | `generate_threat_model` | Without `output_path`, returns the threat model and writes nothing. With `output_path`, the call is the request to write (explicit-create semantics, as for `create_security_policy`): the path must be repository-relative, without `..` or `.git` (normalized like a `FileChange` path) and inside the repository after `realpath`, else nothing is written. The files are written through the executor as `file_create` steps, recorded in the run manifest (so the git tools commit them), and the response names the run id. A missing file is created; an existing file is replaced only when git tracks it and it has no uncommitted changes, and is otherwise left as it is and reported |
-| `darnit run` | Previews by default; creates or changes files, or platform settings, only with `--apply` (FR-027). In an apply, platform changes follow the policy; under `prompt` with a terminal it asks on `/dev/tty`, otherwise the outcome is `needs_approval`. A plan item that requires individual approval (15.3) is shown on `/dev/tty` with its files (the full content of a created file; for a modified file, a unified diff of the current file against the resulting content, or the full resulting content when the current file cannot be read; never truncated, and escaped to printable ASCII, with lines split only at `\n`, every other line ending or separator (`\r`, form feed, `\x1c`, U+2028) shown escaped, and a missing final newline marked `\ No newline at end of file`, so a change only in whitespace or line endings is never an empty diff), commands, change sets, the reason it needs approval, and its `PlanItem.digest`, and runs only on the person's yes; with no terminal it ends as `needs_approval` |
+| `darnit run` | Previews by default; creates or changes files, or platform settings, only with `--apply` (FR-027). In an apply, platform changes follow the policy; under `prompt` with a terminal it asks on `/dev/tty`, otherwise the outcome is `needs_approval`. A plan item that requires individual approval (15.3) is shown on `/dev/tty` with its files (the full content of a created file; for a modified file, a unified diff of the current file against the resulting content, or the full resulting content when the current file cannot be read; never truncated, and escaped to printable ASCII, with lines split only at `\n`, every other line ending or separator (`\r`, form feed, `\x1c`, U+2028) shown escaped, and a missing final newline marked `\ No newline at end of file`, so a change only in whitespace or line endings is never an empty diff), commands, change sets, the reason it needs approval, and its `PlanItem.digest`, and runs only on the person's yes; with no terminal it ends as `needs_approval`. In preview and apply, its summary says why a control's remediation did nothing (`not done: confirmation required: <key>`) and lists the steps of each `manual` handler (15.4; #1227) |
 | Skills (`darnit-remediate`, `darnit-comply`) | Show the preview with before/after fields, impact notes, and digests; pass back only the digests the person approved; never pass `dry_run = false` as a substitute for approval. After an apply, `darnit-comply` follows 15.9; `darnit-audit` ends with the confirmation step of 15.9 |
 
 The `confirm_*` tools are unchanged; approvals are not confirmations. Audit results and the attestation predicate are unchanged.

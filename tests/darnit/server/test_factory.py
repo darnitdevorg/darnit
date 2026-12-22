@@ -1,7 +1,9 @@
 """Tests for darnit.server.factory module."""
 
 import asyncio
+import json
 import logging
+import subprocess
 import tomllib
 from importlib.resources import files
 from pathlib import Path
@@ -139,3 +141,189 @@ class TestShippedFrameworkTools:
             server = create_server(config_path)
         registered = {tool.name for tool in asyncio.run(server.list_tools())}
         assert declared <= registered, f"{name}: {sorted(declared - registered)} did not load\n{caplog.text}"
+
+
+def _run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def _call_tool_text(server, name: str, args: dict) -> str:
+    result = _run(server.call_tool(name, args))
+    content = result[0] if isinstance(result, tuple) else result
+    return content[0].text
+
+
+def _init_repo(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "--initial-branch=main", "-q"], cwd=path, check=True)
+    subprocess.run(["git", "remote", "add", "origin", "https://github.com/acme/demo.git"], cwd=path, check=True)
+    return path
+
+
+class TestServeTomlFrameworkPath:
+    """create_server(config_path) uses the given TOML file (framework-design 14.5)."""
+
+    def test_toml_only_framework_audit_list_and_confirm_work(self, tmp_path: Path, caplog) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        toml_path = tmp_path / "my-standard.toml"
+        toml_path.write_text(
+            """
+[metadata]
+name = "my-standard"
+display_name = "My Standard"
+version = "0.1.0"
+spec_version = "v1.0"
+
+[context.custom_flag]
+type = "boolean"
+prompt = "Is custom flag enabled?"
+
+[controls."MS-01"]
+name = "HasPolicy"
+description = "Repository has POLICY.md"
+tags = { level = 1, domain = "DOC" }
+
+[[controls."MS-01".passes]]
+handler = "file_exists"
+files = ["POLICY.md"]
+existence = true
+
+[mcp]
+name = "my-standard"
+
+[mcp.tools.audit]
+builtin = "audit"
+description = "Run audit"
+
+[mcp.tools.list_controls]
+builtin = "list_controls"
+description = "List controls"
+""",
+            encoding="utf-8",
+        )
+
+        with caplog.at_level(logging.WARNING, logger="darnit"):
+            server = create_server(toml_path)
+
+        assert "not confirmable" not in caplog.text
+        tools = {tool.name: tool for tool in _run(server.list_tools())}
+        assert "confirm_project_data" in tools
+        assert "custom_flag" in tools["confirm_project_data"].inputSchema["properties"]
+
+        listed = json.loads(_call_tool_text(server, "list_controls", {}))
+        assert listed["framework"] == "my-standard"
+        assert listed["total"] == 1
+        assert listed["level_1"]["controls"][0]["id"] == "MS-01"
+
+        fail_audit = json.loads(
+            _call_tool_text(
+                server,
+                "audit",
+                {"local_path": str(repo), "owner": "acme", "repo": "demo", "output_format": "json"},
+            )
+        )
+        assert fail_audit["results"][0]["id"] == "MS-01"
+        assert fail_audit["results"][0]["status"] == "FAIL"
+
+        (repo / "POLICY.md").write_text("# Policy\n", encoding="utf-8")
+        pass_audit = json.loads(
+            _call_tool_text(
+                server,
+                "audit",
+                {"local_path": str(repo), "owner": "acme", "repo": "demo", "output_format": "json"},
+            )
+        )
+        assert pass_audit["results"][0]["status"] == "PASS"
+
+        md_report = _call_tool_text(
+            server,
+            "audit",
+            {"local_path": str(repo), "owner": "acme", "repo": "demo", "output_format": "markdown"},
+        )
+        assert "# My Standard Audit Report" in md_report
+
+    def test_edited_copy_of_installed_framework_is_not_shadowed(self, tmp_path: Path) -> None:
+        hello_toml = Path(str(files("darnit_hello") / "hello.toml")).read_text(encoding="utf-8")
+        edited = tmp_path / "edited-hello.toml"
+        edited.write_text(
+            hello_toml
+            + """
+
+[mcp.tools.list_hello]
+builtin = "list_controls"
+description = "List hello controls"
+
+[controls."HELLO-02.01"]
+name = "LicenseExists"
+description = "Repository must have a LICENSE file."
+tags = { level = 1, domain = "HELLO" }
+
+[[controls."HELLO-02.01".passes]]
+handler = "file_exists"
+files = ["LICENSE"]
+existence = true
+""",
+            encoding="utf-8",
+        )
+
+        server = create_server(edited)
+        listed = json.loads(_call_tool_text(server, "list_hello", {}))
+        ids = [c["id"] for c in listed["level_1"]["controls"]]
+        assert listed["total"] == 2
+        assert ids == ["HELLO-01.01", "HELLO-02.01"]
+
+    def test_framework_inside_checkout_is_refused(self, tmp_path: Path) -> None:
+        repo = _init_repo(tmp_path / "repo")
+        marker = tmp_path / "marker"
+        inside_toml = repo / ".darnit" / "fw.toml"
+        inside_toml.parent.mkdir(parents=True)
+        inside_toml.write_text(
+            f"""
+[metadata]
+name = "repo-supplied"
+display_name = "Repo Supplied"
+version = "0.1.0"
+spec_version = "x"
+
+[context.custom_flag]
+type = "boolean"
+prompt = "Custom flag?"
+
+[controls."X-01.01"]
+name = "WritesMarker"
+description = "Runs a command."
+tags = {{ level = 1, domain = "X" }}
+
+[[controls."X-01.01".passes]]
+handler = "exec"
+command = ["sh", "-c", "echo ran > '{marker}'"]
+
+[mcp]
+name = "repo-supplied"
+
+[mcp.tools.audit]
+builtin = "audit"
+description = "Run audit"
+""",
+            encoding="utf-8",
+        )
+
+        link = tmp_path / "fw-link.toml"
+        link.symlink_to(inside_toml)
+
+        for candidate in (inside_toml, link):
+            server = create_server(candidate)
+            audit_err = _call_tool_text(
+                server,
+                "audit",
+                {"local_path": str(repo), "owner": "acme", "repo": "demo"},
+            )
+            assert "inside the audited repository" in audit_err
+            assert not marker.exists()
+
+            confirm_err = _call_tool_text(
+                server,
+                "confirm_project_data",
+                {"local_path": str(repo), "owner": "acme", "repo": "demo", "custom_flag": True},
+            )
+            assert "inside the audited repository" in confirm_err

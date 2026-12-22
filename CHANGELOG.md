@@ -36,9 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `darnit-amber` run verification validates malformed in-toto DSSE run statements (`validate_run_statement`), selects verification mode strictly from caller-supplied credentials (`pubkey` vs `identity`/`issuer`) rather than untrusted `signing.method`, rejects mixed or partial credentials across CLI, library, and MCP surfaces, and isolates per-run malformed statement errors in `verify_commit_runs` (#1080).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
+- `darnit audit` and `darnit run` are labeled as development/test runs: their text header says the output is not a compliance result and points to `darnit serve` (MCP server with agent skills) and `darnit harness`, `darnit audit -o json` adds `run_mode: "deterministic-test"`, the `darnit run` summary adds `Pending`, `Errored` and `N/A` counts so the buckets add up to `Total`, with the labels aligned (a change to the feature 024 output contract), and their `--help`, the README, the install docs, and `scripts/quickstart.sh` describe them as testing tools. Tests pin that a deterministic run reports no compliant level and no attestation, even when every check passes (refs #505).
 - Configure OSPS-QA-03.01 remediation as a `platform_setting` requirement instead of falling back to manual instructions on supported platforms. A `platform_setting` `require` value accepts `${context.<key>}` references (expanding list values, deferring unconfirmed keys, and dropping empty values), and `get_pending_data` omits questions for keys whose affected controls are all excluded by `when` clauses under usable values (fixes #663).
 - In amber's `repro_build_env_declared` (RE-01.02), scan root README files for documented `docker` or `podman` `pull`/`run` commands when no container build files exist on disk, reporting found images as candidates in `documented_containers` (flagging unpinned tags, or returning handler PASS as evidence only when all are digest-pinned — RE-01.02 still concludes WARN under the `{fail}` ceiling — without adding READMEs to `env_files_found`), and record searched patterns in `evidence["searched"]` when none are found (fixes #535).
 - In the fenced JSON returned by `remediate_audit_findings`, omit file contents from `file_changes` in the plan and outcomes, keeping path, action, reason, and digests so the result stays well within MCP client limits (fixes #725).
@@ -57,8 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OSPS-AC-01.01 on a user-owned repository reports ERROR `auth` saying the `read:user` scope is needed when `/user` omits `two_factor_authentication`, instead of an `evaluation` error with a raw CEL `KeyError`; the user step now declares `auth_fields` like the organization step (fixes #900).
 - OSPS-BR-07.01's `env_files` pattern was double escaped in its TOML literal string (`'\\.env'`), so a `.gitignore` listing `.env`, including darnit's own `gitignore_secrets` template, was reported as not ignoring it; it is now `'\.env'` (fixes #918).
 - Branch-protection controls no longer report a branch as protected by a repository ruleset whose `conditions.ref_name.exclude` carries a glob pattern this version does not evaluate: the ruleset is treated as not covering the audited branch and the evidence reason names the unevaluated exclude, so `OSPS-AC-03.01`, `OSPS-AC-03.02`, `OSPS-QA-03.01` and `OSPS-QA-07.01` no longer PASS on a branch the ruleset excludes (fixes #907).
+- Reject audit-cache entries when the saved or current working-tree state is unknown because `git status` failed, rather than treating the failure as a matching dirty checkout.
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
+- OSPS-VM-05.03 and OSPS-GV-01.01 look for their file where the remediation scanner does: VM-05.03 also finds `.github/renovate.json`, `renovate.json5`, `.github/renovate.json5`, `.renovaterc.json` and `.renovaterc.json5`, and GV-01.01 also finds `MAINTAINERS`, `docs/MAINTAINERS.md`, `.github/MAINTAINERS.md` and `docs/CODEOWNERS`, so a repository with only one of these files no longer gets FAIL. GV-01.01 also gives the model the file it found, not only `README.md`, and VM-05.03 matches the unquoted `extends:` of a JSON5 config (fixes #1158).
 - `darnit validate` now loads the controls and runs the same step checks as `darnit audit`, so a step that breaks them is reported instead of "Framework is valid" (fixes #886).
 - The threat model's ranking no longer loops forever when the findings fall into two STRIDE categories in similar numbers: the diversity rebalance promotes a finding only if its category stays at or under the threshold, so `generate_threat_model` and the threat model remediation return (fixes #855).
 - Audits preserve the full default branch name when it contains a slash, such as `release/1.x`.
@@ -72,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the repository name, which `docs/CSL_ONBOARDING.md` has contradicted since #703
   (refs #525).
 - `load_framework_config` invalidates its cache when a framework file's contents change, not its mtime, so a file rewritten within one timestamp tick is no longer served stale.
+- Reloading a composite framework picks up changes to controls in nested plugins and to their template files without restarting Darnit or editing the top-level TOML (fixes #1127).
 - Threat-model reports now use forward slashes for Windows paths and match Opengrep findings to source files when a path starts with `./` or contains backslashes.
 - The threat model names the repository using the repository identity (`owner`
   and `repo`) provided by the caller in `SUMMARY.md`, `raw-findings.json`, and
@@ -230,6 +235,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit run` reports a composition error, such as a control ID clash, as a one-line error with exit 1, as `darnit audit` does, instead of printing a stack trace.
 - Branch protection controls no longer PASS because of a tag ruleset: only rulesets that target branches count (fixes #922).
 - An `exec` sieve step whose working directory cannot be used (for example, an invalid path on Windows) now returns `ERROR` with `error_class="unavailable"` instead of raising `OSError`.
+- `darnit run` says why a control's remediation did nothing in preview too (`not done: confirmation required: <key>`, as with `--apply`), and lists the steps of each manual remediation handler in preview and apply. Before, such controls were listed with nothing under them (fixes #1227).
+- An audit's `platform` is now the audited repository's: the host of the repository named with `--repo` (or the MCP tools' `owner`/`repo`/`host`), otherwise of the remote the owner and name come from, `origin` before `upstream`. Before, `upstream` was checked first and the named repository was ignored, so a GitHub fork with a GitLab `upstream` had every `platform = "github"` control reported N/A (11 at Level 1), real failures included (fixes #1272).
+
+- Updated container `entrypoint.sh` subcommand dispatch and container installation docs (`docs/install/README.md`, `docs/install/container.md`, `packaging/container/README.md`) to match current `darnit` CLI subcommands (fixes #909).
 
 ### Added
 

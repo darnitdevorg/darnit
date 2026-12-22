@@ -208,6 +208,8 @@ jobs:
             ls -la "dist/$pkg"
             echo "::endgroup::"
           done < packaging/pypi/public-packages.txt
+          # Pin the image's PyPI dependencies to uv.lock; see packaging/container/Dockerfile.
+          uv export --frozen --no-dev --no-hashes --no-emit-workspace -o dist/constraints.txt
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4

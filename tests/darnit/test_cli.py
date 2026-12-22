@@ -911,6 +911,36 @@ def test_plan_with_a_directory_path_still_plans(tmp_path, caplog):
     assert _path_errors(caplog) == []
 
 
+def test_init_with_a_missing_path_fails(tmp_path, caplog, capsys):
+    """#1259: init used to explain claims for a path that does not exist, exit 0."""
+    missing = tmp_path / "no-such-dir"
+
+    code = main(["init", str(missing)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path not found: {missing.resolve()}"]
+
+
+def test_init_with_a_file_path_fails(tmp_path, caplog, capsys):
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code = main(["init", str(file_path)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_init_with_a_directory_path_still_explains(tmp_path, caplog, capsys):
+    code = main(["init", str(tmp_path)])
+
+    assert code == 0
+    assert str(tmp_path.resolve() / ".project" / "darnit.yaml") in capsys.readouterr().out
+    assert _path_errors(caplog) == []
+
+
 class TestCreateParser:
     """Tests for CLI argument parsing."""
 
@@ -1388,6 +1418,48 @@ def test_missing_framework_file_is_reported_as_not_found(command, missing, tmp_p
 
 @pytest.mark.unit
 @pytest.mark.parametrize("command", ["audit", "plan"])
+def test_controls_that_fail_to_load_are_reported_without_a_traceback(command, tmp_path, caplog):
+    """A step the control loader refuses exits 1 with the loader's message, not a traceback."""
+    import logging
+
+    framework = tmp_path / "typo.toml"
+    framework.write_text(
+        """[metadata]
+name = "typo"
+display_name = "Typo"
+version = "0.1.0"
+description = "A file_exists step with a misspelled key"
+
+[controls."TYPO-01"]
+name = "ReadmeExists"
+description = "Repository has a README"
+tags = { level = 1 }
+
+[[controls."TYPO-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+exsitence = true
+"""
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+    else:
+        # plan loads the controls only to resolve a profile
+        argv.insert(-1, "--profile")
+        argv.insert(-1, "any")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "unknown step key 'exsitence'" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
 def test_existing_framework_file_outside_the_repo_still_loads(command, tmp_path, monkeypatch):
     """A framework file given by path, outside the audited repository, is still loaded (#945)."""
     import shutil
@@ -1496,3 +1568,104 @@ def test_audit_include_and_exclude_ignore_whitespace_around_control_ids(tmp_path
     assert code == 0
     assert seen["include_ids"] == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
     assert seen["exclude_ids"] == {"OSPS-AC-02.01", "OSPS-BR-02.01"}
+
+
+def _all_pass_audit(controls, **_kwargs):
+    """A stand-in audit in which every selected control passes."""
+    return (
+        [{"id": c.control_id, "status": "PASS", "details": "", "level": c.level} for c in controls],
+        {},
+    )
+
+
+@pytest.mark.unit
+def test_format_results_json_labels_a_deterministic_test_run():
+    payload = json.loads(format_results_json([], "openssf-baseline"))
+
+    assert payload["run_mode"] == "deterministic-test"
+
+
+@pytest.mark.unit
+def test_format_results_text_labels_a_deterministic_test_run():
+    rendered = format_results_text([], "openssf-baseline")
+
+    assert "Run mode: deterministic-test (development/test run, not a compliance result)" in rendered
+    assert "darnit serve" in rendered
+    assert "darnit harness" in rendered
+
+
+def test_audit_json_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    """Even an all-PASS deterministic run reports no compliant level and no attestation."""
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "-o", "json", "--profile", "level1_quick", str(tmp_path)])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["run_mode"] == "deterministic-test"
+    assert payload["summary"]["pass"] == payload["summary"]["total"] > 0
+    claim_keys = [k for k in payload if "complian" in k.lower() or "attest" in k.lower() or "level" in k.lower()]
+    assert claim_keys == []
+
+
+def test_audit_text_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "--profile", "level1_quick", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "not a compliance result" in out
+    assert "Compliant" not in out
+    assert "attestation" not in out.lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "run"])
+def test_audit_and_run_help_describe_a_test_tool(command, capsys):
+    with pytest.raises(SystemExit):
+        main([command, "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+
+    assert "Development/test tool" in help_text
+    assert "not a compliance result" in help_text
+    assert "darnit serve" in help_text
+    assert "darnit harness" in help_text
+
+
+def test_run_summary_counts_every_status(tmp_path, monkeypatch, capsys):
+    """Every result lands in one bucket of the `darnit run` summary, so the buckets add up to Total."""
+    from dataclasses import replace
+
+    def fake_audit(state):
+        return replace(
+            state,
+            audit_results=[
+                {"id": "A", "status": "PASS", "details": ""},
+                {"id": "B", "status": "PENDING", "pending": {"kind": "llm_judgment"}, "details": ""},
+                {"id": "C", "status": "PENDING", "pending": {"kind": "confirmation"}, "details": ""},
+                {"id": "D", "status": "ERROR", "details": ""},
+                {"id": "E", "status": "N/A", "details": ""},
+            ],
+        )
+
+    monkeypatch.setattr("darnit.agent.graph.audit", fake_audit)
+    monkeypatch.setattr("darnit.agent.graph.route", lambda state: "end")
+
+    code = main(["run", "--framework", "testchecks", "--feedback", "noninteractive", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "  Total   : 5" in out
+    assert "  Passed  : 1" in out
+    assert "  Failed  : 0" in out
+    assert "  Warned  : 0" in out
+    assert "  Pending : 2" in out
+    assert "  Errored : 1" in out
+    assert "  N/A     : 1" in out

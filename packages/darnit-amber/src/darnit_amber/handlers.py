@@ -29,7 +29,7 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     results: list[Path] = []
 
     def _find(directory: Path, depth: int) -> None:
-        for entry in sorted(directory.iterdir()):
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
             if entry.is_symlink() or entry.name in _SKIP_DIRS or entry.name in {"docs", "examples"}:
                 continue
             if entry.is_file() and any(entry.match(pattern) for pattern in patterns):
@@ -128,6 +128,8 @@ def repro_deps_pinned_handler(
         "package.json": "npm package",
         "Cargo.toml": "Cargo manifest",
         "go.mod": "Go module",
+        "Gemfile": "Bundler (Ruby)",
+        "composer.json": "Composer (PHP)",
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
@@ -571,6 +573,9 @@ _SAFE_PATTERNS: tuple[str, ...] = (
     "pip install -e ",  # editable install of local source
     "npm ci",  # uses package-lock.json
     "yarn --frozen-lockfile",
+    "yarn install --frozen-lockfile",
+    "yarn --immutable",  # Yarn 2+ name for --frozen-lockfile
+    "yarn install --immutable",
     "pnpm install --frozen-lockfile",
 )
 

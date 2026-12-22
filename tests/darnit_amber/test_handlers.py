@@ -13,6 +13,7 @@ from darnit_amber.handlers import (
     _iter_build_files,
     _iter_composite_action_files,
     _iter_container_files,
+    _iter_evidence_files,
     _iter_other_ci_files,
     _iter_workflow_files,
     _scan_line,
@@ -124,6 +125,24 @@ class TestScanLine:
     def test_pnpm_frozen_lockfile_is_safe(self) -> None:
         _, kind = _scan_line("run: pnpm install --frozen-lockfile")
         assert kind == "safe"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "yarn --frozen-lockfile",
+            "yarn install --frozen-lockfile",
+            "yarn --immutable",
+            "yarn install --immutable",
+        ],
+    )
+    def test_yarn_lockfile_install_is_safe(self, command: str) -> None:
+        _, kind = _scan_line(f"run: {command}")
+        assert kind == "safe"
+
+    def test_plain_yarn_install_is_still_violation(self) -> None:
+        pattern, kind = _scan_line("run: yarn install")
+        assert kind == "violation"
+        assert pattern == "yarn install"
 
     def test_returns_matched_pattern(self) -> None:
         pattern, kind = _scan_line("run: wget https://example.com/tool.tar.gz")
@@ -244,6 +263,20 @@ class TestFileCollectors:
 
     def test_container_files_none_present(self, tmp_path: Path) -> None:
         assert _iter_container_files(tmp_path) == []
+
+    def test_iter_evidence_files_uses_case_sensitive_name_order(self, tmp_path: Path) -> None:
+        """Directory traversal uses code-point name order on both POSIX and Windows."""
+        sub = tmp_path / "app"
+        sub.mkdir()
+        upper_file = tmp_path / "Requirements.txt"
+        nested_file = sub / "requirements.txt"
+        upper_file.write_text("")
+        nested_file.write_text("")
+        assert _iter_evidence_files(tmp_path, ("*requirements*.txt", "*Requirements*.txt")) == [
+            upper_file,
+            nested_file,
+        ]
+
 
 
 class TestDetectStrongSignal:
@@ -469,6 +502,18 @@ class TestRepoDepsPin:
         (tmp_path / "Pipfile").write_text("[packages]\nrequests = '*'\n")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
+
+    def test_fail_with_only_gemfile(self, tmp_path: Path) -> None:
+        (tmp_path / "Gemfile").write_text("source 'https://rubygems.org'\ngem 'rails'\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "Gemfile" in result.message
+
+    def test_fail_with_only_composer_json(self, tmp_path: Path) -> None:
+        (tmp_path / "composer.json").write_text('{"require": {"php": ">=8.1"}}\n')
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "composer.json" in result.message
 
     def test_pass_with_conda_lock_yml(self, tmp_path: Path) -> None:
         (tmp_path / "conda-lock.yml").write_text("lock")

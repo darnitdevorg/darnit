@@ -35,7 +35,7 @@ The entrypoint dispatches the first argument:
 
 | First arg | Behavior |
 |---|---|
-| `audit` / `remediate` / `list-controls` / `plan` / `profiles` / `validate` | Forwarded to `darnit` CLI |
+| `audit` / `serve` / `list` / `plan` / `profiles` / `validate`/ `init` / `run` / `harness` /`config` / `install`  | Forwarded to `darnit` CLI |
 | `--version` / `--help` | Forwarded to `darnit` CLI |
 | `mcp` | Forwarded to `darnit serve` (stdio MCP server) |
 | Anything else | Executed directly (escape hatch for `sh`, `gh`, `git`, etc.) |
@@ -84,6 +84,9 @@ cosign verify-attestation ghcr.io/darnitdevorg/darnit:v0.1.0 \
 - **Working directory**: `/repo` (so `-v "$PWD:/repo"` is the conventional mount)
 
 ## CI usage examples
+
+> [!NOTE]
+> `darnit audit` is a development/test run: it does not resolve model judgments, and its output is labeled `run_mode: deterministic-test` and is not a compliance result. The examples below are useful for testing controls in CI. To evaluate a project in CI, use `darnit harness`.
 
 ### GitHub Actions
 
