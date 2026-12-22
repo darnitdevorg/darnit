@@ -53,10 +53,10 @@ def _make_ctx(local_path: Path, control_id: str) -> CheckContext:
     )
 
 
-def _verify_le_03_01(tmp_path: Path, license_text: str):
+def _verify_le_03_01(tmp_path: Path, license_text: str, *, stop_on_llm: bool = True):
     (tmp_path / "LICENSE").write_text(license_text, encoding="utf-8")
     control = _load_control("OSPS-LE-03.01")
-    return SieveOrchestrator(stop_on_llm=False).verify(control, _make_ctx(tmp_path, control.control_id))
+    return SieveOrchestrator(stop_on_llm=stop_on_llm).verify(control, _make_ctx(tmp_path, control.control_id))
 
 
 @pytest.mark.parametrize("control_id", LICENSE_CONTROLS)
@@ -146,22 +146,39 @@ def test_le_02_01_matches_lowercase_license_files(tmp_path: Path, filename: str)
     assert pattern_attempt.result.evidence.get("any_match") is True
 
 
-def test_le_03_01_does_not_pass_on_apache_license_truncated_after_section_four(tmp_path: Path) -> None:
-    """Repeated grant wording before section 4 must not prove a complete Apache license."""
+def test_le_03_01_routes_truncated_apache_license_to_judgment(tmp_path: Path) -> None:
+    """A regex hit is evidence only; it cannot conclude on incomplete license text."""
     apache = (_TEMPLATES / "license_apache.tmpl").read_text(encoding="utf-8")
     truncated, marker, _ = apache.partition("   5. Submission of Contributions.")
     assert marker, "canonical Apache template should contain section 5"
 
     result = _verify_le_03_01(tmp_path, truncated)
 
-    assert result.status != "PASS"
+    assert result.status == "PENDING"
+    assert result.pending == {"kind": "llm_judgment"}
+    assert result.concluded_by == "none"
+    regex_attempt = next(attempt for attempt in result.pass_history if "handler:regex" in attempt.checks_performed)
+    assert regex_attempt.result.outcome.value == "pass"
+    assert result.evidence["llm_consultation"]["file_contents"]["LICENSE"] == truncated[:10_000]
 
 
 @pytest.mark.parametrize("template", ["license_apache.tmpl", "license_mit.tmpl"])
-def test_le_03_01_still_passes_complete_canonical_license_templates(tmp_path: Path, template: str) -> None:
+def test_le_03_01_routes_complete_canonical_licenses_to_judgment(tmp_path: Path, template: str) -> None:
     license_text = (_TEMPLATES / template).read_text(encoding="utf-8")
 
     result = _verify_le_03_01(tmp_path, license_text)
 
-    assert result.status == "PASS"
-    assert result.concluded_by == "regex"
+    assert result.status == "PENDING"
+    assert result.pending == {"kind": "llm_judgment"}
+    assert result.evidence["llm_consultation"]["file_contents"]["LICENSE"] == license_text[:10_000]
+
+
+def test_le_03_01_dual_license_notice_does_not_fail_mit_license(tmp_path: Path) -> None:
+    mit = (_TEMPLATES / "license_mit.tmpl").read_text(encoding="utf-8")
+    dual_license = "This project is also available under the Apache License 2.0.\n\n" + mit
+
+    result = _verify_le_03_01(tmp_path, dual_license)
+
+    assert result.status == "PENDING"
+    assert result.status != "FAIL"
+    assert result.evidence["llm_consultation"]["file_contents"]["LICENSE"] == dual_license
