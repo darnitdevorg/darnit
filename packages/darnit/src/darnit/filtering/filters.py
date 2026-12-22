@@ -49,16 +49,19 @@ class ControlFilter:
     value: Any  # The value to compare
 
 
-def parse_value(value_str: str) -> int | float | str:
+def parse_value(value_str: str) -> bool | int | float | str:
     """Parse a filter value string into appropriate type.
 
     Args:
         value_str: The string value to parse
 
     Returns:
-        Parsed value as int, float, or string
+        Parsed value as bool, int, float, or string. Lowercase true/false are booleans.
     """
     value_str = value_str.strip()
+
+    if value_str in ("true", "false"):
+        return value_str == "true"
 
     # Try integer
     try:
@@ -75,7 +78,8 @@ def parse_value(value_str: str) -> int | float | str:
     # Return as string
     return value_str
 
-def _validate_value(key: str, value: int | float | str, filter_str: str) -> None:
+
+def _validate_value(key: str, value: bool | int | float | str, filter_str: str) -> None:
     """Reject values that ``matches_filter`` could not compare for this field.
 
     ``level`` is compared as an integer and ``severity`` as a number, so a
@@ -85,10 +89,11 @@ def _validate_value(key: str, value: int | float | str, filter_str: str) -> None
     Raises:
         ValueError: If the value is not valid for the field.
     """
-    if key == "level" and not isinstance(value, int):
+    if key == "level" and (isinstance(value, bool) or not isinstance(value, int)):
         raise ValueError(f"Invalid filter '{filter_str}': level must be an integer, got '{value}'")
-    if key == "severity" and not isinstance(value, (int, float)):
+    if key == "severity" and (isinstance(value, bool) or not isinstance(value, (int, float))):
         raise ValueError(f"Invalid filter '{filter_str}': severity must be a number, got '{value}'")
+
 
 def parse_filter(filter_str: str) -> ControlFilter:
     """Parse a filter string like 'level=1' or 'security'.
