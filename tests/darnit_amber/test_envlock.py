@@ -46,7 +46,7 @@ def test_lock_resolves_package_files_from_csv_record(tmp_path, monkeypatch, file
     lock = environment.build_lock(trace, tmp_path / "checkout", set(), {})
 
     assert [source for source in lock["sources"] if source["resolver"] == "pypi"] == [
-        {"resolver": "pypi", "name": "demo", "version": "1.0", "site": str(site)}
+        {"resolver": "pypi", "name": "demo", "version": "1.0", "site": site.as_posix()}
     ]
     assert lock["unresolved"] == {}
 
