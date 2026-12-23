@@ -151,6 +151,24 @@ def test_git_command_missing_handled(repo: Path, monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.unit
+def test_gh_command_missing_still_reports_git_status(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    subprocess.run(["git", "checkout", "-b", "fix/compliance"], cwd=str(repo), check=True, capture_output=True)
+    real_run = subprocess.run
+
+    def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if program_name(cmd[0]) == "gh":
+            raise FileNotFoundError("gh executable not found")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    output = get_remediation_status_impl(str(repo))
+    assert "**Current branch:** `fix/compliance`" in output
+    assert "Working directory is clean." in output
+    assert "**Open PR:**" not in output
+
+
+@pytest.mark.unit
 def test_unexpected_exception_handled(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_run = subprocess.run
 
