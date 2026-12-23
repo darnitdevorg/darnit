@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Security
 
 - `darnit-amber` enforces repository and run-directory path containment in `output_path()`, `observe()`, and `repro_run_verified_handler()`, rejecting empty, NUL-containing, absolute or drive-qualified, `..` traversal, and symlink-escaping paths (fixes #1079).
 - MCP trusted publisher references reject non-HTTPS URL schemes; GitHub HTTPS URLs and bare owner/repository references remain supported (#1295).
 - On Windows, a program committed to the audited repository (such as `git.exe` at its root) could run in place of the real tool when darnit was started inside that repository. Programs darnit and its plugins start are now resolved from absolute `PATH` entries only, and a match inside the audited repository (including through a link or junction) is not used. A tool installed only inside the audited repository, such as in its `.venv`, is no longer used, and an exec step reports it as a missing tool. On Windows only `.exe` programs start, except MCP server commands from operator configuration. See GHSA-rwr2-vp9x-9cvh.
+- The attestation file is written to the audited repository, at `<repo>-baseline-attestation.intoto.json`. If the repository committed a symlink at that name, writing the attestation followed it and replaced the file it pointed to, outside the repository; a FIFO there made the write hang. The write now refuses a symlink or any other file that is not a regular file. See GHSA-xh22-hgj9-q74m.
 - Dependencies: `cryptography` 47.0.0 -> 50.0.2 (GHSA-537c-gmf6-5ccf, GHSA-g6cj-pr64-35w5: vulnerable OpenSSL in the wheels; the `<48` cap in `darnit[attestation]` is now `>=50,<51`), `mcp` 1.26.0 -> 1.30.0, `starlette` 1.0.0 -> 1.10.0, `httpx2`/`httpcore2` 2.9.1 -> 2.16.2, `certifi`, `dnspython`, `python-multipart`, `pydantic-settings`, `opentelemetry-api`, `pydantic-ai-slim` 2.24.0 -> 2.75.0 (which pulls `anthropic` 2.14 and `openai` 3.60): every finding of `pip-audit` on the exported lock, now clean.
 
 ### Added
