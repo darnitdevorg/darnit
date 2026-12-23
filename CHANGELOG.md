@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CSL-06.01 also reads `Readme.md`, as its remediation already did, so a repository with that spelling is checked instead of failing for a missing README (#1315).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Gradle/Maven (`gradle.lockfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`) and NuGet (`packages.lock.json`) dependency files.
 - An `exec` step's `expr` sees the command's complete `output.stdout` and `output.stderr`. Before, it saw the first 2000 characters, so a check such as `!output.stdout.contains("id_rsa")` passed when the match came later in the output. The report still keeps the first 2000 characters (fixes #1329).
 - `get_remediation_status_impl` now skips the optional `gh pr view` lookup when the `gh` CLI is not installed instead of failing the entire status check with `"Error: git command not found. Ensure git is installed."` (fixes #1283).
