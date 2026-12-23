@@ -94,7 +94,7 @@ An operator whose audit environment cannot cleanly reach GitHub's API (insuffici
 - **FR-009**: The requirement-to-ruleset-rule mapping MUST be:
   - `OSPS-AC-03.01` (PreventDirectCommits, requires pull-request workflow): satisfied by an active ruleset covering the branch with a `pull_request` rule.
   - `OSPS-AC-03.02` (PreventBranchDeletion): satisfied by an active ruleset covering the branch with a `deletion` rule (i.e., a rule that blocks deletion of the branch).
-  - `OSPS-QA-03.01` (RequiredStatusChecks): satisfied by an active ruleset covering the branch with a `required_status_checks` rule.
+  - `OSPS-QA-03.01` (RequiredStatusChecks): satisfied by an active ruleset covering the branch with a `required_status_checks` rule whose `parameters.required_status_checks` lists at least one check.
   - `OSPS-QA-07.01` (RequiredApprovals): satisfied by an active ruleset covering the branch with a `pull_request` rule whose parameters include `required_approving_review_count >= 1`.
 - **FR-010**: The framework MUST NOT change the verdict semantics of any non-branch-protection control. This feature's scope is bounded to the four named controls; no other TOML control is touched.
 - **FR-011**: The feature MUST NOT alter the manual-pass fallback that terminates each of the four controls' pass lists. If the automated verdict cannot conclude (WARN), the manual pass provides the operator-facing steps for human verification, unchanged from today.

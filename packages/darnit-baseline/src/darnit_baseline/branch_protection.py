@@ -227,9 +227,12 @@ def _ruleset_satisfies(
             return True, ""
         return False, f"rule type is {rule_type!r}, need 'deletion'"
     if requirement is ProtectionRequirement.REQUIRE_STATUS_CHECKS:
-        if rule_type == "required_status_checks":
+        if rule_type != "required_status_checks":
+            return False, f"rule type is {rule_type!r}, need 'required_status_checks'"
+        # A rule that lists no checks lets every pull request merge unchecked.
+        if (rule.get("parameters") or {}).get("required_status_checks"):
             return True, ""
-        return False, f"rule type is {rule_type!r}, need 'required_status_checks'"
+        return False, "required_status_checks rule lists no status checks"
     if requirement is ProtectionRequirement.REQUIRE_APPROVALS:
         if rule_type != "pull_request":
             return False, f"rule type is {rule_type!r}, need 'pull_request'"
@@ -260,7 +263,9 @@ def _classic_carries_signal(
         allow_deletions = body.get("allow_deletions") or {}
         return allow_deletions.get("enabled") is False
     if requirement is ProtectionRequirement.REQUIRE_STATUS_CHECKS:
-        return body.get("required_status_checks") is not None
+        # Enabled with no contexts or checks listed, nothing has to pass.
+        checks = body.get("required_status_checks") or {}
+        return bool(checks.get("contexts") or checks.get("checks"))
     if requirement is ProtectionRequirement.REQUIRE_APPROVALS:
         reviews = body.get("required_pull_request_reviews") or {}
         count = reviews.get("required_approving_review_count", 0)
@@ -395,7 +400,8 @@ def _query_rulesets(
             if ok:
                 satisfied = True
                 break
-            if not first_reason:
+            # A rule of the right type explains the miss better than an unrelated rule listed before it.
+            if not first_reason or not reason.startswith("rule type is "):
                 first_reason = reason
         if satisfied:
             return _RulesetsResult(
