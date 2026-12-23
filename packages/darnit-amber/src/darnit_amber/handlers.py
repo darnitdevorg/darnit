@@ -7,7 +7,7 @@ rather than falsely passing or failing.
 
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
@@ -1294,8 +1294,8 @@ def repro_run_verified_handler(
     - INCONCLUSIVE:  no bundle, no run of this commit, or verified runs that exited non-zero or whose
                      signer the operator has not listed
     """
-    root = Path(ctx.local_path)
-    bundle = root / config.get("bundle", ".amber")
+    root = Path(ctx.local_path).resolve()
+    bundle_cfg = config.get("bundle", ".amber")
     trusted_keys = set(config.get("trusted_keys") or [])
     trusted_identities = {tuple(pair) for pair in config.get("trusted_identities") or []}
 
@@ -1303,6 +1303,23 @@ def repro_run_verified_handler(
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE, message=message, confidence=0.0, evidence={"amber_runs": evidence}
         )
+
+    if (
+        not isinstance(bundle_cfg, str)
+        or not bundle_cfg
+        or "\x00" in bundle_cfg
+        or PurePosixPath(bundle_cfg).is_absolute()
+        or PureWindowsPath(bundle_cfg).is_absolute()
+        or bool(PureWindowsPath(bundle_cfg).drive)
+    ):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    bundle = root / bundle_cfg
+    try:
+        bundle_resolved = bundle.resolve()
+    except (OSError, ValueError):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    if not bundle_resolved.is_relative_to(root):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
 
     # 1. The audited commit, and the bundle's runs of it, each verified against the signer it names.
     commit = head_commit(root)

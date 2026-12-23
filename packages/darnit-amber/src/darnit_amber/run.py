@@ -46,6 +46,7 @@ from .utils import (
     RunError,
     call,
     canonical,
+    contained_path,
     exit_code,
     experiment_argv,
     identity_token,
@@ -175,7 +176,7 @@ def observe(
     paths = [path for path in sorted(products) if any(path == r or path.startswith(r + "/") for r in named)]
     output_files = {}
     for path in paths:
-        file = checkout / path
+        file = contained_path(checkout, path)
         if products[path] and file.is_file() and sha256(file.read_bytes()) == products[path]:
             output_files[path] = file.read_bytes()
 
