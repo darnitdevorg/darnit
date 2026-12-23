@@ -6,6 +6,7 @@ in-toto attestations from OpenSSF Baseline audit results.
 
 import json
 import os
+import stat
 from typing import TYPE_CHECKING, Any
 
 from darnit.core.logging import get_logger
@@ -46,6 +47,15 @@ def build_unsigned_statement(
         "predicateType": predicate_type,
         "predicate": predicate
     }
+
+
+def _write_regular_file(path: str, text: str) -> None:
+    """Refuse a symlink, FIFO or other non-regular file at path (GHSA-xh22-hgj9-q74m)."""
+    if os.path.lexists(path) and not stat.S_ISREG(os.lstat(path).st_mode):
+        raise OSError(f"{path} is a symlink or not a regular file; refusing to write")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags, 0o644), "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def generate_attestation_from_results(
@@ -168,8 +178,7 @@ def generate_attestation_from_results(
 
         try:
             os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
-            with open(output_path, 'w', encoding="utf-8") as f:
-                f.write(output)
+            _write_regular_file(output_path, output)
             logger.info(f"Attestation saved to: {output_path}")
         except OSError as e:
             return json.dumps({
