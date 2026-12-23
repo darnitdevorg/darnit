@@ -54,9 +54,17 @@ class GittufImplementation:
         registry = get_sieve_handler_registry()
         registry.set_plugin_context(self.name)
 
-        # RFC-0001 Stage 1: both handlers observe ground truth
-        # (gittuf verify-ref and commit signature presence). They register
+        # RFC-0001 Stage 1: these handlers observe ground truth (gittuf refs,
+        # gittuf verify-ref and commit signature presence). They register
         # the {pass, fail} ceiling so a passing result concludes the control.
+        registry.register(
+            "gittuf_initialized",
+            phase="deterministic",
+            handler_fn=handlers.gittuf_initialized_handler,
+            description="Check refs/gittuf/policy locally, then on origin",
+            ceiling={"pass", "fail"},
+            settings=frozenset(),
+        )
         registry.register(
             "gittuf_verify_policy",
             phase="deterministic",
@@ -88,6 +96,7 @@ class GittufImplementation:
     # These are the three action handlers from Phase 2
     def get_check_handlers(self) -> dict:
         return {
+            "gittuf_initialized": handlers.gittuf_initialized_handler,
             "gittuf_verify_policy": handlers.gittuf_verify_policy_handler,
             "gittuf_commits_signed": handlers.gittuf_commits_signed_handler,
         }

@@ -2215,6 +2215,7 @@ Implementation-registered sieve handlers (non-exhaustive):
 | `github_workflows_present` | `darnit-baseline`: the first step of `OSPS-BR-01.01` and `OSPS-AC-04.02`; WARN saying there is nothing to audit when `.github/workflows/` holds no `.yml` or `.yaml` file inside the repository and, with `actions = true` (`OSPS-BR-01.01`, whose zizmor audit also reads action definitions), the repository holds no `action.yml` or `action.yaml` outside `.git`; otherwise INCONCLUSIVE (#584) | `{fail}`: it concludes only that WARN, never PASS or FAIL |
 | `generate_threat_model` | `darnit-baseline` (remediation, `supports_plan=True`; returns its files as `FileChange`s, section 4.2) | `{}` (a remediation handler, section 3.0.1) |
 | `gittuf_verify_policy`, `gittuf_commits_signed` | `darnit-gittuf` | `{pass, fail}` (cryptographic verification) |
+| `gittuf_initialized` | `darnit-gittuf`: the first step of `GT-01.01` | `{pass, fail}` (reads git refs, local and on origin) |
 | `repro_deps_pinned`, `repro_build_env_declared`, `repro_hermetic_build`, `repro_provenance_exists`, `repro_bit_for_bit` | `darnit-amber` | `{fail}`: they decide from text and file-presence signals, so PASS needs a corpus-backed promotion (section 3.0.1) |
 | `repro_witness_attestation` | `darnit-amber` | `{fail}`: a verified runtime-trace attestation can show network access but, until monitor types are allowlisted, cannot show its absence (section 3.0.1, #553) |
 | `repro_run_verified` | `darnit-amber` | `{pass, fail}` (cryptographic verification of a `darnit-amber run` record of the audited commit; PASS only for a signer in its `trusted_keys` or `trusted_identities` setting) |
@@ -2229,7 +2230,9 @@ The reproducibility ceilings are part of that framework's own registration, not 
 - INCONCLUSIVE: `U` (good signature, unknown validity: nothing on this machine says the key is trusted; for SSH, git reports `U` whenever `gpg.ssh.allowedSignersFile` is set, even to a missing file), and no commits to check.
 - A FAIL outweighs an ERROR, and an ERROR outweighs INCONCLUSIVE.
 
-When `git` (for `gittuf_commits_signed`) or `gittuf` (for `gittuf_verify_policy`) is not installed, the step is ERROR, class `missing_tool`.
+`gittuf_initialized` passes when `refs/gittuf/policy` exists locally, without a network call. A plain `git clone` does not fetch `refs/gittuf/*`, so otherwise it lists origin's `refs/gittuf/*` (#1316): WARN, naming them and the command `git fetch origin 'refs/gittuf/*:refs/gittuf/*'`, when origin has any; FAIL when origin has none or there is no `origin` remote; ERROR, class `network`, `auth` or `timeout`, when the lookup fails. Outside a git repository the step is INCONCLUSIVE. The lookup reads origin's URL in the repository but runs `git ls-remote` in an empty directory with `GIT_ALLOW_PROTOCOL` limited to `file:git:http:https:ssh`, so none of the audited repository's configuration applies to it (#617), and reports the URL without http(s) credentials. GT-01.01's `gittuf_initialize` remediation uses the same lookup and refuses to create a root when origin has `refs/gittuf/*` or cannot be checked.
+
+When `git` (for `gittuf_initialized` and `gittuf_commits_signed`) or `gittuf` (for `gittuf_verify_policy`) is not installed, the step is ERROR, class `missing_tool`.
 
 #### Scenario: Unverifiable commit signature
 - **WHEN** a checked commit carries a signature git reports as `E`, for example random bytes in an OpenPGP signature packet

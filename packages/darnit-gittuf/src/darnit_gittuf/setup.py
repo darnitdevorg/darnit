@@ -5,21 +5,144 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 from darnit.config.context_resolve import resolve_context
 from darnit.config.context_storage import framework_definitions
 from darnit.config.merger import load_framework_by_name
+from darnit.core.error_class import ErrorClass
 from darnit.core.executables import find_executable, program_argv
 from darnit.trust.decision import target_from_owner_repo
 
 ROOT_KEY = "gittuf_root_key"
 POLICY = "refs/gittuf/policy"
 RSL = "refs/gittuf/reference-state-log"
+FETCH_COMMAND = "git fetch origin 'refs/gittuf/*:refs/gittuf/*'"
+REMOTE_TIMEOUT = 20
+# ext:: and other remote helpers stay off whatever any configuration allows.
+ALLOWED_PROTOCOLS = "file:git:http:https:ssh"
+REPOSITORY_ENV = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+)
+AUTH_SIGNS = (
+    "authentication failed",
+    "could not read username",
+    "could not read password",
+    "terminal prompts disabled",
+    "permission denied",
+    "returned error: 401",
+    "returned error: 403",
+)
 
 
 class SetupError(RuntimeError):
     """A prerequisite or initialization command failed."""
+
+
+@dataclass(frozen=True)
+class RemoteRefs:
+    """What origin holds under refs/gittuf/.
+
+    ``state`` is ``found`` (``refs`` names them), ``none``, ``no_origin``, or
+    ``failed`` (``error_class`` and ``error`` say why). ``url`` is origin's
+    URL without any http(s) credentials.
+    """
+
+    state: Literal["found", "none", "no_origin", "failed"]
+    url: str = ""
+    refs: dict[str, str] = field(default_factory=dict)
+    error_class: ErrorClass | None = None
+    error: str = ""
+
+
+def _redact(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme in ("http", "https") and "@" in parts.netloc:
+        return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
+    return url
+
+
+def _absolute(repo: str, url: str) -> str:
+    """A relative path remote, resolved against the repository, since ls-remote runs elsewhere."""
+    head, colon, _ = url.partition(":")
+    if "://" in url or os.path.isabs(url) or (colon and "/" not in head):
+        return url  # a URL, an absolute path, scp-like host:path, or <transport>::address
+    return str((Path(repo) / url).resolve())
+
+
+def remote_gittuf_refs(repo: str) -> RemoteRefs:
+    """List origin's refs/gittuf/* (#1316); a plain ``git clone`` does not fetch them.
+
+    Only reading origin's URL happens in ``repo``. ``ls-remote`` runs in an
+    empty directory, so none of the audited repository's configuration
+    (``core.sshCommand``, credential helpers, ``url.*.insteadOf``) applies to
+    it (#617), and ``GIT_ALLOW_PROTOCOL`` limits it to plain transports.
+    """
+    try:
+        got = subprocess.run(
+            program_argv(["git", "remote", "get-url", "origin"], repo),
+            cwd=repo,
+            input="",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except FileNotFoundError as exc:  # includes ExecutableNotFoundError
+        return RemoteRefs("failed", error_class="missing_tool", error=str(exc))
+    except subprocess.TimeoutExpired:
+        return RemoteRefs("failed", error_class="timeout", error="git remote get-url timed out")
+    if got.returncode == 2:  # git's exit code for a remote that does not exist
+        return RemoteRefs("no_origin")
+    if got.returncode:
+        return RemoteRefs(
+            "failed", error_class="unexpected_exit", error=got.stderr.strip()[:1000] or f"exit {got.returncode}"
+        )
+    url = _absolute(repo, got.stdout.strip())
+    shown = _redact(url)
+    env = {name: value for name, value in os.environ.items() if name not in REPOSITORY_ENV}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL=ALLOWED_PROTOCOLS)
+    with tempfile.TemporaryDirectory() as empty:
+        empty = os.path.realpath(empty)
+        env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(empty)
+        try:
+            # The empty directory is also the working directory git searches
+            # for the programs it starts itself (ssh, remote helpers).
+            result = subprocess.run(
+                program_argv(["git", "ls-remote", "--refs", url, "refs/gittuf/*"], repo, path=env.get("PATH")),
+                cwd=empty,
+                env=env,
+                input="",
+                capture_output=True,
+                text=True,
+                timeout=REMOTE_TIMEOUT,
+                start_new_session=os.name == "posix",  # no controlling terminal for prompts
+            )
+        except FileNotFoundError as exc:
+            return RemoteRefs("failed", shown, error_class="missing_tool", error=str(exc))
+        except subprocess.TimeoutExpired:
+            return RemoteRefs(
+                "failed", shown, error_class="timeout", error=f"git ls-remote timed out after {REMOTE_TIMEOUT} seconds"
+            )
+    if result.returncode:
+        error = result.stderr.strip().replace(url, shown)[:1000] or f"exit {result.returncode}"
+        error_class: ErrorClass = "auth" if any(sign in error.lower() for sign in AUTH_SIGNS) else "network"
+        return RemoteRefs("failed", shown, error_class=error_class, error=error)
+    refs = {}
+    for line in result.stdout.splitlines():
+        sha, _, name = line.partition("\t")
+        if name.startswith("refs/gittuf/"):
+            refs[name] = sha
+    return RemoteRefs("found" if refs else "none", shown, refs)
 
 
 def run(repo: str, *args: str, env: dict[str, str] | None = None) -> str:
@@ -45,6 +168,16 @@ def initialize(repo: str, owner: str | None = None, name: str | None = None) -> 
             raise SetupError(f"{tool} is not installed or not on PATH")
     if references(repo):
         raise SetupError("refs/gittuf/* already exist; existing metadata has been preserved")
+    remote = remote_gittuf_refs(repo)
+    if remote.state == "found":
+        raise SetupError(
+            f"origin already has {', '.join(remote.refs)}; fetch them with {FETCH_COMMAND} instead of creating a new root"
+        )
+    if remote.state == "failed":
+        raise SetupError(
+            f"could not check origin for refs/gittuf/* ({remote.error}); "
+            "a new root is created only when origin is known to have none"
+        )
     definitions = framework_definitions(load_framework_by_name("gittuf"))
     context = resolve_context(
         repo, definitions, target=target_from_owner_repo(owner, name), owner=owner, repo=name, detect=False
