@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Gradle/Maven (`gradle.lockfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`) and NuGet (`packages.lock.json`) dependency files.
+- An `exec` step's `expr` sees the command's complete `output.stdout` and `output.stderr`. Before, it saw the first 2000 characters, so a check such as `!output.stdout.contains("id_rsa")` passed when the match came later in the output. The report still keeps the first 2000 characters (fixes #1329).
 - `_parse_framework_only` (and `darnit audit -f`, `darnit plan -f`, and `darnit validate`) now reject directory paths with a `ValueError` instead of failing with an unhandled `IsADirectoryError` or `PermissionError` traceback (#1311).
 - `darnit-amber`'s environment lock parses each distribution's `RECORD` as CSV, so files whose names contain commas or quotes are attributed to their distribution instead of being left unresolved (#1267).
 - Remediation writes a file reached through a symbolic link inside the repository at the link's target, so the link stays a link; the uncommitted-changes check, run manifest, preview and `commit_remediation_changes` use the target path, and a link resolving outside the repository or into `.git` is refused in the preview too (#1286).

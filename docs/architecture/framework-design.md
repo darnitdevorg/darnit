@@ -723,7 +723,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 
 | Step type | Names | Evaluated by |
 |-----------|-------|--------------|
-| `exec` | `output` (`stdout`, `stderr`, `exit_code`, `json`), `project` | the orchestrator, after the handler |
+| `exec` | `output` (`stdout` and `stderr`, complete although the report keeps their first 2000 characters, `exit_code`, `json`), `project` | the orchestrator, after the handler |
 | `regex`, `pattern` | `output` (the handler's evidence, e.g. `any_match`, `files_found`, `results`), `project` | the orchestrator, after the handler |
 | `gh_api` | `response` (`status_code`, `body`) | the handler (section 3.8) |
 | `mcp` | `result` (the tool's response) | the handler |

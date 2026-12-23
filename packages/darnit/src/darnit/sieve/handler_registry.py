@@ -99,6 +99,9 @@ class HandlerResult:
             check that ran and found the repo non-compliant is a bare
             FAIL/WARN, not an environmental error. See
             :mod:`darnit.core.error_class`.
+        expr_output: Complete values for evidence keys that were shortened for
+            the report. The step's ``expr`` sees these instead of the
+            shortened ones; they are never reported or kept.
     """
 
     status: HandlerResultStatus
@@ -108,6 +111,7 @@ class HandlerResult:
     details: dict[str, Any] = field(default_factory=dict)
     authority: Authority | None = None
     error_class: ErrorClass | None = None
+    expr_output: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         """Enforce the two ``error_class`` invariants from the feature-036 contract.
