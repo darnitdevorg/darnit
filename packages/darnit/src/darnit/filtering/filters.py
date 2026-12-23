@@ -33,6 +33,7 @@ Examples:
 """
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -194,6 +195,28 @@ def compare(actual: Any, operator: str, expected: Any) -> bool:
     return False
 
 
+def _tags_contain(tags: Any, tag: Any) -> bool:
+    """Return True when tags contain ``tag`` (truthy value for dicts, membership for collections)."""
+    if isinstance(tags, Mapping):
+        return bool(tags.get(tag))
+    if isinstance(tags, (list, tuple, set, frozenset)):
+        return tag in tags
+    return False
+
+
+def _control_has_tag(control: Any, tag: Any) -> bool:
+    """Check whether ``control`` carries ``tag`` in ``tags`` or ``metadata['tags']``."""
+    tags = getattr(control, "tags", None)
+    if isinstance(tags, Mapping) and tag in tags:
+        return bool(tags[tag])
+    if _tags_contain(tags, tag):
+        return True
+    metadata = getattr(control, "metadata", None)
+    if isinstance(metadata, Mapping):
+        return _tags_contain(metadata.get("tags"), tag)
+    return False
+
+
 def matches_filter(control: Any, f: ControlFilter) -> bool:
     """Check if a control matches a single filter.
 
@@ -220,18 +243,12 @@ def matches_filter(control: Any, f: ControlFilter) -> bool:
         return False
 
     elif f.field == "tags":
-        # Get tags from metadata
-        tags = []
-        if hasattr(control, "metadata") and isinstance(control.metadata, dict):
-            tags = control.metadata.get("tags", [])
-        elif hasattr(control, "tags"):
-            tags = control.tags or []
-
-        if f.operator == "in" or f.operator == "=":
-            return f.value in tags
+        has_tag = _control_has_tag(control, f.value)
+        if f.operator in ("in", "="):
+            return has_tag
         elif f.operator == "!=":
-            return f.value not in tags
-        return f.value in tags
+            return not has_tag
+        return False
 
     elif f.field == "severity":
         # Get severity from metadata

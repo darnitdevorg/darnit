@@ -782,3 +782,126 @@ class TestTagsDictFiltering:
 
         assert len(result) == 1
         assert result[0].control_id == "TEST-01"
+
+
+class TestControlSpecBareTagFiltering:
+    """Regression tests for bare --tags filtering on ControlSpec (#1133)."""
+
+    def test_bare_tag_matches_control_spec_with_metadata_dict(self):
+        """ControlSpec stores tags in .tags while .metadata is a dict without 'tags'."""
+        from darnit.sieve.models import ControlSpec
+
+        sec = ControlSpec(
+            control_id="OSPS-BR-01.01",
+            level=1,
+            domain="BR",
+            name="SecureWorkflowInputs",
+            description="desc",
+            tags={"security": True, "ci-cd": True},
+            metadata={"security_severity": 8.5, "docs_url": None},
+        )
+        other = ControlSpec(
+            control_id="OSPS-DO-01.01",
+            level=1,
+            domain="DO",
+            name="Docs",
+            description="desc",
+            tags={"documentation": True, "security": False},
+            metadata={"security_severity": None, "docs_url": None},
+        )
+
+        result = filter_controls([sec, other], parse_tags_arg(["security"]))
+        assert [c.control_id for c in result] == ["OSPS-BR-01.01"]
+
+    def test_tags_operators_with_truthy_and_falsy_dict_values(self):
+        """Bare/=/!= tags respect truthy tag values on ControlSpec."""
+        from darnit.sieve.models import ControlSpec
+
+        enabled = ControlSpec(
+            control_id="C-1",
+            level=1,
+            domain="AC",
+            name="Enabled",
+            description="desc",
+            tags={"security": True, "category": "auth"},
+            metadata={"docs_url": None},
+        )
+        disabled = ControlSpec(
+            control_id="C-2",
+            level=1,
+            domain="AC",
+            name="Disabled",
+            description="desc",
+            tags={"security": False},
+            metadata={"docs_url": None},
+        )
+
+        assert matches_filter(enabled, parse_filter("security")) is True
+        assert matches_filter(disabled, parse_filter("security")) is False
+        assert matches_filter(enabled, parse_filter("tags=security")) is True
+        assert matches_filter(disabled, parse_filter("tags=security")) is False
+        assert matches_filter(enabled, parse_filter("tags!=security")) is False
+        assert matches_filter(disabled, parse_filter("tags!=security")) is True
+        assert matches_filter(enabled, parse_filter("category")) is True
+
+    def test_falls_back_to_metadata_tags_when_control_tags_empty(self):
+        """Controls with empty .tags still match legacy metadata['tags']."""
+        from darnit.sieve.models import ControlSpec
+
+        legacy = ControlSpec(
+            control_id="C-3",
+            level=1,
+            domain="AC",
+            name="Legacy",
+            description="desc",
+            tags={},
+            metadata={"tags": ["security"]},
+        )
+
+        assert matches_filter(legacy, parse_filter("security")) is True
+        assert matches_filter(legacy, parse_filter("tags!=security")) is False
+
+    def test_explicit_false_in_control_tags_does_not_fall_back_to_metadata(self):
+        """Explicit False in .tags overrides legacy metadata['tags']."""
+        from darnit.sieve.models import ControlSpec
+
+        overridden = ControlSpec(
+            control_id="C-4",
+            level=1,
+            domain="AC",
+            name="Overridden",
+            description="desc",
+            tags={"security": False},
+            metadata={"tags": ["security", "ci-cd"]},
+        )
+
+        assert matches_filter(overridden, parse_filter("security")) is False
+        assert matches_filter(overridden, parse_filter("tags=security")) is False
+        assert matches_filter(overridden, parse_filter("tags!=security")) is True
+        assert matches_filter(overridden, parse_filter("ci-cd")) is True
+
+    def test_combined_level_and_bare_tag_on_control_spec(self):
+        """Combined --tags level<=2,security works on ControlSpec objects."""
+        from darnit.sieve.models import ControlSpec
+
+        l1_sec = ControlSpec(
+            control_id="C-1",
+            level=1,
+            domain="BR",
+            name="L1",
+            description="desc",
+            tags={"security": True},
+            metadata={"security_severity": 8.0},
+        )
+        l3_sec = ControlSpec(
+            control_id="C-3",
+            level=3,
+            domain="BR",
+            name="L3",
+            description="desc",
+            tags={"security": True},
+            metadata={"security_severity": 8.0},
+        )
+
+        result = filter_controls([l1_sec, l3_sec], parse_tags_arg(["level<=2,security"]))
+        assert [c.control_id for c in result] == ["C-1"]
