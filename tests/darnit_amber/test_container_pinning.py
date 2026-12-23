@@ -123,3 +123,46 @@ class TestFileClassification:
         report = classify("# FROM alpine:latest\nFROM scratch\n")
         assert report.classification is ContainerClassification.PINNED
         assert report.unpinned == []
+
+
+class TestInstructionBoundaries:
+    """Only a ``FROM`` that Docker reads as an instruction names a base image."""
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "body",
+        [
+            'RUN psql -c "SELECT * \\\n  FROM users"\n',
+            "RUN echo start \\\n# a comment\n\n  from here\n",
+            "RUN python3 <<EOF\nfrom os import path\nEOF\n",
+            "COPY <<-'EOF' /app/run.py\n\tfrom os import path\n\tEOF\n",
+            "RUN <<ONE cat && <<TWO cat\nfrom a\nONE\nfrom b\nTWO\n",
+        ],
+    )
+    def test_from_inside_another_instruction_is_not_an_image(self, body: str) -> None:
+        report = classify(f"FROM python@{DIGEST}\n{body}")
+        assert report.unpinned == []
+        assert report.classification is ContainerClassification.PINNED
+
+    @pytest.mark.unit
+    def test_from_split_over_lines_is_read_whole(self) -> None:
+        refs = parse(f"FROM --platform=linux/amd64 \\\n  python@{DIGEST} \\\n  AS build\nFROM build\n")
+        assert [(ref.image, ref.stage_name) for ref in refs] == [(f"python@{DIGEST}", "build"), ("build", None)]
+        assert [ref.pin for ref in refs] == [PinKind.DIGEST, PinKind.STAGE_REF]
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # With `escape=` set, a trailing backslash is a Windows path, not a continuation.
+            f"# escape=`\nFROM python@{DIGEST}\nCOPY app C:\\\nFROM alpine:latest\n",
+            f"FROM python@{DIGEST}\nCOPY app C:\\\\\nFROM alpine:latest\n",
+            # Not heredocs: a here-string, and a shift with no terminator line.
+            f"FROM python@{DIGEST}\nRUN cat <<<EOF\nFROM alpine:latest\n",
+            f"FROM python@{DIGEST}\nRUN echo $((1 <<EOF))\nFROM alpine:latest\n",
+            # An instruction after a heredoc is read again.
+            f"FROM python@{DIGEST}\nRUN cat <<EOF\nhi\nEOF\nFROM alpine:latest\n",
+        ],
+    )
+    def test_a_real_floating_from_is_still_reported(self, text: str) -> None:
+        assert classify(text).unpinned == ["alpine:latest"]
