@@ -297,3 +297,27 @@ def test_documented_container_does_not_conclude_control_pass_under_fail_ceiling(
     assert "Build environment" not in sieve_result.message
     assert "confirm whether one of them is the build environment" in sieve_result.message
     assert sieve_result.message.endswith("(evidence only)")
+
+
+def test_documented_docker_run_split_over_lines_is_found(tmp_path: Path) -> None:
+    readme = "```bash\ndocker run --rm \\\n  -v $PWD:/work \\\n  python:3.12 make\n```\n"
+    write_file(tmp_path, "README.md", readme)
+    result = repro_build_env_declared_handler({}, repro_ctx(tmp_path))
+    assert result.status == HandlerResultStatus.INCONCLUSIVE
+    assert result.evidence["unpinned_images"] == ["README.md: python:3.12"]
+    assert result.evidence["documented_containers"][0]["command"] == "docker run --rm -v $PWD:/work python:3.12 make"
+
+
+@pytest.mark.parametrize(
+    ("text", "images"),
+    [
+        ("```\ndocker pull \\\n```\nalpine:latest is small\n", []),
+        ("```\n# old way \\\ndocker pull alpine:3.20\n```\n", ["alpine:3.20"]),
+        ("```\ndocker pull \\\n  alpine:3.20", ["alpine:3.20"]),
+    ],
+    ids=["fence ends the command", "comment is not continued", "no newline at end of file"],
+)
+def test_continued_command_boundaries(text: str, images: list[str]) -> None:
+    from darnit_amber.container_pinning import extract_documented_containers
+
+    assert [image for _, image in extract_documented_containers(text)] == images
