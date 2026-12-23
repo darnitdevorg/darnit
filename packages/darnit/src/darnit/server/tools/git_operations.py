@@ -649,16 +649,19 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
         unpushed = result.stdout.strip().split('\n') if result.returncode == 0 and result.stdout.strip() else []
         unpushed = [c for c in unpushed if c.strip()]
 
-        # Check for existing PR
+        # Check for existing PR (optional: gh may not be installed)
         pr_url = None
-        result = subprocess.run(
-            program_argv(["gh", "pr", "view", "--json", "url", "-q", ".url"], resolved_path),
-            cwd=resolved_path,
-            capture_output=True,
-            text=True
-        )
-        if result.returncode == 0:
-            pr_url = result.stdout.strip()
+        try:
+            result = subprocess.run(
+                program_argv(["gh", "pr", "view", "--json", "url", "-q", ".url"], resolved_path),
+                cwd=resolved_path,
+                capture_output=True,
+                text=True
+            )
+            if result.returncode == 0:
+                pr_url = result.stdout.strip()
+        except FileNotFoundError:
+            pass
 
         # Build status report
         lines = [
