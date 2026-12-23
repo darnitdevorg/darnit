@@ -51,7 +51,7 @@ The package is `darnit-mcp`; the command it installs is `darnit` (there is no
 
 ```bash
 uvx --from darnit-mcp darnit audit /path/to/repo                                       # PyPI; test run
-uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit /path/to/repo  # a tag; test run
+uvx --from "git+https://github.com/darnitdevorg/darnit@v0.2.0" darnit audit /path/to/repo  # a tag; test run
 ```
 
 `uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
