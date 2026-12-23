@@ -47,6 +47,16 @@ def _hosts(data: dict[str, Any]) -> list[str]:
     return list(data.get("trust", {}).get("case_insensitive_hosts", []))
 
 
+def _load_and_resolve_repo(path: Path, identity: str) -> tuple[str, dict[str, Any], list[str], str, list[str]]:
+    text, data = _load(path)
+    hosts = _hosts(data)
+    canonical = canonical_identity(identity, hosts)
+    if canonical is None:
+        raise TrustEditError(f"{identity!r} is not a repository identity; expected HOST/NAMESPACE/NAME")
+    repos = list(data.get("trust", {}).get("repos", []))
+    return text, data, hosts, canonical, repos
+
+
 def list_trusted_repos(path: Path) -> list[str]:
     """Entries of ``[trust].repos`` as written, or an empty list without a file."""
     if not path.is_file():
@@ -168,12 +178,7 @@ def add_trusted_repo(path: Path, identity: str) -> bool:
         os.chmod(path, 0o600)
         return True
 
-    text, data = _load(path)
-    hosts = _hosts(data)
-    canonical = canonical_identity(identity, hosts)
-    if canonical is None:
-        raise TrustEditError(f"{identity!r} is not a repository identity; expected HOST/NAMESPACE/NAME")
-    repos = list(data.get("trust", {}).get("repos", []))
+    text, data, hosts, canonical, repos = _load_and_resolve_repo(path, identity)
     if canonical in {canonical_identity(r, hosts) for r in repos}:
         return False
     _update(path, [*repos, canonical], text, data)
@@ -184,12 +189,7 @@ def remove_trusted_repo(path: Path, identity: str) -> None:
     """Remove every ``[trust].repos`` entry whose canonical form matches ``identity``."""
     if not path.is_file():
         raise TrustEditError(f"Operator configuration not found: {path}")
-    text, data = _load(path)
-    hosts = _hosts(data)
-    canonical = canonical_identity(identity, hosts)
-    if canonical is None:
-        raise TrustEditError(f"{identity!r} is not a repository identity; expected HOST/NAMESPACE/NAME")
-    repos = list(data.get("trust", {}).get("repos", []))
+    text, data, hosts, canonical, repos = _load_and_resolve_repo(path, identity)
     kept = [r for r in repos if canonical_identity(r, hosts) != canonical]
     if len(kept) == len(repos):
         raise TrustEditError(f"{canonical} is not in trust.repos of {path}")
