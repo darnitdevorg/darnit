@@ -143,3 +143,27 @@ def test_traced_files_keeps_posix_paths_and_ignores_proc(tmp_path, monkeypatch):
     assert lock["checkout"] == {"sub/out.txt": "c"}
     assert environment.lock_matches_trace(lock, trace) == []
 
+
+def _lock_with_numpy(*versions):
+    sites = ("/venv/lib/python3.12/site-packages", "/usr/lib/python3/dist-packages")
+    return {
+        "sources": [
+            {"resolver": "pypi", "name": "numpy", "version": version, "site": site}
+            for version, site in zip(versions, sites, strict=False)
+        ]
+    }
+
+
+def test_diff_locks_compares_every_version_of_a_package_in_two_site_packages():
+    first = _lock_with_numpy("1.26.4", "2.0.0")
+
+    diff = environment.diff_locks(first, _lock_with_numpy("1.24.0", "2.0.0"))
+    assert diff["versions"] == {"pypi:numpy": ["1.26.4, 2.0.0", "1.24.0, 2.0.0"]}
+    assert diff["identical"] is False
+
+    assert environment.diff_locks(first, _lock_with_numpy("1.26.4", "2.0.0"))["identical"] is True
+
+
+def test_diff_locks_reports_one_version_and_a_missing_one_as_before():
+    diff = environment.diff_locks(_lock_with_numpy("1.26.4"), _lock_with_numpy(None))
+    assert diff["versions"] == {"pypi:numpy": ["1.26.4", None]}
