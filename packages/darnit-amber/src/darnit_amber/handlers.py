@@ -118,6 +118,8 @@ def repro_deps_pinned_handler(
         "pubspec.lock": "Pub (Dart/Flutter)",
         "mix.lock": "Mix (Elixir)",
         "Package.resolved": "Swift Package Manager",
+        "gradle.lockfile": "Gradle (JVM)",
+        "packages.lock.json": "NuGet (.NET)",
     }
 
     # Loose manifests without lock files - weak signal
@@ -136,6 +138,9 @@ def repro_deps_pinned_handler(
         "pubspec.yaml": "Pub (Dart/Flutter)",
         "mix.exs": "Mix (Elixir)",
         "Package.swift": "Swift Package Manager",
+        "pom.xml": "Maven (Java)",
+        "build.gradle": "Gradle (JVM)",
+        "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
