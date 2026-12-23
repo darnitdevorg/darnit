@@ -1148,8 +1148,10 @@ class RemediationExecutor:
 
         # Assemble flat context for when-clause evaluation. Scan values let
         # when-clauses match on detected CI tools (e.g., scan.ci_sast_tools).
-        when_values: dict[str, Any] = dict(self._project_values)
-        when_values.update(self._context_values)
+        # Raw .project/project.yaml values are left out: a stored value
+        # nobody confirmed is a candidate, and would otherwise satisfy a
+        # when on a key that needs confirmation (#1318).
+        when_values: dict[str, Any] = dict(self._context_values)
         when_values.update(self._scan_values)
         when_context = GuardedContext(when_values, self._unconfirmed_keys)
 
