@@ -6,7 +6,7 @@
 
 Darnit is a plugin-based compliance auditing framework. It exposes compliance checks as MCP (Model Context Protocol) tools that AI assistants can call. The framework is generic; compliance standards are provided by implementation plugins.
 
-**OpenSSF Baseline** (`darnit-baseline`) is the reference implementation, checking 62 controls from the [OpenSSF Baseline](https://baseline.openssf.org/) security standard (OSPS v2025.10.10).
+**OpenSSF Baseline** (`darnit-baseline`) is the reference implementation, checking 64 controls from the [OpenSSF Baseline](https://baseline.openssf.org/) security standard (OSPS v2026.08.28).
 
 ### Technology Stack
 
@@ -347,16 +347,16 @@ Controls follow the pattern `OSPS-{DOMAIN}-{NUMBER}.{SUBNUMBER}`:
 | Domain | Name | Level 1 | Level 2 | Level 3 |
 |--------|------|---------|---------|---------|
 | AC | Access Control | 4 | 1 | 1 |
-| BR | Build & Release | 5 | 4 | 2 |
+| BR | Build & Release | 5 | 4 | 3 |
 | DO | Documentation | 2 | 1 | 4 |
 | GV | Governance | 2 | 3 | 1 |
 | LE | Legal | 4 | 1 | 0 |
 | QA | Quality Assurance | 6 | 2 | 5 |
 | SA | Security Architecture | 0 | 3 | 1 |
 | VM | Vulnerability Management | 1 | 3 | 6 |
-| **Total** | | **24** | **18** | **20** |
+| **Total** | | **24** | **19** | **21** |
 
-**Total: 62 controls** (OSPS v2025.10.10)
+**Total: 64 controls** (OSPS v2026.08.28)
 
 ---
 
@@ -376,7 +376,7 @@ class ComplianceImplementation(Protocol):
     @property
     def version(self) -> str: ...                           # "0.1.0"
     @property
-    def spec_version(self) -> str: ...                      # "OSPS v2025.10.10"
+    def spec_version(self) -> str: ...                      # "OSPS v2026.08.28"
 
     def get_framework_config_path(self) -> Path | None: ...
     # Optional: register_handlers() — the handler hook, checked via hasattr()

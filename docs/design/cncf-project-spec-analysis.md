@@ -470,7 +470,7 @@ x-openssf-baseline:
   version: "1.0"
 
   # Target OSPS specification version
-  osps_version: "v2025.10.10"
+  osps_version: "v2026.08.28"
 
   # Control overrides - mark controls as N/A with reasoning
   controls:

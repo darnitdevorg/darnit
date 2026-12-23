@@ -96,7 +96,7 @@ audits:
 x-openssf-baseline:
   # Extension metadata
   version: "1.0"
-  osps_version: v2025.10.10
+  osps_version: v2026.08.28
 
   # Control overrides - mark specific controls as N/A with reasoning
   # These are human decisions that explain why a control doesn't apply
