@@ -27,7 +27,7 @@ from darnit.sieve.handler_registry import HandlerResult, HandlerResultStatus
 from darnit.sieve.models import CheckContext, ControlSpec, SieveResult
 from darnit.sieve.orchestrator import SieveOrchestrator, _apply_cel_expr
 from darnit.tools.audit import _resolve_audit_context
-from tests.conftest_helpers import stand_in_tool
+from tests.conftest_helpers import program_name, stand_in_tool
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BASELINE_TOML = REPO_ROOT / "packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml"
@@ -159,7 +159,7 @@ class TestShippedZizmorControls:
         real_run = subprocess.run
 
         def run(cmd, *args, **kwargs):
-            if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "zizmor":
+            if isinstance(cmd, (list, tuple)) and cmd and program_name(cmd[0]) == "zizmor":
                 return subprocess.CompletedProcess(cmd, exit_code, stdout=stdout, stderr="")
             return real_run(cmd, *args, **kwargs)
 

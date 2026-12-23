@@ -10,6 +10,7 @@ import pytest
 
 from darnit.core import utils
 from darnit.core.utils import gh_api_write, set_gh_api_responder
+from tests.conftest_helpers import bare_argv
 
 ENDPOINT = "/repos/o/r/branches/main/protection"
 
@@ -47,7 +48,7 @@ class TestInvocation:
         with _run(_included("HTTP/2.0 200 OK", "{}")) as run:
             gh_api_write("put", ENDPOINT, payload)
         args = run.call_args.args[0]
-        assert args[:4] == ["gh", "api", "-X", "PUT"]
+        assert bare_argv(args)[:4] == ["gh", "api", "-X", "PUT"]
         assert ENDPOINT in args
         assert "--include" in args
         assert args[args.index("--input") + 1] == "-"

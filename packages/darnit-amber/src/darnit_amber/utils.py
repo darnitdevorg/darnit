@@ -12,6 +12,8 @@ import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from darnit.core.executables import program_argv
+
 PREDICATE_TYPE = "https://darnit.dev/amber/run/v1"
 PAYLOAD_TYPE = "application/vnd.in-toto+json"
 TSA_URL = "https://timestamp.sigstore.dev/api/v1/timestamp"  # sees a hash of the signature, nothing else
@@ -46,8 +48,13 @@ class RunError(RuntimeError):
 def call(
     cmd: list[str], log: Path | None = None, check: bool = True, stream: bool = False, **kw: Any
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output."""
-    result = subprocess.run(cmd, capture_output=not stream, text=True, **kw)
+    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output.
+
+    The program is resolved to an absolute path on PATH, never the current directory
+    (darnit.core.executables). There is no single repository to check here: callers pass
+    their checkout with ``git -C``. The log keeps the command as written.
+    """
+    result = subprocess.run(program_argv(cmd), capture_output=not stream, text=True, **kw)
 
     if log is not None:
         with log.open("a") as f:
@@ -100,7 +107,9 @@ DEFAULT_BUNDLE = ".amber"
 
 def head_commit(checkout: Path) -> str | None:
     """The commit a checkout is at (None: not a git checkout with a commit)."""
-    head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True)
+    head = subprocess.run(
+        program_argv(["git", "-C", str(checkout), "rev-parse", "HEAD"], checkout), capture_output=True, text=True
+    )
     return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
 
 

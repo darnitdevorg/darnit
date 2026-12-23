@@ -280,6 +280,72 @@ class TestSubprocessTieredClassification:
         assert 29 in kept_lines
 
 
+class TestProgramArgvWrapper:
+    """``program_argv([...])`` keeps the shape of the command it wraps."""
+
+    @pytest.fixture
+    def result(self, tmp_path):
+        (tmp_path / "tool.py").write_text(
+            "import subprocess\n"
+            "from darnit.core.executables import program_argv\n"
+            "\n"
+            "\n"
+            "def head(repo):\n"
+            '    return subprocess.run(program_argv(["git", "rev-parse", "HEAD"], repo), timeout=5)\n'
+            "\n"
+            "\n"
+            "def configured(config, repo):\n"
+            '    cmd = config["command"]\n'
+            "    return subprocess.run(program_argv(cmd, repo), timeout=5)\n"
+        )
+        (tmp_path / "inner.py").write_text(
+            "import subprocess\n"
+            "\n"
+            "\n"
+            "def head(repo):\n"
+            "    from darnit.core.executables import (\n"
+            "        find_executable,\n"
+            "        program_argv,\n"
+            "    )\n"
+            '    return subprocess.run(program_argv(["git", "status"], repo), timeout=5)\n'
+        )
+        (tmp_path / "lookalike.py").write_text(
+            "import subprocess\n"
+            "\n"
+            "\n"
+            "def program_argv(argv, repo=None):\n"
+            '    return ["sh", "-c", repo]\n'
+            "\n"
+            "\n"
+            "def run(repo):\n"
+            '    return subprocess.run(program_argv(["git", "status"], repo), timeout=5)\n'
+        )
+        return discover_all(tmp_path)
+
+    @staticmethod
+    def _tiers(result, file_name: str) -> dict[int, str]:
+        return {
+            f.primary_location.line: f.rationale
+            for f in result.findings
+            if f.primary_location.file.endswith(file_name) and "subprocess/" in f.rationale
+        }
+
+    def test_wrapped_literal_list_is_static(self, result) -> None:
+        lines = {f.primary_location.line for f in result.findings if "subprocess/static" in f.rationale}
+        assert 6 in lines
+
+    def test_import_inside_a_function_counts(self, result) -> None:
+        assert "subprocess/static" in self._tiers(result, "inner.py")[9]
+
+    def test_a_lookalike_program_argv_is_not_trusted(self, result) -> None:
+        """Only darnit's helper is seen through: a local function of that name could return anything."""
+        assert "subprocess/static" not in self._tiers(result, "lookalike.py")[9]
+
+    def test_wrapped_config_command_is_still_config_driven(self, result) -> None:
+        flagged = [f for f in result.findings if f.primary_location.line == 11 and f.confidence >= 0.9]
+        assert flagged, [(f.primary_location.line, f.rationale, f.confidence) for f in result.findings]
+
+
 class TestConfigDrivenSubprocess:
     """Config-driven subprocess calls should get elevated confidence (0.9)
     because the command argument originates from a dict/config lookup,

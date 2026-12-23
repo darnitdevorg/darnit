@@ -425,3 +425,30 @@ class TestInteractiveFlag:
         finally:
             os.close(slave_fd)
             os.close(master_fd)
+
+
+def test_the_audit_thread_never_starts_a_program_from_the_repository(
+    minimal_llm_repo_tree: Path,
+    mock_llm_step: MockLLMStep,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """cmd_harness records the repository before the audit's worker thread starts.
+
+    The thread gets a copy of the record, so a lookup there that names no
+    repository (a gh API call) still refuses a program inside it.
+    """
+    from darnit.core import executables
+    from darnit.harness.driver import HarnessRun, HarnessSetupError
+
+    seen: list[tuple[str, ...]] = []
+
+    def initial_audit(self: HarnessRun) -> None:
+        seen.append(executables._distrusted.get())
+        raise HarnessSetupError("stop after the check")
+
+    with patch.object(HarnessRun, "_initial_audit", initial_audit):
+        _invoke_cli([str(minimal_llm_repo_tree)], capsys, caplog, mock_llm=mock_llm_step)
+
+    assert len(seen) == 1, "the audit step did not run"
+    assert str(minimal_llm_repo_tree.resolve()) in seen[0]

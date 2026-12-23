@@ -403,7 +403,9 @@ def test_install_from_source_falls_back_to_path(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     on_path = tmp_path / "onpath" / "darnit"
     monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
-    monkeypatch.setattr("shutil.which", lambda name: str(on_path) if name == "darnit" else None)
+    monkeypatch.setattr(
+        "darnit.core.executables.find_executable", lambda name, *a, **kw: str(on_path) if name == "darnit" else None
+    )
 
     exit_code = main(["install", "--mcp-only", "--from-source"])
 
@@ -415,7 +417,7 @@ def test_install_from_source_falls_back_to_path(tmp_path, monkeypatch):
 def test_install_from_source_fails_when_executable_is_missing(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
-    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("darnit.core.executables.find_executable", lambda name, *a, **kw: None)
     settings = tmp_path / ".claude.json"
     settings.write_text('{"mcpServers": {}}')
 

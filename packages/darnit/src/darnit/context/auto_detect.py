@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from darnit.core.executables import program_argv
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
 from darnit.core.utils import resolve_case_exact_path
@@ -496,7 +497,7 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
     """
     try:
         result = subprocess.run(
-            ["git", "remote", "get-url", remote_name],
+            program_argv(["git", "remote", "get-url", remote_name], cwd),
             capture_output=True,
             text=True,
             cwd=cwd,

@@ -22,7 +22,6 @@ import base64
 import json
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +29,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+
+from darnit.core.executables import find_executable, program_argv
 
 from .environment import build_lock, docker_run
 from .utils import (
@@ -118,7 +119,7 @@ def observe(
     log:       file that gets every command run and its output
     """
 
-    if not shutil.which("witness"):
+    if not find_executable("witness"):
         raise RunError("witness binary not found on PATH (https://github.com/in-toto/witness)")
     trace = (sys.platform.startswith("linux") if trace is None else trace) and image is None
     checkout = checkout.resolve()
@@ -294,7 +295,9 @@ def _show_output(argv: list[str], cwd: Path) -> tuple[int, str]:
     """
     stdout, held = [], ""
     print("─── experiment output " + "─" * 30, file=sys.stderr, flush=True)
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, cwd=cwd, stdin=subprocess.DEVNULL) as process:
+    with subprocess.Popen(
+        program_argv(argv), stdout=subprocess.PIPE, text=True, cwd=cwd, stdin=subprocess.DEVNULL
+    ) as process:
         assert process.stdout is not None
         for line in process.stdout:
             stdout.append(line)

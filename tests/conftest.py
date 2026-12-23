@@ -87,6 +87,21 @@ def _offline_platform(
 
 
 @pytest.fixture(autouse=True)
+def _forget_distrusted_repositories() -> Generator[None, None, None]:
+    """Start each test with no repository distrusted (darnit.core.executables).
+
+    Every lookup that names a repository records it for the rest of the run,
+    and the tests share one run, so without this a test's result would
+    depend on which tests ran before it.
+    """
+    from darnit.core import executables
+
+    token = executables._distrusted.set(())
+    yield
+    executables._distrusted.reset(token)
+
+
+@pytest.fixture(autouse=True)
 def _no_interactive_login(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Fail fast where a test would open a browser, sign with Sigstore, or start its OIDC login (#604).
 

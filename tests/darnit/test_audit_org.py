@@ -9,6 +9,7 @@ from darnit.tools.audit_org import (
     clone_repo,
     enumerate_org_repos,
 )
+from tests.conftest_helpers import bare_argv
 
 
 class TestEnumerateOrgRepos:
@@ -145,7 +146,7 @@ class TestCloneRepo:
         assert clone_repo("org", "repo", str(tmp_path / "repo")) is True
         mock_run.assert_called_once()
         args = mock_run.call_args[0][0]
-        assert "gh" in args
+        assert "gh" in bare_argv(args)
         assert "--depth" in args
 
     @patch("darnit.tools.audit_org.subprocess.run")

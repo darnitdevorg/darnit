@@ -362,6 +362,9 @@ def _resolve_repo_path(raw: str) -> Path | None:
     if not repo_path.is_dir():
         logger.error(f"Repository path is not a directory: {repo_path}")
         return None
+    from darnit.core.executables import distrust_repository
+
+    distrust_repository(repo_path)
     return repo_path
 
 
@@ -876,15 +879,15 @@ def _local_darnit_executable() -> Path | None:
 
     Looks next to the running interpreter first, so the answer is the same
     whether darnit was started from a virtual environment, through a symlink,
-    or by ``uv run``. Falls back to ``darnit`` on PATH.
+    or by ``uv run``. Falls back to ``darnit`` on PATH (never the current directory).
     """
-    import shutil
+    from darnit.core.executables import find_executable
 
     name = "darnit.exe" if sys.platform == "win32" else "darnit"
     candidate = Path(sys.executable).parent / name
     if candidate.is_file():
         return candidate
-    found = shutil.which("darnit")
+    found = find_executable("darnit")
     return Path(found) if found else None
 
 
@@ -1311,6 +1314,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     from darnit.core.composition import CompositionError
 
     repo_path = str(Path(args.repo_path).resolve())
+    from darnit.core.executables import distrust_repository
+
+    distrust_repository(repo_path)
 
     operator_config = _load_operator_config(args, Path(repo_path))
     if operator_config is None:
@@ -1483,6 +1489,10 @@ def cmd_harness(args: argparse.Namespace) -> int:
     from darnit.harness.exit_codes import HarnessExitCode
 
     repo_path = str(Path(args.repo_path).resolve())
+    from darnit.core.executables import distrust_repository
+
+    # Recorded before the audit's worker thread starts, which copies the record.
+    distrust_repository(repo_path)
     output_format = getattr(args, "format", "markdown")
     output_path = getattr(args, "output", None)
     answers_path = getattr(args, "answers", None)
@@ -2300,6 +2310,12 @@ def create_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Main entry point for the CLI."""
+    from darnit.core.executables import harden_windows_program_search
+
+    # Backstop only (Windows): programs are resolved to absolute paths
+    # outside the audited repository by darnit.core.executables.
+    harden_windows_program_search()
+
     parser = create_parser()
     args = parser.parse_args(argv)
 

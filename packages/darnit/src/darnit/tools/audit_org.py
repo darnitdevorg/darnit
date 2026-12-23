@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from darnit.core.executables import program_argv
 from darnit.core.utils import detect_default_branch as _detect_default_branch
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,7 @@ def enumerate_org_repos(
     # Check gh availability
     try:
         result = subprocess.run(
-            ["gh", "auth", "status"],
+            program_argv(["gh", "auth", "status"]),
             capture_output=True,
             text=True,
             timeout=10,
@@ -56,11 +57,13 @@ def enumerate_org_repos(
     # Enumerate repos
     try:
         result = subprocess.run(
-            [
-                "gh", "repo", "list", owner,
-                "--json", "name,isArchived",
-                "--limit", "500",
-            ],
+            program_argv(
+                [
+                    "gh", "repo", "list", owner,
+                    "--json", "name,isArchived",
+                    "--limit", "500",
+                ]
+            ),
             capture_output=True,
             text=True,
             timeout=60,
@@ -107,7 +110,7 @@ def clone_repo(owner: str, repo: str, target_dir: str) -> bool:
     """
     try:
         result = subprocess.run(
-            ["gh", "repo", "clone", f"{owner}/{repo}", target_dir, "--", "--depth", "1"],
+            program_argv(["gh", "repo", "clone", f"{owner}/{repo}", target_dir, "--", "--depth", "1"]),
             capture_output=True,
             text=True,
             timeout=120,

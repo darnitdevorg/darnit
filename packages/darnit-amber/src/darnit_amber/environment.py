@@ -22,12 +22,13 @@ import platform
 import posixpath
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from darnit.core.executables import find_executable, program_argv
 
 from .utils import RunError, call, sha256
 
@@ -64,9 +65,9 @@ def traced_files(command_run: dict[str, Any], checkout: Path | None = None) -> d
 
 
 def _dpkg_query(*args: str) -> list[str]:
-    if not shutil.which("dpkg-query"):
+    if not find_executable("dpkg-query"):
         return []
-    return subprocess.run(["dpkg-query", *args], capture_output=True, text=True).stdout.splitlines()
+    return subprocess.run(program_argv(["dpkg-query", *args]), capture_output=True, text=True).stdout.splitlines()
 
 
 def _resolve_dpkg(paths: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
@@ -337,7 +338,7 @@ def build_image(lock: dict[str, Any], log: Path | None = None) -> dict[str, Any]
     Build `dockerfile(lock)` unless this machine has it already, then diff what the image holds against the lock.
     """
 
-    runtime = next((r for r in ("podman", "docker") if shutil.which(r)), None)
+    runtime = next((r for r in ("podman", "docker") if find_executable(r)), None)
     if runtime is None:
         raise RunError("rebuilding the environment needs podman or docker")
 

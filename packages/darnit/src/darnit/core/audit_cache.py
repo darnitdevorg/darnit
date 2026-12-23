@@ -46,6 +46,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from darnit.core.executables import program_argv
 from darnit.core.logging import get_logger
 from darnit.sieve.models import CheckResult
 
@@ -107,7 +108,7 @@ def _get_head_commit(local_path: str) -> str | None:
     """Return the current HEAD commit hash, or None if not a git repo."""
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            program_argv(["git", "rev-parse", "HEAD"], local_path),
             cwd=local_path,
             capture_output=True,
             text=True,
@@ -124,7 +125,7 @@ def _is_working_tree_dirty(local_path: str) -> bool | None:
     """Return the dirty state, or None when Git cannot determine it."""
     try:
         result = subprocess.run(
-            ["git", "status", "--porcelain"],
+            program_argv(["git", "status", "--porcelain"], local_path),
             cwd=local_path,
             capture_output=True,
             text=True,

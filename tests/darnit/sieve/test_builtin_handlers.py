@@ -344,7 +344,7 @@ class TestExecHandler:
 
         monkeypatch.setattr("darnit.sieve.builtin_handlers.subprocess.run", run)
 
-        result = exec_handler({"command": ["tool"]}, ctx)
+        result = exec_handler({"command": ["true"]}, ctx)
 
         assert result.status == HandlerResultStatus.PASS
         assert captured["encoding"] == "utf-8"

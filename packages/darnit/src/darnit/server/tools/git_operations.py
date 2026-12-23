@@ -15,6 +15,7 @@ precondition is :func:`darnit.remediation.git_state.check_repository_state`.
 import os
 import subprocess
 
+from darnit.core.executables import program_argv
 from darnit.core.utils import detect_repo_from_git, validate_local_path
 from darnit.remediation import manifest
 from darnit.remediation.git_state import (
@@ -43,7 +44,7 @@ _REMOTE = "origin"
 
 
 def _gh(repo: str, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
+    return subprocess.run(program_argv(["gh", *args], repo), cwd=repo, capture_output=True, text=True)
 
 
 def _error(message: str) -> str:
@@ -618,7 +619,7 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
     try:
         # Get current branch
         result = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            program_argv(["git", "rev-parse", "--abbrev-ref", "HEAD"], resolved_path),
             cwd=resolved_path,
             capture_output=True,
             text=True
@@ -629,7 +630,7 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
 
         # Get status
         result = subprocess.run(
-            ["git", "status", "--porcelain"],
+            program_argv(["git", "status", "--porcelain"], resolved_path),
             cwd=resolved_path,
             capture_output=True,
             text=True
@@ -640,7 +641,7 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
 
         # Check for unpushed commits
         result = subprocess.run(
-            ["git", "log", "@{u}..HEAD", "--oneline"],
+            program_argv(["git", "log", "@{u}..HEAD", "--oneline"], resolved_path),
             cwd=resolved_path,
             capture_output=True,
             text=True
@@ -651,7 +652,7 @@ def get_remediation_status_impl(local_path: str = ".") -> str:
         # Check for existing PR
         pr_url = None
         result = subprocess.run(
-            ["gh", "pr", "view", "--json", "url", "-q", ".url"],
+            program_argv(["gh", "pr", "view", "--json", "url", "-q", ".url"], resolved_path),
             cwd=resolved_path,
             capture_output=True,
             text=True

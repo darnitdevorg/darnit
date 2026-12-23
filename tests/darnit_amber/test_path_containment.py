@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,7 +126,7 @@ class TestObservePathContainment:
         key.write_text("dummy", encoding="utf-8")
         checkout.mkdir(parents=True, exist_ok=True)
 
-        monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/witness")
+        monkeypatch.setattr(amber_run, "find_executable", lambda name: "/usr/bin/witness")
         monkeypatch.setattr(amber_run, "_clone", lambda source, commit, dest: "local")
         monkeypatch.setattr(
             amber_run,

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
+from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
 from darnit.core.utils import get_file_identity, resolve_case_exact_path
 
@@ -476,8 +477,10 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     _drop_empty_github_tokens(env)
 
     try:
+        # Resolve the program after substitution, against the PATH it will
+        # run with, never from the audited repository.
         proc = subprocess.run(
-            resolved_cmd,
+            program_argv(resolved_cmd, context.local_path, path=env.get("PATH")),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -506,6 +509,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
         elif isinstance(exc, FileNotFoundError):
             message = f"Command not found: {resolved_cmd[0]}"
+            if isinstance(exc, ExecutableNotFoundError) and exc.refused:
+                # Only found inside the audited repository; exc names it relative to the repository.
+                message = f"Command not used: {exc}"
             error_class = "missing_tool"
             error_evidence = {"command": resolved_cmd}
         else:

@@ -14,6 +14,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from darnit.core.executables import distrust_repository
 from darnit.core.logging import get_logger
 from darnit.core.utils import (
     detect_repo_from_git,
@@ -547,6 +548,7 @@ def prepare_claim_confirmations(
     Raises:
         ValueError: ``framework_name`` cannot be resolved.
     """
+    distrust_repository(local_path)
     from darnit.trust.assertions import (
         collect_assertions,
         context_value_assertions,
@@ -942,6 +944,8 @@ def run_sieve_audit(
         Tuple of (results, summary) where results is a list of check result
         dicts and summary contains status counts (PASS, FAIL, WARN, etc.).
     """
+    # Every audit comes through here, whichever tool or plugin starts it.
+    distrust_repository(local_path)
     sieve = _get_sieve_components()
     if not sieve:
         raise RuntimeError("Sieve components not available. Ensure darnit is properly installed with all dependencies.")
