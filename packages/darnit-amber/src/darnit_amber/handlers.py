@@ -41,17 +41,30 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     return results
 
 
+def _table(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _poetry_declares_dependencies(poetry: dict[str, Any]) -> bool:
+    """Whether ``[tool.poetry]`` names a package other than the ``python`` version constraint."""
+    groups = [_table(group) for group in _table(poetry.get("group")).values()]
+    tables = [poetry.get("dependencies"), poetry.get("dev-dependencies"), *(g.get("dependencies") for g in groups)]
+    return any(name.lower() != "python" for table in tables for name in _table(table))
+
+
 def _pyproject_declares_dependencies(root: Path, path: Path) -> bool:
     try:
         data = tomllib.loads(read_repository_text(root, path))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return True
 
-    project = data.get("project", {})
+    project = _table(data.get("project"))
     return bool(
         project.get("dependencies")
         or project.get("optional-dependencies")
         or "dependencies" in project.get("dynamic", [])
+        or any(_table(data.get("dependency-groups")).values())
+        or _poetry_declares_dependencies(_table(_table(data.get("tool")).get("poetry")))
     )
 
 

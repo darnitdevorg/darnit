@@ -519,6 +519,32 @@ class TestRepoDepsPin:
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "[tool.poetry.dependencies]\npython = '^3.11'\nrequests = '^2.0'\n",
+            "[tool.poetry.dev-dependencies]\npytest = '^8.0'\n",
+            "[tool.poetry.group.test.dependencies]\npytest = '^8.0'\n",
+            "[project]\nname = 'pkg'\n[dependency-groups]\ntest = ['pytest']\n",
+        ],
+        ids=["poetry", "poetry-dev", "poetry-group", "dependency-groups"],
+    )
+    def test_fail_with_poetry_or_group_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["loose_manifests_found"] == ["pyproject.toml (pyproject (Python))"]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["[tool.poetry.dependencies]\npython = '^3.11'\n", "[dependency-groups]\ntest = []\n", "project = 'pkg'\n"],
+        ids=["poetry-python-only", "empty-group", "project-not-a-table"],
+    )
+    def test_inconclusive_with_pyproject_without_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+
     def test_fail_with_only_environment_yml(self, tmp_path: Path) -> None:
         (tmp_path / "environment.yml").write_text("name: env\ndependencies:\n  - requests\n")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
