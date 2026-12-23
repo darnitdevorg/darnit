@@ -104,12 +104,19 @@ def _join_continuations(text: str) -> list[str]:
 
     Must run before hash collection: ``pip-compile --generate-hashes`` emits
     hashes on continuation lines, so collecting first would miss them.
+
+    As in pip, a comment line never continues onto the next line, even when it
+    ends with a backslash; otherwise the requirement after it would be dropped
+    with the comment.
     """
     logical: list[str] = []
     buffer = ""
     for physical in text.splitlines():
         stripped = physical.rstrip()
-        if stripped.endswith("\\"):
+        is_comment = stripped.lstrip().startswith("#")
+        if is_comment:
+            stripped = " " + stripped  # still a comment when it ends a continued line
+        if stripped.endswith("\\") and not is_comment:
             buffer += stripped[:-1].rstrip() + " "
             continue
         buffer += stripped
