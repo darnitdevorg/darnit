@@ -1340,6 +1340,7 @@ def format_results_markdown(
     framework_name: str | None = None,
     audit_metadata: dict[str, Any] | None = None,
     target: str | None = None,
+    delta: Any | None = None,
 ) -> str:
     """Format audit results as Markdown.
 
@@ -1701,6 +1702,11 @@ def format_results_markdown(
     )
     if next_steps_lines:
         lines.extend(next_steps_lines)
+
+    if delta is not None:
+        from darnit.trust.snapshots import format_audit_delta_markdown
+
+        lines.extend(format_audit_delta_markdown(delta))
 
     return "\n".join(lines)
 

@@ -154,6 +154,19 @@ async def builtin_audit(
     if warning:
         metadata.setdefault("warnings", []).append(warning)
 
+    from darnit.trust.snapshots import record_and_diff_audit_snapshot
+
+    delta = record_and_diff_audit_snapshot(
+        repo_path,
+        _framework_name,
+        results,
+        target=target,
+        case_insensitive_hosts=operator_config.config.trust.case_insensitive_hosts,
+        owner=owner or None,
+        repo=repo if owner else None,
+        filtered=bool(tags_list),
+    )
+
     # Format output
     if output_format == "json":
         return json_mod.dumps(
@@ -188,6 +201,7 @@ async def builtin_audit(
         framework_name=_framework_name,
         audit_metadata=metadata,
         target=target,
+        delta=delta,
     )
 
 

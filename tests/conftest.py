@@ -125,13 +125,14 @@ def _isolate_operator_config(
     from darnit.config.operator import loader
     from darnit.core.discovery import set_allowed_plugins
     from darnit.remediation import manifest
-    from darnit.trust import confirmations
+    from darnit.trust import confirmations, snapshots
 
     missing = tmp_path_factory.mktemp("operator-config") / "absent"
     monkeypatch.setattr(loader, "user_config_dir", lambda: missing)
     data_root = tmp_path_factory.mktemp("data-root") / "darnit"
     monkeypatch.setattr(confirmations, "user_data_root", lambda: data_root)
     monkeypatch.setattr(manifest, "user_data_root", lambda: data_root)
+    monkeypatch.setattr(snapshots, "user_data_root", lambda: data_root)
     loader.set_launch_options(None, strict=False)
     # Loading operator configuration applies its plugins.allowed to discovery
     # for the process (framework-design 6.6); start and end every test allowing all.

@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   members. Names, emails, and handles on other services are not turned into
   GitHub handles (#497).
 - `darnit install` accepts `--client codex` (`$CODEX_HOME/config.toml` `[mcp_servers.darnit]` and `$CODEX_HOME/skills/`) and `--client opencode` (`~/.config/opencode/opencode.json` `mcp.servers.darnit` and `~/.config/opencode/skills/`), and `--client cursor` now installs skills to `~/.cursor/skills/` alongside `~/.cursor/mcp.json` (fixes #388).
+- Operator-side audit snapshots (`audit_snapshots.json` under the darnit data root) record control status, error class, and evidence digest after an audit, and subsequent audits of the same repository append a short summary of what changed and what is still blocking (fixes #915).
 - Operator configuration supports `[llm] base_url` to direct model judgments to local or custom OpenAI-compatible endpoints (Ollama, LM Studio, vLLM) via OpenAI Chat Completions (while hosted OpenAI continues using the Responses API). When configured, the provider API key is optional, preflight checks endpoint reachability fast (<2s), ambient environment base URL variables are ignored, and every judgment records `llm_endpoint` and `llm_endpoint_kind` in its evidence (fixes #764).
 
 ### Changed
