@@ -1669,3 +1669,29 @@ def test_run_summary_counts_every_status(tmp_path, monkeypatch, capsys):
     assert "  Pending : 2" in out
     assert "  Errored : 1" in out
     assert "  N/A     : 1" in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_audit_and_plan_reject_directory_framework_cleanly(tmp_path, caplog, command):
+    """Passing a directory as -f/--framework returns exit code 1 without an unhandled traceback."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    framework_dir = tmp_path / "framework_dir"
+    framework_dir.mkdir()
+
+    code = main([command, "-f", str(framework_dir), str(repo)])
+
+    assert code == 1
+    assert "directory" in caplog.text.lower()
+
+
+@pytest.mark.unit
+def test_validate_rejects_directory_framework_cleanly(tmp_path, caplog):
+    framework_dir = tmp_path / "framework_dir"
+    framework_dir.mkdir()
+
+    code = main(["validate", str(framework_dir)])
+
+    assert code == 1
+    assert "directory" in caplog.text.lower()
