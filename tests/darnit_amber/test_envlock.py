@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+
 import pytest
 from darnit_amber import environment
 from darnit_amber.utils import RunError
@@ -25,6 +27,28 @@ def test_a_lock_names_packages_and_keeps_only_unknown_files(tmp_path, monkeypatc
         ("pypi", "foo", "1.0"),
     ]
     assert list(lock["unresolved"]) == ["/usr/share/zoneinfo/UTC"]
+
+
+@pytest.mark.parametrize("filename", ["table.csv", "table,raw.csv", 'table"raw.csv'])
+def test_lock_resolves_package_files_from_csv_record(tmp_path, monkeypatch, filename):
+    monkeypatch.setattr(environment, "_dpkg_query", lambda *a: [])
+    site = tmp_path.resolve() / "site-packages"
+    info = site / "demo-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Name: demo\nVersion: 1.0\n", encoding="utf-8")
+    with (info / "RECORD").open("w", encoding="utf-8", newline="") as record:
+        writer = csv.writer(record)
+        writer.writerow([])  # Empty lines must not prevent resolving later entries.
+        writer.writerow([filename, "", ""])
+
+    path = str(site / filename)
+    trace = {"processes": [{"openedfiles": {path: {"sha256": "x"}}}]}
+    lock = environment.build_lock(trace, tmp_path / "checkout", set(), {})
+
+    assert [source for source in lock["sources"] if source["resolver"] == "pypi"] == [
+        {"resolver": "pypi", "name": "demo", "version": "1.0", "site": site.as_posix()}
+    ]
+    assert lock["unresolved"] == {}
 
 
 def test_a_dockerfile_installs_the_locked_versions():
