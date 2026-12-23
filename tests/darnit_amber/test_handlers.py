@@ -533,6 +533,24 @@ class TestRepoDepsPin:
         assert result.status == HandlerResultStatus.FAIL
         assert "Package.swift" in result.message
 
+    def test_fail_with_only_pom_xml(self, tmp_path: Path) -> None:
+        (tmp_path / "pom.xml").write_text("<project></project>\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "pom.xml" in result.message
+
+    def test_fail_with_only_build_gradle(self, tmp_path: Path) -> None:
+        (tmp_path / "build.gradle").write_text("dependencies {}\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "build.gradle" in result.message
+
+    def test_fail_with_only_build_gradle_kts(self, tmp_path: Path) -> None:
+        (tmp_path / "build.gradle.kts").write_text("dependencies {}\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert "build.gradle.kts" in result.message
+
     def test_pass_with_conda_lock_yml(self, tmp_path: Path) -> None:
         (tmp_path / "conda-lock.yml").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
@@ -570,6 +588,18 @@ class TestRepoDepsPin:
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.PASS
         assert "Package.resolved" in result.message
+
+    def test_pass_with_gradle_lockfile(self, tmp_path: Path) -> None:
+        (tmp_path / "gradle.lockfile").write_text("empty=\n")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert "gradle.lockfile" in result.message
+
+    def test_pass_with_packages_lock_json(self, tmp_path: Path) -> None:
+        (tmp_path / "packages.lock.json").write_text('{"version": 1}\n')
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert "packages.lock.json" in result.message
 
     def test_pass_with_pnpm_lock_yaml(self, tmp_path: Path) -> None:
         (tmp_path / "pnpm-lock.yaml").write_text("lock")
