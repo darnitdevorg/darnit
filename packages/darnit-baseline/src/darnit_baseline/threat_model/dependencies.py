@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tomllib
 from typing import Any
 
 from darnit.core.logging import get_logger
@@ -149,6 +150,28 @@ def _add_matches(dep_name: str, declared: set[str]) -> None:
         declared.update(_DEPENDENCY_MAP[norm])
 
 
+def _table(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _pyproject_dependencies(data: dict[str, Any]) -> list[str]:
+    """Dependencies a ``pyproject.toml`` declares: PEP 621 and PEP 735 specifiers, and Poetry package names."""
+    project = _table(data.get("project"))
+    lists = [
+        project.get("dependencies"),
+        *_table(project.get("optional-dependencies")).values(),
+        *_table(data.get("dependency-groups")).values(),
+    ]
+    declared = [item for items in lists if isinstance(items, list) for item in items if isinstance(item, str)]
+
+    poetry = _table(_table(data.get("tool")).get("poetry"))
+    groups = [_table(group) for group in _table(poetry.get("group")).values()]
+    for table in (poetry, *groups):
+        declared += _table(table.get("dependencies"))
+    declared += _table(poetry.get("dev-dependencies"))
+    return declared
+
+
 def _parse_pyproject_toml(repo_path: str, declared: set[str]) -> None:
     """Parse pyproject.toml for dependencies."""
     # Walk to find pyproject.toml files (monorepos may have several)
@@ -176,14 +199,13 @@ def _parse_pyproject_toml(repo_path: str, declared: set[str]) -> None:
         except OSError:
             continue
 
-        # Lightweight TOML parsing — grab dependency names from quoted
-        # strings.  We match all quoted strings that look like Python
-        # package specifiers (contain letters, may have version specs).
-        # This catches both multi-line arrays and inline arrays.
-        for match in re.finditer(r'"([a-zA-Z@][^"]*)"', content):
-            _add_matches(match.group(1), declared)
-        for match in re.finditer(r"'([a-zA-Z@][^']*)'", content):
-            _add_matches(match.group(1), declared)
+        try:
+            data = tomllib.loads(content)
+        except tomllib.TOMLDecodeError as e:
+            logger.debug("could not parse %s: %s", path, e)
+            continue
+        for dependency in _pyproject_dependencies(data):
+            _add_matches(dependency, declared)
 
 
 def _parse_requirements_txt(repo_path: str, declared: set[str]) -> None:

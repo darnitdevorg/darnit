@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traversal and escaping links, record the archive's SHA-256 digest in the
   statement's subject (`sha256`), skip the Witness Git attestor (`--attestations
   product`), and refuse `rerun` when the archive digest differs (fixes #746).
+- The threat model reads a `pyproject.toml`'s declared dependencies, including Poetry tables and `[dependency-groups]`, instead of every quoted string in the file, so a keyword or project name such as `redis` is no longer dependency evidence (#1437).
 
 ## [0.2.0] - 2026-12-23
 
