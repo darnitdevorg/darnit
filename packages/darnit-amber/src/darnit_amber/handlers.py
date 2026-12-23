@@ -115,6 +115,9 @@ def repro_deps_pinned_handler(
         "go.sum": "Go modules",
         "Gemfile.lock": "Bundler (Ruby)",
         "composer.lock": "Composer (PHP)",
+        "pubspec.lock": "Pub (Dart/Flutter)",
+        "mix.lock": "Mix (Elixir)",
+        "Package.resolved": "Swift Package Manager",
     }
 
     # Loose manifests without lock files - weak signal
@@ -130,6 +133,9 @@ def repro_deps_pinned_handler(
         "go.mod": "Go module",
         "Gemfile": "Bundler (Ruby)",
         "composer.json": "Composer (PHP)",
+        "pubspec.yaml": "Pub (Dart/Flutter)",
+        "mix.exs": "Mix (Elixir)",
+        "Package.swift": "Swift Package Manager",
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
