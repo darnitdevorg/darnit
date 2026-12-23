@@ -1499,6 +1499,18 @@ def cmd_harness(args: argparse.Namespace) -> int:
     interactive = getattr(args, "interactive", False)
     per_resolver_timeout_s = getattr(args, "per_resolver_timeout", None)
 
+    # CLI-6: --output names a file in a directory that already exists. Check it
+    # before the audit runs, so a typo is a setup error, not a lost report.
+    if output_path:
+        problem = None
+        if Path(output_path).is_dir():
+            problem = f"--output is a directory, not a file: {output_path}"
+        elif not Path(output_path).parent.is_dir():
+            problem = f"--output directory does not exist: {Path(output_path).parent.absolute()}"
+        if problem:
+            _emit_exit_summary(f"setup_error, {problem}", HarnessExitCode.SETUP_ERROR)
+            return int(HarnessExitCode.SETUP_ERROR)
+
     # Feature 027: --interactive fail-fast guard (IR-7..IR-9 / SC-005).
     # Must run BEFORE any control iteration so a CI misfire never silently
     # skips every question.
@@ -1605,7 +1617,14 @@ def cmd_harness(args: argparse.Namespace) -> int:
         text = report.to_markdown()
 
     if output_path:
-        Path(output_path).write_text(text, encoding="utf-8")
+        try:
+            Path(output_path).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            _emit_exit_summary(
+                f"internal_error, cannot write report to {output_path}: {exc.strerror or type(exc).__name__}",
+                HarnessExitCode.INTERNAL_ERROR,
+            )
+            return int(HarnessExitCode.INTERNAL_ERROR)
     else:
         sys.stdout.write(text)
         if not text.endswith("\n"):
@@ -2181,7 +2200,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     harness_parser.add_argument(
         "--output",
-        help="Write report to this path; without it, stdout carries the report.",
+        help="Write report to this path (its directory must exist); without it, stdout carries the report.",
     )
     harness_parser.add_argument(
         "--per-call-timeout",
