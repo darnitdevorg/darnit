@@ -352,6 +352,18 @@ class TestDetectStrongSignal:
         assert signal is not None
         assert "Bazel" in signal
 
+    def test_signal_in_one_of_several_composite_actions(self, tmp_path: Path) -> None:
+        (tmp_path / "MODULE.bazel").write_text("module(name = 'myproject')")
+        files = []
+        for name, command in (("build", "bazel build --sandbox_default_allow_network=false //..."), ("lint", "ruff .")):
+            action = tmp_path / ".github" / "actions" / name / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text(f"runs:\n  steps:\n    - run: {command}\n")
+            files.append(action)
+        for order in (files, files[::-1]):
+            signal = _detect_strong_hermeticity_signal(tmp_path, order, {})
+            assert signal == "Bazel with network sandbox (.github/actions/build/action.yml)"
+
     def test_bazel_workspace_without_sandbox_flag(self, tmp_path: Path) -> None:
         # Bazel allows network by default — workspace alone is not enough
         (tmp_path / "WORKSPACE").write_text("")

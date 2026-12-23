@@ -913,13 +913,14 @@ def _detect_strong_hermeticity_signal(
     commented-out reference (e.g. ``# TODO: nix build``) can't be
     mistaken for the real thing.
     """
+    # Keyed by path, not name: every composite action's file is called action.yml.
     ci_content: dict[str, str] = {}
     for f in ci_files:
         try:
             raw = read_repository_text(path, f)
         except Exception:
             continue
-        ci_content[f.name] = "\n".join(_strip_comment(line) for line in raw.splitlines())
+        ci_content[f.relative_to(path).as_posix()] = "\n".join(_strip_comment(line) for line in raw.splitlines())
 
     if (path / "flake.nix").exists() and dependency_results.get("RE-01.02") == "PASS":
         nix_hits = sorted(

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both supported and `$$` produces a literal `$`. A variable name runs through
   letters, digits and underscores, so a longer unknown name such as `$REPOSITORY`
   is left unchanged instead of being partly replaced by `$REPO` (#1293).
+- `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 
 ## [0.2.0] - 2026-12-23
 
