@@ -363,6 +363,8 @@ def _parse_framework_only(path: Path, *, use_cache: bool = False) -> FrameworkCo
         ValueError: If file is invalid
     """
     resolved = path.resolve()
+    if resolved.is_dir():
+        raise ValueError(f"Framework config path is a directory, expected a TOML file: {path}")
     try:
         contents = resolved.read_bytes()
     except FileNotFoundError:

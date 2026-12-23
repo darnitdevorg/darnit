@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `_parse_framework_only` (and `darnit audit -f`, `darnit plan -f`, and `darnit validate`) now reject directory paths with a `ValueError` instead of failing with an unhandled `IsADirectoryError` or `PermissionError` traceback (#1311).
 - `darnit-amber`'s environment lock parses each distribution's `RECORD` as CSV, so files whose names contain commas or quotes are attributed to their distribution instead of being left unresolved (#1267).
 - Remediation writes a file reached through a symbolic link inside the repository at the link's target, so the link stays a link; the uncommitted-changes check, run manifest, preview and `commit_remediation_changes` use the target path, and a link resolving outside the repository or into `.git` is refused in the preview too (#1286).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Dart/Flutter (`pubspec.lock` / `pubspec.yaml`), Elixir (`mix.lock` / `mix.exs`), and Swift (`Package.resolved` / `Package.swift`) lock files and loose manifests.
