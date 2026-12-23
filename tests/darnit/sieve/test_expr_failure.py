@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -487,3 +488,30 @@ class TestProjectBindingInAnAudit:
         )
 
         assert self._audit(maintained_repo)["status"] == "PASS"
+
+
+class TestExprSeesCompleteExecOutput:
+    """An expression decides on all of a command's output, not on the part the report keeps."""
+
+    def _run(self, repo: Path, expr: str, stream: str = "stdout", exit_code: int = 0, **step: Any) -> SieveResult:
+        script = f"import sys; sys.{stream}.write('a' * 5000 + 'MARKER'); sys.exit({exit_code})"
+        return _verify(_step_control(handler="exec", command=[sys.executable, "-c", script], expr=expr, **step), repo)
+
+    @pytest.mark.parametrize("stream", ["stdout", "stderr"])
+    def test_a_match_past_the_reported_part_is_seen(self, repo: Path, stream: str) -> None:
+        found = self._run(repo, f'output.{stream}.contains("MARKER")', stream, expr_decides=True)
+        absent = self._run(repo, f'!output.{stream}.contains("MARKER")', stream, expr_decides=True)
+
+        assert found.status == "PASS"
+        assert absent.status == "FAIL"
+
+    def test_a_declared_failure_code_sees_it_too(self, repo: Path) -> None:
+        result = self._run(repo, '!output.stdout.contains("MARKER")', exit_code=1, fail_exit_codes=[1])
+
+        assert result.status == "FAIL"
+
+    def test_the_report_keeps_the_first_2000_characters(self, repo: Path) -> None:
+        result = self._run(repo, 'output.stdout.contains("MARKER")', expr_decides=True)
+
+        evidence = result.pass_history[0].result.evidence
+        assert evidence["stdout"] == "a" * 2000

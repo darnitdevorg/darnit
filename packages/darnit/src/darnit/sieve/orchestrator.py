@@ -118,9 +118,10 @@ def _apply_cel_expr(
 
     Only runs when ``handler_config`` contains ``expr`` and the handler returned
     PASS or FAIL; any other result is returned unchanged. The expression sees
-    ``output`` (the handler's evidence) and ``project`` (the step's usable
-    project values, feature 042), and ``file_exists`` answers for
-    ``repo_path``.
+    ``output`` (the handler's evidence, with values shortened for the report
+    replaced by the complete ones in ``expr_output``) and ``project`` (the
+    step's usable project values, feature 042), and ``file_exists`` answers
+    for ``repo_path``.
 
     Transition table (handler status x expression result -> step status):
 
@@ -173,7 +174,8 @@ def _apply_cel_expr(
     from .cel_evaluator import evaluate_cel
 
     try:
-        cel_context = {"output": handler_result.evidence or {}, "project": _expression_project(project or {})}
+        output = {**(handler_result.evidence or {}), **handler_result.expr_output}
+        cel_context = {"output": output, "project": _expression_project(project or {})}
         cel_result = evaluate_cel(expr, cel_context, repo_path=Path(repo_path) if repo_path else None)
     except Exception as e:  # noqa: BLE001 - any failure to evaluate is a broken measurement
         return broken(f"{type(e).__name__}: {e}")

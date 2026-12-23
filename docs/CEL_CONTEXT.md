@@ -39,8 +39,8 @@ The runtime injects `output.*` from the subprocess result:
 
 | Variable            | Type              | Description                                                                            |
 |---------------------|-------------------|----------------------------------------------------------------------------------------|
-| `output.stdout`     | string            | First 2000 chars of stdout                                                             |
-| `output.stderr`     | string            | First 2000 chars of stderr                                                             |
+| `output.stdout`     | string            | Complete stdout (the report keeps the first 2000 chars)                                |
+| `output.stderr`     | string            | Complete stderr (the report keeps the first 2000 chars)                                |
 | `output.exit_code`  | int               | Subprocess exit code                                                                   |
 | `output.command`    | list<string>      | Resolved command (after `$VAR` substitution)                                           |
 | `output.json`       | any               | Parsed JSON body -- only present when the pass sets `output_format = "json"` AND stdout parses cleanly |
