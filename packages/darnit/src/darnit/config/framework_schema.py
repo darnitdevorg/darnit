@@ -13,7 +13,7 @@ Example:
     name = "openssf-baseline"
     display_name = "OpenSSF Baseline"
     version = "0.1.0"
-    spec_version = "OSPS v2025.10.10"
+    spec_version = "OSPS v2026.08.28"
 
     [controls."OSPS-AC-03.01"]
     name = "PreventDirectCommits"
@@ -1155,7 +1155,7 @@ class FrameworkMetadata(BaseModel):
     display_name: str  # e.g., "OpenSSF Baseline"
     version: str  # e.g., "0.1.0"
     schema_version: str = "0.1.0-alpha"  # TOML config format version
-    spec_version: str | None = None  # e.g., "OSPS v2025.10.10"
+    spec_version: str | None = None  # e.g., "OSPS v2026.08.28"
     description: str | None = None
     url: str | None = None  # Link to spec
 
@@ -1351,7 +1351,7 @@ class FrameworkConfig(BaseModel):
         name = "openssf-baseline"
         display_name = "OpenSSF Baseline"
         version = "0.1.0"
-        spec_version = "OSPS v2025.10.10"
+        spec_version = "OSPS v2026.08.28"
 
         [templates.security_policy]
         content = '''

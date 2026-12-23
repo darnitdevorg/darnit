@@ -50,7 +50,7 @@ class HelloImplementation:
     def spec_version(self) -> str:
         """Version of the compliance specification this plugin implements.
         For real plugins this would track an external spec
-        (e.g., "OSPS v2025.10.10"); for this example it's just a marker."""
+        (e.g., "OSPS v2026.08.28"); for this example it's just a marker."""
         return "hello v0.1"
 
     # ---- Required protocol methods ------------------------------------------

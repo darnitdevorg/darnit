@@ -57,8 +57,8 @@ class TestBuildAssessmentPredicate:
             adapters_used=["builtin"]
         )
 
-        assert predicate["baseline"]["version"] == "2026.02.19"
-        assert predicate["baseline"]["specification"] == "https://baseline.openssf.org/versions/2026-02-19"
+        assert predicate["baseline"]["version"] == "2026.08.28"
+        assert predicate["baseline"]["specification"] == "https://baseline.openssf.org/versions/2026-08-28"
 
     @pytest.mark.unit
     def test_repository_info(self, sample_results):
