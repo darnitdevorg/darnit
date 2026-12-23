@@ -75,6 +75,25 @@ def test_gitignore_dirs_excluded(tmp_path: Path) -> None:
     assert stats.in_scope_files == 1
 
 
+def test_anchored_gitignore_entry_excludes_only_the_root_directory(tmp_path: Path) -> None:
+    """A leading slash anchors the entry to the root, as in git.
+
+    Go projects often ignore their built binary this way, such as ``/gh`` in cli/cli,
+    while ``cmd/gh/`` holds the source of that binary and must still be scanned.
+    """
+    _write(tmp_path / ".gitignore", "/gh\n/out/\n")
+    _write(tmp_path / "gh/generated.py", "x = 1\n")
+    _write(tmp_path / "cmd/gh/main.go", "package main\n")
+    _write(tmp_path / "internal/gh/client.py", "x = 2\n")
+
+    files, stats = walk_repo(tmp_path)
+    relpaths = {f.relpath for f in files}
+
+    assert relpaths == {"cmd/gh/main.go", "internal/gh/client.py"}
+    assert stats.excluded_dir_count == 1
+    assert _parse_gitignore_dirs(tmp_path / ".gitignore") == {"/gh", "/out"}
+
+
 def test_gitignore_wildcards_ignored_in_v1(tmp_path: Path) -> None:
     """V1 only honors bare directory names; wildcards are not parsed."""
     _write(tmp_path / ".gitignore", "*.pyc\n!keep/\nsub/*/tmp\n")
