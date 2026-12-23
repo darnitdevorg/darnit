@@ -219,11 +219,19 @@ def lock_matches_trace(lock: dict[str, Any], command_run: dict[str, Any]) -> lis
     return problems
 
 
+def _versions_by_package(lock: dict[str, Any]) -> dict[str, str | None]:
+    """``resolver:name`` -> version, or all versions if the run used the package from several places (venv, system)."""
+    versions: dict[str, set[str]] = {}
+    for source in lock.get("sources") or []:
+        found = versions.setdefault(f"{source['resolver']}:{source['name']}", set())
+        if source["version"] is not None:
+            found.add(source["version"])
+    return {name: ", ".join(sorted(found)) or None for name, found in versions.items()}
+
+
 def diff_locks(first: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
     """Package versions that differ, and the first lock's unresolved files ``other`` has differently (None: absent)."""
-    versions_a, versions_b = (
-        {f"{s['resolver']}:{s['name']}": s["version"] for s in lock.get("sources") or []} for lock in (first, other)
-    )
+    versions_a, versions_b = _versions_by_package(first), _versions_by_package(other)
     files_a, files_b = first.get("unresolved") or {}, other.get("unresolved") or {}
 
     versions = {
