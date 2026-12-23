@@ -23,6 +23,10 @@ from darnit.trust.identity import canonical_identity
 _TRUST_HEADER = re.compile(r"^\s*\[\s*trust\s*\]\s*(#.*)?$")
 _TABLE_HEADER = re.compile(r"^\s*\[")
 _REPOS_KEY = re.compile(r"^\s*repos\s*=")
+_ARRAY_OPEN = re.compile(r"^\s*repos\s*=\s*\[\s*(#.*)?\n?$")
+_ARRAY_CLOSE = re.compile(r"^\s*\]")
+_ENTRY = re.compile(r"""^(?P<indent>\s*)(?P<value>"[^"\\]*"|'[^']*')(?P<comma>\s*,)?(?P<rest>.*\n?)$""")
+_BLANK_OR_COMMENT = re.compile(r"^\s*(#.*)?\n?$")
 
 
 class TrustEditError(Exception):
@@ -70,12 +74,61 @@ def _replace_repos(text: str, repos: list[str]) -> str:
         return "".join([*lines[: header + 1], _render(repos), *lines[header + 1 :]])
 
     for stop in range(start + 1, end + 1):
+        block = "".join(lines[start:stop])
         try:
-            tomllib.loads("".join(lines[start:stop]))
+            old = tomllib.loads(block)["repos"]
         except tomllib.TOMLDecodeError:
             continue
-        return "".join([*lines[:start], _render(repos), *lines[stop:]])
+        edited = _edit_entry_lines(lines[start:stop], repos)
+        if edited is None:
+            edited = [_render(repos).rstrip("\n") + _after_value(block, old)]
+        return "".join([*lines[:start], *edited, *lines[stop:]])
     raise TrustEditError("could not locate the end of trust.repos; edit it by hand")
+
+
+def _after_value(block: str, value: list[str]) -> str:
+    """What follows the array on its last line, such as an inline comment."""
+    last = block.rstrip("\n").rfind("\n") + 1
+    for match in re.finditer("#", block[last:]):
+        head = block[: last + match.start()].rstrip()
+        try:
+            if tomllib.loads(head).get("repos") == value:
+                return block[len(head) :]
+        except tomllib.TOMLDecodeError:
+            continue
+    return "\n"
+
+
+def _edit_entry_lines(span: list[str], repos: list[str]) -> list[str] | None:
+    """Edit an array written one entry per line in place, keeping its comments.
+
+    ``repos`` is the current entries with some removed and new ones appended.
+    None when the array is laid out any other way.
+    """
+    if len(span) < 2 or not _ARRAY_OPEN.match(span[0]) or not _ARRAY_CLOSE.match(span[-1]):
+        return None
+    edited, pending, last_entry = [span[0]], list(repos), None
+    for line in span[1:-1]:
+        entry = _ENTRY.match(line)
+        if entry is None:
+            if not _BLANK_OR_COMMENT.match(line):
+                return None
+            edited.append(line)
+        elif not _BLANK_OR_COMMENT.match(entry["rest"]):
+            return None
+        elif pending and tomllib.loads(f"v = {entry['value']}")["v"] == pending[0]:
+            pending.pop(0)
+            last_entry = (len(edited), entry)
+            edited.append(line)
+    if pending:
+        indent = "    "
+        if last_entry is not None:
+            index, entry = last_entry
+            indent = entry["indent"]
+            if not entry["comma"]:
+                edited[index] = f"{indent}{entry['value']},{entry['rest']}"
+        edited.extend(f"{indent}{json.dumps(r)},\n" for r in pending)
+    return [*edited, span[-1]]
 
 
 def _write(path: Path, text: str, mode: int) -> None:
