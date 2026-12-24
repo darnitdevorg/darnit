@@ -1697,3 +1697,162 @@ def test_validate_rejects_directory_framework_cleanly(tmp_path, caplog):
 
     assert code == 1
     assert "directory" in caplog.text.lower()
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_and_sarif(tmp_path, capsys):
+    """CLI audit supports -o markdown and -o sarif labeled as deterministic-test."""
+    framework_file = tmp_path / "sample_framework.toml"
+    framework_file.write_text(
+        """[metadata]
+name = "sample-framework"
+display_name = "Sample Framework"
+version = "0.1.0"
+description = "Sample framework for CLI output tests"
+
+[controls."SMP-01"]
+name = "ReadmeExists"
+description = "Repository must have a README.md"
+level = 1
+
+[[controls."SMP-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+"""
+    )
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    md_exit = main(["audit", "-f", str(framework_file), "-o", "markdown", "--no-fail", str(repo)])
+    assert md_exit == 0
+    md_out = capsys.readouterr().out
+    assert "# Sample Framework Audit Report" in md_out
+    assert "deterministic-test" in md_out
+    assert "not a compliance result" in md_out
+    assert "Compliant" not in md_out
+    assert "SMP-01" in md_out
+
+    sarif_exit = main(["audit", "-f", str(framework_file), "-o", "sarif", "--no-fail", str(repo)])
+    assert sarif_exit == 0
+    sarif_doc = json.loads(capsys.readouterr().out)
+    assert sarif_doc["version"] == "2.1.0"
+    assert "sarif-2.1.0.json" in sarif_doc["$schema"]
+    assert len(sarif_doc["runs"]) == 1
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "sample-framework"
+    assert run["properties"]["run_mode"] == "deterministic-test"
+    assert "compliance" not in run["properties"]
+    assert any(r["ruleId"] == "SMP-01" for r in run["results"])
+    assert "locations" not in run["results"][0]
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_respects_filtered_level_and_no_compliance_claim(tmp_path, monkeypatch, capsys):
+    """CLI audit -o markdown reports filtered level without making a compliance claim."""
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "-t",
+            "level=1",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "markdown",
+            "--no-fail",
+            str(tmp_path),
+        ]
+    )
+    assert exit_code == 0
+    md_out = capsys.readouterr().out
+    assert "**Level Assessed:** 1" in md_out
+    assert "not a compliance result" in md_out
+    assert "Compliant" not in md_out
+    assert "Level 2:" not in md_out
+    assert "Level 3:" not in md_out
+
+
+@pytest.mark.unit
+def test_audit_output_sarif_delegates_to_baseline_with_test_marker(tmp_path, capsys):
+    """CLI audit -o sarif delegates to baseline format_sarif and adds deterministic-test marker."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "sarif",
+            "--no-fail",
+            str(repo),
+        ]
+    )
+    assert exit_code == 0
+    sarif_doc = json.loads(capsys.readouterr().out)
+    assert sarif_doc["version"] == "2.1.0"
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "openssf-baseline"
+    assert run["properties"]["run_mode"] == "deterministic-test"
+    assert "compliance" not in run["properties"]
+    assert run["results"][0]["ruleId"] == "OSPS-DO-01.01"
+    assert "ospsLevel" in run["results"][0]["properties"]
+
+
+@pytest.mark.unit
+def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path):
+    """Generic SARIF includes locations only when evidence identifies a real file."""
+    from darnit.tools.audit import format_results_sarif
+
+    results = [
+        {"id": "NO-FILE", "status": "FAIL", "details": "missing branch rule", "level": 1},
+        {
+            "id": "HAS-FILE",
+            "status": "WARN",
+            "details": "needs review",
+            "level": 1,
+            "evidence": {"found_file": str(tmp_path / "SECURITY.md")},
+        },
+    ]
+    sarif_doc = json.loads(
+        format_results_sarif(
+            owner="org",
+            repo="repo",
+            results=results,
+            summary={"FAIL": 1, "WARN": 1, "PASS": 0, "N/A": 0, "ERROR": 0, "PENDING": 0, "total": 2},
+            compliance={},
+            local_path=str(tmp_path),
+            framework_name="sample",
+        )
+    )
+    by_id = {entry["ruleId"]: entry for entry in sarif_doc["runs"][0]["results"]}
+    assert "locations" not in by_id["NO-FILE"]
+    assert by_id["HAS-FILE"]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "SECURITY.md"
+
+
+@pytest.mark.unit
+def test_builtin_audit_sarif_keeps_compliance(tmp_path):
+    """MCP builtin_audit SARIF output preserves compliance status for real evaluations."""
+    import asyncio
+
+    from darnit.server.tools.builtin_audit import builtin_audit
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    sarif_doc = json.loads(
+        asyncio.run(builtin_audit(local_path=str(repo), output_format="sarif", _framework_name="hello"))
+    )
+    assert sarif_doc["version"] == "2.1.0"
+    props = sarif_doc["runs"][0]["properties"]
+    assert "run_mode" not in props
+    assert "compliance" in props
