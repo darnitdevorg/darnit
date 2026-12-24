@@ -33,7 +33,7 @@ except ImportError:
     import tomli as tomllib  # type: ignore
 
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import read_repository_text
+from darnit.core.repo_files import read_repository_text, within_repository
 
 from .framework_schema import (
     ControlConfig,
@@ -319,14 +319,12 @@ def _template_path(name: str, file: str, base_dir: Path, *, strict: bool) -> Pat
         )
 
     resolved = (base_dir / file).resolve(strict=strict)
-    try:
-        resolved.relative_to(base_dir)
-    except ValueError as err:
+    if not within_repository(base_dir, resolved):
         raise ValueError(
             f"Template '{name}' resolves to {resolved}, outside framework "
             f"directory {base_dir}. Template files must live within "
             f"the plugin package."
-        ) from err
+        )
 
     return resolved
 

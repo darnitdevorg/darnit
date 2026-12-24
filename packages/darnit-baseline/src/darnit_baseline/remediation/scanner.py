@@ -233,8 +233,12 @@ _TEST_COMMAND_LINE = re.compile(
 )
 
 
-def _normalize_repo_path(path: str) -> str:
-    """Repository-relative path with forward slashes and no ``./`` prefix."""
+def _lookup_path(path: str) -> str:
+    """``path`` in the spelling used to compare it with the scheduled paths.
+
+    Not a check: it accepts backslashes, ``..`` and absolute paths. To validate
+    a path, use ``darnit.remediation.plan.normalize_repo_path``.
+    """
     normalized = path.replace("\\", "/").strip()
     while normalized.startswith("./"):
         normalized = normalized[2:]
@@ -242,12 +246,12 @@ def _normalize_repo_path(path: str) -> str:
 
 
 def _scheduled_set(scheduled_paths: Collection[str] | None) -> set[str]:
-    return {_normalize_repo_path(path) for path in (scheduled_paths or ()) if path and path.strip()}
+    return {_lookup_path(path) for path in (scheduled_paths or ()) if path and path.strip()}
 
 
 def _path_available(local_path: str, relative: str, scheduled: set[str]) -> bool:
     """True when ``relative`` exists in the tree or is scheduled for this run."""
-    norm = _normalize_repo_path(relative)
+    norm = _lookup_path(relative)
     if norm in scheduled:
         return True
     return os.path.isfile(os.path.join(local_path, *norm.split("/")))
@@ -256,12 +260,12 @@ def _path_available(local_path: str, relative: str, scheduled: set[str]) -> bool
 def _first_available(local_path: str, candidates: tuple[str, ...], scheduled: set[str]) -> str | None:
     for candidate in candidates:
         if _path_available(local_path, candidate, scheduled):
-            return _normalize_repo_path(candidate)
+            return _lookup_path(candidate)
     return None
 
 
 def _read_text(local_path: str, relative: str) -> str | None:
-    full = os.path.join(local_path, *(_normalize_repo_path(relative).split("/")))
+    full = os.path.join(local_path, *(_lookup_path(relative).split("/")))
     if not os.path.isfile(full):
         return None
     try:
@@ -793,10 +797,10 @@ def _resolve_dependency_config(local_path: str, scheduled: set[str]) -> tuple[st
     """
     for path in _DEPENDABOT_CANDIDATES:
         if _path_available(local_path, path, scheduled):
-            return "Dependabot", _normalize_repo_path(path)
+            return "Dependabot", _lookup_path(path)
     for path in _RENOVATE_CANDIDATES:
         if _path_available(local_path, path, scheduled):
-            return "Renovate", _normalize_repo_path(path)
+            return "Renovate", _lookup_path(path)
     return None, None
 
 

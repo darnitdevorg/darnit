@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from darnit.config.operator.schema import OperatorConfig
 from darnit.core.discovery import set_allowed_plugins
 from darnit.core.logging import get_logger
+from darnit.core.repo_files import within_repository
 from darnit.stores.defaults.platform_paths import user_config_dir
 from darnit.trust.ci import is_recognized_ci
 
@@ -104,14 +105,6 @@ def _permission_problem(path: Path) -> str | None:
         current = current.parent
 
 
-def _inside(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-    except ValueError:
-        return False
-    return True
-
-
 def _format_validation_error(path: Path, error: ValidationError) -> str:
     problems = "; ".join(
         f"{'.'.join(str(part) for part in e['loc']) or '<root>'}: {e['msg']}" for e in error.errors()
@@ -152,7 +145,7 @@ def load_operator_config(
         )
 
     resolved = path.resolve()
-    if audit_target is not None and _inside(resolved, Path(audit_target).resolve()):
+    if audit_target is not None and within_repository(audit_target, resolved):
         raise OperatorConfigError(
             f"Refusing operator configuration {resolved}: it is inside the audited repository "
             f"{Path(audit_target).resolve()}. Operator configuration must live outside any "

@@ -506,28 +506,11 @@ class RemediationExecutor:
             # their TOML config.  Falls back to local_path when no
             # framework_path is available.
             from pathlib import Path
-            template_path = Path(template.file)
 
-            if template_path.is_absolute():
-                raise ValueError(
-                    f"Template '{template_name}' specifies absolute path '{template.file}'. "
-                    f"Template files must be relative paths within the plugin package."
-                )
+            from darnit.config.merger import _template_path
 
-            if self._framework_path:
-                base_dir = Path(self._framework_path).parent.resolve()
-            else:
-                base_dir = Path(self.local_path).resolve()
-
-            resolved = (base_dir / template_path).resolve()
-            try:
-                resolved.relative_to(base_dir)
-            except ValueError as err:
-                raise ValueError(
-                    f"Template '{template_name}' resolves to {resolved}, outside framework "
-                    f"directory {base_dir}. Template files must live within "
-                    f"the plugin package."
-                ) from err
+            base_dir = Path(self._framework_path).parent if self._framework_path else Path(self.local_path)
+            resolved = _template_path(template_name, template.file, base_dir.resolve(), strict=False)
 
             try:
                 with open(resolved, encoding="utf-8") as f:
