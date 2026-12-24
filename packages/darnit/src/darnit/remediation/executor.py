@@ -669,7 +669,7 @@ class RemediationExecutor:
             full_path = os.path.join(root, change.path)
             if within_repository(root, full_path):
                 os.makedirs(os.path.dirname(full_path), exist_ok=True)
-                _write_bytes_atomic(full_path, change.content.encode("utf-8"))
+                atomic_write_bytes(full_path, change.content.encode("utf-8"), prefix=".darnit-write-")
 
     def _approved_digests(self) -> frozenset[str]:
         platform = self.platform.approvals if self.platform is not None else frozenset()
