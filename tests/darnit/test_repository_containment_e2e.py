@@ -17,6 +17,7 @@ import pytest
 
 from darnit.core.llm_step import LLMJudgment, MockLLMStep
 from darnit.harness.driver import HarnessRun
+from tests.conftest import symlink_or_skip
 
 OUTSIDE_MARKER = "outsidemarker7f3a"
 INSIDE_MARKER = "insidemarker5c1d"
@@ -70,9 +71,9 @@ def linked_out_repo(tmp_path: Path) -> Path:
     (repo / ".github").mkdir(parents=True)
     (repo / "LICENSE").write_text("MIT License\n", encoding="utf-8")
     for name in LINKED_DOCUMENTS:
-        (repo / name).symlink_to(secret)
-    (repo / ".github" / "SECURITY.md").symlink_to(secret)
-    (repo / "docs").symlink_to(outside, target_is_directory=True)
+        symlink_or_skip(secret, repo / name)
+    symlink_or_skip(secret, repo / ".github" / "SECURITY.md")
+    symlink_or_skip(outside, repo / "docs")
     return _git_repo(repo)
 
 
@@ -83,7 +84,7 @@ def linked_in_repo(tmp_path: Path) -> Path:
     (repo / "docs" / "README.md").write_text(_document(INSIDE_MARKER), encoding="utf-8")
     (repo / "LICENSE").write_text("MIT License\n", encoding="utf-8")
     for name in ("README.md", "SECURITY.md"):
-        (repo / name).symlink_to(f"docs/{name}" if name == "README.md" else "docs/README.md")
+        symlink_or_skip(Path("docs/README.md"), repo / name)
     return _git_repo(repo)
 
 

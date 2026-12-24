@@ -352,6 +352,18 @@ class TestDetectStrongSignal:
         assert signal is not None
         assert "Bazel" in signal
 
+    def test_signal_in_one_of_several_composite_actions(self, tmp_path: Path) -> None:
+        (tmp_path / "MODULE.bazel").write_text("module(name = 'myproject')")
+        files = []
+        for name, command in (("build", "bazel build --sandbox_default_allow_network=false //..."), ("lint", "ruff .")):
+            action = tmp_path / ".github" / "actions" / name / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text(f"runs:\n  steps:\n    - run: {command}\n")
+            files.append(action)
+        for order in (files, files[::-1]):
+            signal = _detect_strong_hermeticity_signal(tmp_path, order, {})
+            assert signal == "Bazel with network sandbox (.github/actions/build/action.yml)"
+
     def test_bazel_workspace_without_sandbox_flag(self, tmp_path: Path) -> None:
         # Bazel allows network by default — workspace alone is not enough
         (tmp_path / "WORKSPACE").write_text("")
@@ -506,6 +518,32 @@ class TestRepoDepsPin:
         (tmp_path / "pyproject.toml").write_text("[project]\nname = 'pkg'\ndynamic = ['dependencies']\n")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "[tool.poetry.dependencies]\npython = '^3.11'\nrequests = '^2.0'\n",
+            "[tool.poetry.dev-dependencies]\npytest = '^8.0'\n",
+            "[tool.poetry.group.test.dependencies]\npytest = '^8.0'\n",
+            "[project]\nname = 'pkg'\n[dependency-groups]\ntest = ['pytest']\n",
+        ],
+        ids=["poetry", "poetry-dev", "poetry-group", "dependency-groups"],
+    )
+    def test_fail_with_poetry_or_group_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["loose_manifests_found"] == ["pyproject.toml (pyproject (Python))"]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["[tool.poetry.dependencies]\npython = '^3.11'\n", "[dependency-groups]\ntest = []\n", "project = 'pkg'\n"],
+        ids=["poetry-python-only", "empty-group", "project-not-a-table"],
+    )
+    def test_inconclusive_with_pyproject_without_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
 
     def test_fail_with_only_environment_yml(self, tmp_path: Path) -> None:
         (tmp_path / "environment.yml").write_text("name: env\ndependencies:\n  - requests\n")

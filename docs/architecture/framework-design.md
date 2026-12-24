@@ -490,7 +490,7 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Security**:
 - Commands are executed as a list (no shell interpolation)
-- Context variables in `exec` commands and `gh_api` endpoints are substituted once, without re-scanning the substituted values. Both `$NAME` and `${NAME}` are supported; `$$` produces a literal `$`. A variable name continues through letters, digits, and underscores, and unknown names remain unchanged.
+- Context variables in `exec` commands and `gh_api` endpoints are substituted once, without re-scanning the substituted values. Both `$NAME` and `${NAME}` are supported; `$$` produces a literal `$`. A variable name cannot start with a digit and continues through letters, digits, and underscores, so `$5` and `$9.99` stay literal, and unknown names remain unchanged.
 
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
@@ -735,7 +735,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 | Function | Description |
 |----------|-------------|
 | `file_exists(path)` | Whether `path`, relative to the audited repository, exists inside it; a path that resolves outside the repository does not exist (section 3.0.4) |
-| `json_path(obj, path)` | Value at a JMESPath expression in `obj` |
+| `json_path(obj, path)` | Value at a JMESPath expression in `obj`, or null when there is none. An expression JMESPath rejects cannot be evaluated |
 
 **Field presence.** Whether a field exists is tested with the CEL `has()` macro, for example `has(output.json.required_pull_request_reviews)`. cel-python has no overload that compares a map to `null`, so an existence check written as `output.json.required_pull_request_reviews != null` raises an evaluation error.
 

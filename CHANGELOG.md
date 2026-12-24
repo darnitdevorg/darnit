@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `list_org_repos` requests up to 1,000 repositories and clearly marks and logs a potentially truncated result when `gh` reaches that limit (fixes #1339).
+- A `$` before a digit in context variable substitution is literal, so amounts like `$5` and `$9.99` stay as written instead of being deleted as unset digit-led variables; a variable name cannot start with a digit (fixes #1346).
+- `json_path()` in an `expr` is an evaluation error when JMESPath rejects the expression (a syntax error, a leading `$.`, an unknown function, or a wrong argument type), so the step is ERROR. Before, it returned `null`, so a mistyped `json_path(output.json, "findings[0") == null` passed whatever the output held. A missing value is still `null` (fixes #1357).
+- RE-01.02 (`darnit-amber`) recognizes a Dockerfile's first instruction or leading `# escape=` directive when the file starts with a UTF-8 BOM (fixes #1354).
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
 - RE-01.01 (`darnit-amber`) counts a lock file only if git tracks it, so a gitignored or untracked `uv.lock` (or any other lock file) no longer hides an unpinned `requirements.txt`; the result says the lock file exists but is not committed, and a project whose only dependency file is an uncommitted lock file fails instead of reporting no dependency files (#1361).
 
@@ -22,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   both supported and `$$` produces a literal `$`. A variable name runs through
   letters, digits and underscores, so a longer unknown name such as `$REPOSITORY`
   is left unchanged instead of being partly replaced by `$REPO` (#1293).
+- `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
+- `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
+- `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
 
 ## [0.2.0] - 2026-12-23
 
