@@ -9,6 +9,7 @@ per-test.
 
 from __future__ import annotations
 
+import errno
 import logging
 import re
 import subprocess
@@ -254,6 +255,76 @@ class TestOutputFlag:
         assert output_path.exists()
         content = output_path.read_text()
         assert "# Darnit Harness Report" in content
+
+    def test_output_parent_missing_exits_setup_error_before_audit(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """CLI-6: the parent of --output must exist; otherwise exit 2 and the audit does not run."""
+        output_path = tmp_path / "missing-dir" / "report.md"
+        exit_code, _stdout, _stderr, records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert mock_llm_step.calls == []
+        messages = [r.getMessage() for r in records]
+        assert any("setup_error" in m and "missing-dir" in m for m in messages), messages
+        assert not any(m.startswith("harness: complete") for m in messages)
+
+    def test_output_is_a_directory_exits_setup_error_before_audit(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A directory can never be written as the report, so the audit does not run."""
+        output_path = tmp_path / "report-dir"
+        output_path.mkdir()
+        exit_code, _stdout, _stderr, _records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert mock_llm_step.calls == []
+
+    def test_output_write_failure_exits_internal_error(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A report that cannot be written is exit 3, never exit 1 (AUDIT_FAILURES)."""
+        output_path = tmp_path / "report.md"
+        real_write_text = Path.write_text
+
+        def disk_full(self: Path, *args: object, **kwargs: object) -> int:
+            if self == output_path:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "write_text", disk_full)
+        exit_code, _stdout, _stderr, records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.INTERNAL_ERROR)
+        assert any("internal_error" in r.getMessage() for r in records)
 
 
 # ---------------------------------------------------------------------------

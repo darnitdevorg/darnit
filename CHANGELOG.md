@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit harness --output PATH` now exits 2 (setup error) before the audit runs when the parent directory of PATH does not exist or PATH is itself a directory, and exits 3 (internal error) when the report cannot be written. Before, the audit ran to the end, the report was lost, and the command ended with a traceback and exit 1, which CI reads as "audit found failures" (fixes #1337 [darnitdevorg/darnit#1337](https://github.com/darnitdevorg/darnit/issues/1337)).
 - At apply time, verify that every previewable item's fresh plan digest was
   approved, refusing any item whose plan diverged with an `unchanged` outcome and
   reason `stale_preview`, preventing apply from writing unreviewed content;
