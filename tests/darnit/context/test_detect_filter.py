@@ -113,6 +113,36 @@ class TestUnevaluable:
         assert apply_filter(SHIPPED, True, KEY).decision is FilterDecision.UNEVALUABLE
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("expression", ["value", "1", '"non-empty"'])
+    def test_non_boolean_filter_result_is_unevaluable(self, expression: str) -> None:
+        """A filter expression that returns a truthy non-boolean never passes a value."""
+        outcome = apply_filter(expression, "security@example.com", KEY)
+
+        assert outcome.decision is FilterDecision.UNEVALUABLE
+        assert outcome.value is None
+        assert outcome.discarded == ["security@example.com"]
+
+    @pytest.mark.unit
+    def test_list_of_unevaluable_values_is_unevaluable_not_rejected(self) -> None:
+        """An unevaluable list is a failed judgment, not a judged rejection."""
+        outcome = apply_filter(SHIPPED, [True], KEY)
+
+        assert outcome.decision is FilterDecision.UNEVALUABLE
+        assert outcome.value is None
+
+    @pytest.mark.unit
+    def test_mixed_unevaluable_and_rejected_list_is_unevaluable(self) -> None:
+        outcome = apply_filter(SHIPPED, [True, "a@example.com"], KEY)
+
+        assert outcome.decision is FilterDecision.UNEVALUABLE
+        assert outcome.value is None
+
+    @pytest.mark.unit
+    def test_boolean_filter_expression_still_keeps_and_rejects(self) -> None:
+        assert apply_filter('value == "security@real.org"', "security@real.org", KEY).decision is FilterDecision.KEEP
+        assert apply_filter('value == "security@real.org"', "a@example.com", KEY).decision is FilterDecision.REJECT
+
+    @pytest.mark.unit
     def test_unevaluable_is_distinct_from_reject(self) -> None:
         """C-2 / FR-008: 'could not judge' and 'judged and said no' are
         different claims, and reporting them identically is the defect this
