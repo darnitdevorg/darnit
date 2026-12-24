@@ -148,14 +148,14 @@ class TestFileExistsHandlerDepthLimited:
     behavior (``max_depth=0``) is unchanged for backward compatibility.
     """
 
-def test_default_max_depth_root_only(self, tmp_path, ctx):
-        """Without max_depth, only the repo root is checked (default max_depth=0)."""
-        nested = tmp_path / "app-code" / "keys-v2"
-        nested.mkdir(parents=True)
-        (nested / "go.mod").write_text("module example")
-
-        result = file_exists_handler({"files": ["go.mod"]}, ctx)
-        assert result.status == HandlerResultStatus.FAIL
+    def test_default_max_depth_root_only(self, tmp_path, ctx):
+            """Without max_depth, only the repo root is checked (default max_depth=0)."""
+            nested = tmp_path / "app-code" / "keys-v2"
+            nested.mkdir(parents=True)
+            (nested / "go.mod").write_text("module example")
+    
+            result = file_exists_handler({"files": ["go.mod"]}, ctx)
+            assert result.status == HandlerResultStatus.FAIL
 
     def test_explicit_max_depth_zero_stays_root_only(self, tmp_path, ctx):
         """Explicit max_depth=0 restricts discovery to the repository root."""
@@ -918,6 +918,7 @@ class TestRegexHandlerDepthLimited:
             ctx,
         )
         assert result.status == HandlerResultStatus.INCONCLUSIVE
+
     def test_explicit_max_depth_zero_stays_root_only(self, tmp_path, ctx):
         """Explicit max_depth=0 restricts plain-filename discovery to repo root."""
         nested = tmp_path / "backend" / "app"
