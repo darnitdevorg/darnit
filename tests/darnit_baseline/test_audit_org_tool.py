@@ -36,6 +36,23 @@ class TestListOrgRepos:
         list_org_repos(owner="my-org", include_archived=True)
         mock_enum.assert_called_once_with("my-org", include_archived=True)
 
+    @patch("darnit.tools.audit_org.enumerate_org_repos")
+    def test_reports_truncation_marker(self, mock_enum):
+        """Surfaces truncated flag, limit, fetched_count, and warning when hit."""
+        from darnit.tools.audit_org import OrgRepoList
+
+        mock_enum.return_value = (
+            OrgRepoList(["repo-a"], truncated=True, fetched_count=1000, limit=1000),
+            None,
+        )
+        result = json.loads(list_org_repos(owner="big-org"))
+        assert result["truncated"] is True
+        assert result["limit"] == 1000
+        assert result["fetched_count"] == 1000
+        assert "1000" in result["warning"]
+        assert result["repos"] == ["repo-a"]
+        assert result["count"] == 1
+
 
 class TestAuditOrgTool:
     """Tests for audit_org tool handler."""
