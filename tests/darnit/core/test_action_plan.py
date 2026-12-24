@@ -159,6 +159,49 @@ class TestSubmitResult:
         # Audit results cleared to signal re-audit.
         assert new_state.audit_results == []
 
+    def test_reruns_audit_after_collect_context(self) -> None:
+        state = HarnessState(local_path="/tmp")
+        state = submit_result(
+            state,
+            "audit-0",
+            EngineAuditResult(
+                {
+                    "audit_results": [{"id": "A", "status": "WARN", "details": "", "level": 1}],
+                    "feedback_questions": [{"control_id": "A", "context_key": "k", "question": "?"}],
+                }
+            ),
+        )
+        state = submit_result(state, "collect_context-1", {"answers": {"k": "yes"}})
+        plan = next_action(state)
+        assert plan is not None
+        assert plan.step.integration == "audit"
+
+    def test_empty_completed_audit_is_terminal(self) -> None:
+        state = HarnessState(local_path="/tmp")
+        state = submit_result(state, "audit-0", EngineAuditResult({"audit_results": []}))
+        assert next_action(state) is None
+
+    def test_remediation_runs_at_most_once(self) -> None:
+        state = HarnessState(
+            local_path="/tmp",
+            audit_results=[{"id": "A", "status": "FAIL", "details": "", "level": 1}],
+        )
+        plan = next_action(state)
+        assert plan is not None
+        assert plan.step.integration == "remediate"
+        state = submit_result(state, plan.step.id, {"remediation_results": [{"control_id": "A"}]})
+        assert next_action(state) is None
+
+    def test_from_audit_state_terminal_after_remediation(self) -> None:
+        from darnit.agent.state import AuditState
+
+        audit_state = AuditState(
+            local_path="/tmp",
+            audit_results=[{"id": "A", "status": "FAIL", "details": "", "level": 1}],
+            remediation_results=[{"control_id": "A"}],
+        )
+        assert next_action(HarnessState.from_audit_state(audit_state)) is None
+
     def test_schema_mismatch_raises(self) -> None:
         """Contract A4, FR-009: declared result_schema is enforced.
 

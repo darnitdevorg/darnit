@@ -1527,7 +1527,7 @@ An agent obtains what it shows the operator before a confirmation through `get_p
 
 A control's judged content (section 3.5) does not depend on any other control, so these subset audits gather exactly what a full audit gathers for that control: operator custom controls and pass overrides are applied first, the level and tag filters next, and then the named controls are selected. A subset audit is never written to the audit cache. The other controls' statuses that a full audit lists in `gathered_evidence` are not part of the judged content or the evidence digest, and a subset audit leaves them out.
 
-**ActionPlan.** For the `audit` step, `submit_action_result` accepts no client payload: the server runs the audit itself and records only the results the engine produced. In-process drivers submit the engine's result object (`run_audit_step`); a plain mapping carrying audit results is rejected with `ResultSchemaMismatch`.
+**ActionPlan.** For the `audit` step, `submit_action_result` accepts no client payload: the server runs the audit itself and records only the results the engine produced. In-process drivers submit the engine's result object (`run_audit_step`); a plain mapping carrying audit results is rejected with `ResultSchemaMismatch`. The protocol runs one remediation after the audit/collect phase and is then terminal; an audit that completes with no controls is likewise terminal, so a caller that loops until `next_action` returns None cannot repeat remediation or re-audit forever.
 
 #### Scenario: Stale candidate is not offered
 - **WHEN** a control has a stored candidate and its judged file changed after the judgment

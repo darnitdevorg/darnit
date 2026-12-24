@@ -27,7 +27,7 @@ from darnit.core.errors import (
 
 ## Contract items
 
-- **A1**: `next_action(state: HarnessState) -> ActionPlan | None` is a pure function. It MUST NOT mutate `state`. On terminal state (all controls resolved, or `state.error is not None`), returns None.
+- **A1**: `next_action(state: HarnessState) -> ActionPlan | None` is a pure function. It MUST NOT mutate `state`. On terminal state (all controls resolved, `state.error is not None`, an audit that completed with no controls, or remediation already submitted), returns None.
 - **A2**: `submit_result(state: HarnessState, step_id: str, result: dict) -> HarnessState` is a pure function. It returns a new `HarnessState`; it MUST NOT mutate the input.
 - **A3**: `submit_result` raises `OutOfOrderSubmission(expected_step_id, submitted_step_id)` when `step_id` does not match the current expected step. No state transition occurs.
 - **A4**: `submit_result` raises `ResultSchemaMismatch(step_id, offending_fields, message)` when `result` does not conform to the step's declared `result_schema`. No state transition occurs.

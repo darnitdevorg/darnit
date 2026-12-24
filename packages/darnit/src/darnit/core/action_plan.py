@@ -124,6 +124,12 @@ class HarnessState(BaseModel):
 
     # Progress
     current_position: int = 0
+    # An audit with zero loaded controls still completed; without this an
+    # audit_results=[] state would request the audit phase forever.
+    audit_completed: bool = False
+    # Remediation is the last pipeline phase; submitting its result must not
+    # make next_action return remediate again until the safety ceiling.
+    remediation_completed: bool = False
     # audit_results carries CheckResult-shaped dicts (feature 022's TypedDict).
     # Typed as list[dict] here rather than list[CheckResult] because Pydantic
     # strictly validates TypedDict field types at model-construction time,
@@ -171,6 +177,8 @@ class HarnessState(BaseModel):
             default_branch=audit_state.default_branch,
             framework_name=audit_state.framework_name,
             level=audit_state.level,
+            audit_completed=bool(audit_state.audit_results),
+            remediation_completed=bool(audit_state.remediation_results),
             audit_results=list(audit_state.audit_results),
             context_values=dict(audit_state.context_values),
             feedback_questions=[
@@ -301,8 +309,16 @@ def next_action(state: HarnessState) -> ActionPlan | None:
     if state.current_position >= _MAX_ITERATIONS:
         return None
 
-    # If audit_results is empty, we need to (re-)run the audit phase.
+    # Remediation already ran: stop instead of returning remediate again while
+    # the same failed audit_results are still in state.
+    if state.remediation_completed:
+        return None
+
+    # If audit_results is empty, we need to (re-)run the audit phase. An audit
+    # that completed with zero controls is done, not a request to audit again.
     if not state.audit_results:
+        if state.audit_completed:
+            return None
         return ActionPlan(
             step=StrategyStep(
                 id=_step_id_for("audit", state.current_position),
@@ -398,6 +414,8 @@ def submit_result(
     if integration == "audit":
         # Result from an audit run: replaces audit_results + feedback_questions.
         new_state.audit_results = list(result.get("audit_results", []))
+        new_state.audit_completed = True
+        new_state.remediation_completed = False
         new_state.feedback_questions = [_to_feedback_question_model(q) for q in result.get("feedback_questions", [])]
         new_state.error = result.get("error")
         # Also carry auto-detected owner/repo/default_branch back from prepare_audit.
@@ -427,9 +445,11 @@ def submit_result(
         new_state.context_values = {**new_state.context_values, **answers}
         # Clear audit_results to signal a re-audit is required.
         new_state.audit_results = []
+        new_state.audit_completed = False
 
     elif integration == "remediate":
         new_state.remediation_results = list(result.get("remediation_results", []))
+        new_state.remediation_completed = True
 
     else:
         raise ResultSchemaMismatch(
