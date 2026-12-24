@@ -165,6 +165,24 @@ class TestReconfirmation:
 
         assert _extension(r_maint)["confirmations"]["maintainers"]["expires_at"] == "2098-06-30T00:00:00Z"
 
+    @pytest.mark.parametrize("request_args", [{"maintainers": MAINTAINERS}, {"confirm_stored": ["maintainers"]}])
+    def test_expired_confirmation_requires_new_expiry(self, r_maint: Path, tmp_path: Path, request_args: dict) -> None:
+        write_operator_config(tmp_path / "operator.toml", trusted=[IDENTITY])
+        _confirm(r_maint, maintainers=MAINTAINERS)
+        self._age_record(r_maint, expires_at="2000-01-01T00:00:00Z")
+        before = snapshot(r_maint)
+
+        message = _confirm(r_maint, **request_args)
+
+        assert "maintainers: refused:" in message
+        assert "future expires_at" in message
+        assert "confirmed (in-repository)" not in message
+        assert_unchanged(r_maint, before)
+
+        message = _confirm(r_maint, **request_args, expires_at={"maintainers": "2099-01-01"})
+        assert "maintainers: confirmed (in-repository)" in message
+        assert resolve_context(str(r_maint), detect=False).get("maintainers").standing is Standing.CONFIRMED
+
     def test_an_expired_confirmation_is_revalidated(self, r_maint: Path, tmp_path: Path) -> None:
         write_operator_config(tmp_path / "operator.toml", trusted=[IDENTITY])
         _confirm(r_maint, maintainers=MAINTAINERS)
