@@ -88,7 +88,8 @@ def _logical_lines(text: str) -> list[str]:
     a continued instruction), and heredoc bodies are skipped: a ``FROM`` in any
     of those is not an instruction.
     """
-    physical = text.splitlines()
+    # A UTF-8 BOM belongs to the file, not the first Dockerfile directive or instruction.
+    physical = text.removeprefix("\ufeff").splitlines()
     escape = _escape_character(physical)
     logical: list[str] = []
     buffer = ""
