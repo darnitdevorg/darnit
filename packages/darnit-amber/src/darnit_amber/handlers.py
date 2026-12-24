@@ -74,6 +74,33 @@ def _inspect_requirements(root: Path, path: Path) -> tuple[Any, str | None]:
     return classify(text), None
 
 
+def _uncommitted_lock_files(path: Path, present: list[str]) -> dict[str, str]:
+    """The lock files in ``present`` that git does not track, each with why (#1361).
+
+    A clone of the repository does not get them, so they pin nothing. Empty
+    when git cannot tell: ``path`` is not in a work tree, git is not found, or a
+    git command fails. Every lock file that exists then counts, as before.
+    """
+    from darnit.remediation import git_state
+
+    if not present:
+        return {}
+    try:
+        if not git_state.is_work_tree(path):
+            return {}
+        listed = git_state.run_git(path, "--literal-pathspecs", "ls-files", "-z", "--", *present)
+        if listed.returncode != 0:
+            return {}
+        tracked = set(listed.stdout.split("\0"))
+        return {
+            name: "ignored by git" if git_state.is_ignored(path, name) else "not tracked by git"
+            for name in present
+            if name not in tracked
+        }
+    except (OSError, git_state.GitStateError):
+        return {}
+
+
 def _sample(items: list[str]) -> list[str]:
     """Cap enumerated evidence so a 400-requirement file stays readable."""
     return items[:_MAX_EVIDENCE_EXAMPLES]
@@ -143,7 +170,11 @@ def repro_deps_pinned_handler(
         "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
-    found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
+    present_locks = [filename for filename in lock_files if (path / filename).exists()]
+    uncommitted_locks = _uncommitted_lock_files(path, present_locks)
+    found_locks = [f"{name} ({lock_files[name]})" for name in present_locks if name not in uncommitted_locks]
+    # An uncommitted lock file does not short-circuit; whatever decides says it is there.
+    lock_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_locks.items())
 
     found_loose = []
     for filename, label in loose_manifests.items():
@@ -157,6 +188,8 @@ def repro_deps_pinned_handler(
         "lock_files_found": found_locks,
         "loose_manifests_found": found_loose,
     }
+    if uncommitted_locks:
+        evidence["uncommitted_lock_files"] = [f"{name} ({why})" for name, why in uncommitted_locks.items()]
 
     if found_locks:
         # Unchanged, deliberately: a lock file is judged first and its
@@ -233,7 +266,8 @@ def repro_deps_pinned_handler(
                     f"{filename}: all {len(report.lines)} requirement(s) pinned to an exact version with a hash"
                     if len(inspected) == 1
                     else f"All requirements across {len(inspected)} files pinned to exact versions with hashes"
-                ),
+                )
+                + lock_note,
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -250,7 +284,7 @@ def repro_deps_pinned_handler(
                     f"{filename} pins all {len(report.lines)} direct dependency(ies) "
                     "to exact versions but carries no hashes, so transitive dependencies "
                     "resolve at install time and are not pinned. A lock file or "
-                    "hash-pinned requirements would close this."
+                    "hash-pinned requirements would close this." + lock_note
                 ),
                 confidence=0.8,
                 evidence=evidence,
@@ -262,7 +296,9 @@ def repro_deps_pinned_handler(
             shown = ", ".join(_sample(report.unpinned)[:3])
             return HandlerResult(
                 status=HandlerResultStatus.FAIL,
-                message=(f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}"),
+                message=(
+                    f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}{lock_note}"
+                ),
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -279,7 +315,10 @@ def repro_deps_pinned_handler(
     if found_loose:
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
-            message=f"Dependency manifests found but no lock files: {', '.join(found_loose)}",
+            message=(
+                f"Dependency manifests found but no {'committed ' if lock_note else ''}lock files: "
+                f"{', '.join(found_loose)}{lock_note}"
+            ),
             confidence=0.8,
             evidence=evidence,
         )
@@ -287,8 +326,17 @@ def repro_deps_pinned_handler(
     if not_inspectable is not None:
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE,
-            message=f"{not_inspectable} -- cannot determine if deps are pinned",
+            message=f"{not_inspectable} -- cannot determine if deps are pinned{lock_note}",
             confidence=0.0,
+            evidence=evidence,
+        )
+
+    if uncommitted_locks:
+        # The project has dependencies, and no one who clones it gets them pinned.
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=f"Lock file(s) not committed: {', '.join(evidence['uncommitted_lock_files'])}",
+            confidence=0.8,
             evidence=evidence,
         )
 

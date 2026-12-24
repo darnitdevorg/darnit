@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
+- RE-01.01 (`darnit-amber`) counts a lock file only if git tracks it, so a gitignored or untracked `uv.lock` (or any other lock file) no longer hides an unpinned `requirements.txt`; the result says the lock file exists but is not committed, and a project whose only dependency file is an uncommitted lock file fails instead of reporting no dependency files (#1361).
 
 ## [0.2.0] - 2026-12-23
 
