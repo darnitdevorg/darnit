@@ -11,7 +11,7 @@
 #           Environment level (NOT repo level).
 #   - T2-4: NO other workflow in .github/workflows/ references
 #           secrets.ANTHROPIC_API_KEY. Verified by
-#           tests/darnit/parity/tier2/test_workflow_config.py.
+#           tests/darnit/conformance/tier2/test_workflow_config.py.
 #   - T2-5: permissions: contents: read only. No write scope granted.
 #   - T2-7/T2-8: Preflight actor+SHA logged BEFORE the SDK step consumes
 #                the API key.
@@ -91,7 +91,7 @@ jobs:
           # would fail because the `tests` package wouldn't be on sys.path.
           # FIXTURE_GLOB is passed via env (not interpolated directly into
           # this shell block) to prevent shell injection.
-          uv run python -m tests.darnit.parity.tier2.run \
+          uv run python -m tests.darnit.conformance.tier2.run \
             --fixture-glob "$FIXTURE_GLOB"
 
       - name: Upload parity artifacts (T2-11)
