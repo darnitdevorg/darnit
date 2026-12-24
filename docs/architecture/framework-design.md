@@ -735,7 +735,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 | Function | Description |
 |----------|-------------|
 | `file_exists(path)` | Whether `path`, relative to the audited repository, exists inside it; a path that resolves outside the repository does not exist (section 3.0.4) |
-| `json_path(obj, path)` | Value at a JMESPath expression in `obj` |
+| `json_path(obj, path)` | Value at a JMESPath expression in `obj`, or null when there is none. An expression JMESPath rejects cannot be evaluated |
 
 **Field presence.** Whether a field exists is tested with the CEL `has()` macro, for example `has(output.json.required_pull_request_reviews)`. cel-python has no overload that compares a map to `null`, so an existence check written as `output.json.required_pull_request_reviews != null` raises an evaluation error.
 

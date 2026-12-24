@@ -216,21 +216,20 @@ class CELEvaluator:
         self._custom_functions["file_exists"] = file_exists_cel
 
         # json_path(obj: any, path: string) -> any
-        # Extract value from object using JMESPath expression
+        # Value at a JMESPath expression; null when there is nothing there.
+        # An expression JMESPath rejects raises, so the step is an ERROR: read
+        # as null it would satisfy a check such as json_path(...) == null.
         def json_path_cel(
             obj: celtypes.Value, path: celtypes.StringType
         ) -> celtypes.Value:
-            try:
-                import jmespath
+            import jmespath
 
-                # Convert CEL value to Python for JMESPath
-                py_obj = self._cel_to_python(obj)
-                expression = jmespath.compile(str(path))
-                result = expression.search(py_obj)
-                # Convert back to CEL types
-                return json_to_cel(result)
-            except Exception:
-                return None
+            try:
+                result = jmespath.search(str(path), self._cel_to_python(obj))
+            except jmespath.exceptions.JMESPathError as e:
+                reason = " ".join(str(e).split())
+                raise ValueError(f"json_path cannot evaluate {str(path)!r}: {reason}") from e
+            return json_to_cel(result)
 
         self._custom_functions["json_path"] = json_path_cel
 
