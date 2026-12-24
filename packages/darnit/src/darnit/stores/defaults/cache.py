@@ -83,7 +83,7 @@ class FilesystemAuditCacheStore:
                 return None
             with open(target, encoding="utf-8") as f:
                 return json.load(f)
-        except (json.JSONDecodeError, OSError) as err:
+        except (json.JSONDecodeError, UnicodeDecodeError, OSError) as err:
             logger.debug("audit cache read failed for %s: %s", target, err)
             return None
 

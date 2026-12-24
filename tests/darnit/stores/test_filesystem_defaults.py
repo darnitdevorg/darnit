@@ -88,15 +88,23 @@ class TestFilesystemAuditCacheStore:
 
     def test_write_swallows_backend_failure(self, tmp_path: Path, monkeypatch):
         store = FilesystemAuditCacheStore(tmp_path)
+
         # Make mkdir fail. FR-011: AuditCacheStore write MUST NOT raise.
         def _boom(*a, **kw):
             raise OSError("nope")
+
         monkeypatch.setattr(Path, "mkdir", _boom)
         store.write("k", {"x": 1})  # would raise if implementation broken
 
     def test_read_swallows_json_corruption(self, tmp_path: Path):
         target = tmp_path / "k.json"
         target.write_text("this is not json")
+        store = FilesystemAuditCacheStore(tmp_path)
+        assert store.read("k") is None
+
+    def test_read_swallows_non_utf8_corruption(self, tmp_path: Path):
+        target = tmp_path / "k.json"
+        target.write_bytes(b"\xff\xfe")
         store = FilesystemAuditCacheStore(tmp_path)
         assert store.read("k") is None
 
