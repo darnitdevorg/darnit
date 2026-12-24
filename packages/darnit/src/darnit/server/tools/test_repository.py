@@ -34,10 +34,29 @@ def create_test_repository_impl(
     if error:
         return f"❌ Error: {error}"
 
+    if (
+        not repo_name
+        or repo_name in (".", "..")
+        or "\x00" in repo_name
+        or "/" in repo_name
+        or "\\" in repo_name
+        or os.path.isabs(repo_name)
+        or os.path.splitdrive(repo_name)[0]
+    ):
+        return f"❌ Error: Repository name must be a single directory name, got {repo_name!r}"
+
     repo_path = os.path.join(parent_path, repo_name)
+    parent_real = os.path.realpath(parent_path)
+    repo_real = os.path.realpath(repo_path)
+    try:
+        contained = os.path.commonpath([parent_real, repo_real]) == parent_real and repo_real != parent_real
+    except ValueError:
+        contained = False
+    if not contained:
+        return f"❌ Error: Repository path '{repo_path}' resolves outside '{parent_path}'"
 
     # Check if already exists
-    if os.path.exists(repo_path):
+    if os.path.lexists(repo_path):
         return f"❌ Error: Directory '{repo_path}' already exists"
 
     # Create directory structure

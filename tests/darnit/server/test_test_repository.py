@@ -58,6 +58,48 @@ def test_repo_already_exists_returns_error(parent_git_dir: Path) -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("repo_name", ["../escaped", "nested/repo", "a\\b", "..", ".", "/absolute"])
+def test_repo_name_cannot_leave_parent_dir(
+    tmp_path: Path,
+    parent_git_dir: Path,
+    repo_name: str,
+) -> None:
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+
+    output = create_test_repository_impl(
+        repo_name=repo_name,
+        parent_dir=str(parent_git_dir),
+        create_github=False,
+    )
+
+    assert output.startswith("❌ Error:")
+    after = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert after == before
+
+
+@pytest.mark.unit
+def test_repo_name_symlink_cannot_redirect_creation(
+    tmp_path: Path,
+    parent_git_dir: Path,
+) -> None:
+    escaped = tmp_path / "escaped"
+    link = parent_git_dir / "redirect"
+    try:
+        link.symlink_to(escaped)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+
+    output = create_test_repository_impl(
+        repo_name="redirect",
+        parent_dir=str(parent_git_dir),
+        create_github=False,
+    )
+
+    assert output.startswith("❌ Error:")
+    assert not escaped.exists()
+
+
+@pytest.mark.unit
 def test_creates_test_repo_locally_without_github(parent_git_dir: Path) -> None:
     repo_name = "sample-test-repo"
     output = create_test_repository_impl(
