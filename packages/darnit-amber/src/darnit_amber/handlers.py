@@ -637,6 +637,9 @@ def _pinned_suffix(line: str, pattern: str | None) -> str:
     return f" (pinned to {match.group(1)})" if match else ""
 
 
+_COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
+
+
 def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _ScanKind]:
     """Classify one line for hermeticity-relevant patterns.
 
@@ -645,8 +648,23 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
     - ``"safe"``      — known-good pattern, blank line, or comment; ignore
     - ``"deferred"``  — acceptable in this file type (e.g. apt-get in Dockerfile)
     - ``"violation"`` — suspicious live network fetch
+    - ``"nondeterminism"`` — compiler flag that depends on the build host
+
+    Chained commands (``a && b``) are classified one by one, and the most
+    serious result is returned: a safe or deferred command says nothing about
+    the next one on its line.
     """
     clean = _strip_comment(line)
+    results = [_scan_command(command, is_dockerfile=is_dockerfile) for command in _COMMAND_SEPARATOR.split(clean)]
+    for kind in ("violation", "nondeterminism", "deferred"):
+        for result in results:
+            if result[1] == kind:
+                return result
+    return None, "safe"
+
+
+def _scan_command(clean: str, *, is_dockerfile: bool) -> tuple[str | None, _ScanKind]:
+    """Classify one command, without its comment, for ``_scan_line``."""
     if not clean.strip():
         return None, "safe"
 
@@ -662,9 +680,9 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
         if pat in clean:
             return pat.strip(), "violation"
 
-    # Feature 038 (#432). Checked after the suspicious patterns so a line doing
+    # Feature 038 (#432). Checked after the suspicious patterns so a command doing
     # both is reported as the fetch, which is the larger problem. Comments were
-    # already stripped above, so a flag mentioned in a comment cannot reach here.
+    # already stripped by the caller, so a flag mentioned in one cannot reach here.
     for flag in _NONDETERMINISTIC_FLAGS:
         if flag in clean:
             return flag, "nondeterminism"

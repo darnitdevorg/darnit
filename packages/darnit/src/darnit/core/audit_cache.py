@@ -322,7 +322,11 @@ def read_audit_cache(
     if isinstance(timestamp_str, str):
         try:
             cached_time = datetime.fromisoformat(timestamp_str)
-            if (datetime.now(UTC) - cached_time).total_seconds() > ttl_seconds:
+            age_seconds = (datetime.now(UTC) - cached_time).total_seconds()
+            if age_seconds < 0:
+                logger.debug("Audit cache timestamp is in the future")
+                return None
+            if age_seconds > ttl_seconds:
                 logger.debug("Audit cache expired per TTL (%s seconds)", ttl_seconds)
                 return None
         except (ValueError, TypeError):

@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
+
+## [0.2.0] - 2026-12-23
+
 ### Security
 
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 - `darnit-amber` enforces repository and run-directory path containment in `output_path()`, `observe()`, and `repro_run_verified_handler()`, rejecting empty, NUL-containing, absolute or drive-qualified, `..` traversal, and symlink-escaping paths (fixes #1079).
 - MCP trusted publisher references reject non-HTTPS URL schemes; GitHub HTTPS URLs and bare owner/repository references remain supported (#1295).
 - On Windows, a program committed to the audited repository (such as `git.exe` at its root) could run in place of the real tool when darnit was started inside that repository. Programs darnit and its plugins start are now resolved from absolute `PATH` entries only, and a match inside the audited repository (including through a link or junction) is not used. A tool installed only inside the audited repository, such as in its `.venv`, is no longer used, and an exec step reports it as a missing tool. On Windows only `.exe` programs start, except MCP server commands from operator configuration. See GHSA-rwr2-vp9x-9cvh.
+- The attestation file is written to the audited repository, at `<repo>-baseline-attestation.intoto.json`. If the repository committed a symlink at that name, writing the attestation followed it and replaced the file it pointed to, outside the repository; a FIFO there made the write hang. The write now refuses a symlink or any other file that is not a regular file. See GHSA-xh22-hgj9-q74m.
 - Dependencies: `cryptography` 47.0.0 -> 50.0.2 (GHSA-537c-gmf6-5ccf, GHSA-g6cj-pr64-35w5: vulnerable OpenSSL in the wheels; the `<48` cap in `darnit[attestation]` is now `>=50,<51`), `mcp` 1.26.0 -> 1.30.0, `starlette` 1.0.0 -> 1.10.0, `httpx2`/`httpcore2` 2.9.1 -> 2.16.2, `certifi`, `dnspython`, `python-multipart`, `pydantic-settings`, `opentelemetry-api`, `pydantic-ai-slim` 2.24.0 -> 2.75.0 (which pulls `anthropic` 2.14 and `openai` 3.60): every finding of `pip-audit` on the exported lock, now clean.
 
 ### Added
@@ -54,15 +61,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An audit cache entry whose timestamp is in the future is treated as a miss and the audit runs again, instead of counting as fresh until the TTL (#1313).
+- CSL-06.01 also reads `Readme.md`, as its remediation already did, so a repository with that spelling is checked instead of failing for a missing README (#1315).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Gradle/Maven (`gradle.lockfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`) and NuGet (`packages.lock.json`) dependency files.
 - An `exec` step's `expr` sees the command's complete `output.stdout` and `output.stderr`. Before, it saw the first 2000 characters, so a check such as `!output.stdout.contains("id_rsa")` passed when the match came later in the output. The report still keeps the first 2000 characters (fixes #1329).
 - `get_remediation_status_impl` now skips the optional `gh pr view` lookup when the `gh` CLI is not installed instead of failing the entire status check with `"Error: git command not found. Ensure git is installed."` (fixes #1283).
 - Remediation `when` clauses no longer read raw `.project/project.yaml` values, so an unconfirmed `license_type` there no longer makes `remediate_audit_findings` create a LICENSE and report it `fixed`; the control stops with `confirmation required: license_type`, as `darnit run` already did (fixes #1318).
 - `darnit-amber rerun` compares every version of a package that a run used from more than one `site-packages`, so a changed version is no longer graded `same_environment` (#1324).
+- `darnit-amber`'s RE-01.01 no longer drops the requirement that follows a comment line ending with a backslash, so an unpinned requirement there is reported instead of the file passing as hash-pinned (#1322).
+- `darnit-amber`'s RE-02.01 classifies each command of a chained line, so a safe command such as `npm ci` no longer hides a network fetch after `&&`, `;` or `|` (#1323).
+- OSPS-QA-03.01 no longer passes when status checks are required but none are listed. The `github_branch_protection` step now needs at least one entry in classic protection's `required_status_checks.contexts` or `checks`, or in a ruleset's `required_status_checks` rule parameters; with an empty list GitHub lets every pull request merge without a passing check (fixes #1335).
 - `_parse_framework_only` (and `darnit audit -f`, `darnit plan -f`, and `darnit validate`) now reject directory paths with a `ValueError` instead of failing with an unhandled `IsADirectoryError` or `PermissionError` traceback (#1311).
 - `darnit-amber`'s environment lock parses each distribution's `RECORD` as CSV, so files whose names contain commas or quotes are attributed to their distribution instead of being left unresolved (#1267).
 - Remediation writes a file reached through a symbolic link inside the repository at the link's target, so the link stays a link; the uncommitted-changes check, run manifest, preview and `commit_remediation_changes` use the target path, and a link resolving outside the repository or into `.git` is refused in the preview too (#1286).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Dart/Flutter (`pubspec.lock` / `pubspec.yaml`), Elixir (`mix.lock` / `mix.exs`), and Swift (`Package.resolved` / `Package.swift`) lock files and loose manifests.
+- Tag filters now recognize lowercase `true` and `false` as boolean values, so `legal=true` matches controls tagged `legal = true` and `legal!=true` excludes them (fixes #1306).
+- The built-in MCP audit uses the served TOML file's name and versions in JSON and Markdown reports, even when an installed framework has the same name (#1282).
 - `matches_filter` now preserves `None` when `security_severity` is missing or unset instead of defaulting to `0.0`, so `severity` filters (such as `severity<3` in `darnit plan`) no longer match unscored controls while explicit `0.0` values continue to match (fixes #1258).
 - Domain equality and inequality filters exclude controls whose domain is unknown, consistent with other missing-value comparisons (#1296).
 - `darnit-amber`'s `repro_deps_pinned_handler` now recognizes `Gemfile` (`Bundler (Ruby)`) and `composer.json` (`Composer (PHP)`) as loose dependency manifests (#1276).

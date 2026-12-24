@@ -1,6 +1,6 @@
 [project]
 name = "darnit-reproducibility"
-version = "0.1.1"
+version = "0.2.0"
 description = "Transitional package: darnit-reproducibility is now darnit-amber"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-    "darnit-amber==0.1.1",
+    "darnit-amber==0.2.0",
 ]
 
 # No entry points on purpose. Installing this package upgrades the old

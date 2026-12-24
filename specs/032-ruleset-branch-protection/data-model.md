@@ -14,7 +14,7 @@ The specific protection a control is testing for. Set via TOML `requirement = ".
 |--------|-----------|-----------------------------------|------------------------------|
 | `REQUIRE_PULL_REQUEST` | `"require_pull_request"` | `required_pull_request_reviews` present | rule with `type == "pull_request"` |
 | `PREVENT_DELETION` | `"prevent_deletion"` | `allow_deletions.enabled == false` | rule with `type == "deletion"` |
-| `REQUIRE_STATUS_CHECKS` | `"require_status_checks"` | `required_status_checks` present | rule with `type == "required_status_checks"` |
+| `REQUIRE_STATUS_CHECKS` | `"require_status_checks"` | `required_status_checks` present with at least one entry in `contexts` or `checks` | rule with `type == "required_status_checks"` AND a non-empty `parameters.required_status_checks` |
 | `REQUIRE_APPROVALS` | `"require_approvals"` | `required_pull_request_reviews.required_approving_review_count >= required_approvals_minimum` | rule with `type == "pull_request"` AND `parameters.required_approving_review_count >= required_approvals_minimum` |
 
 Members are stable identifiers; adding a new one is a non-breaking additive change. Renaming or removing a member is a breaking change to the four affected TOML controls' pass definitions and MUST be paired with a same-PR TOML update.
