@@ -75,6 +75,29 @@ class TestVarSubstitution:
         sc = StoresConfig(project=StoreBlock(backend="fs", dsn="$UNSET_STORE_VAR"))
         assert sc.project.model_extra["dsn"] == ""
 
+    def test_root_is_resolved_by_the_backend_not_the_schema(self, monkeypatch):
+        monkeypatch.delenv("DARNIT_MISSING_STORE_ROOT", raising=False)
+        sc = StoresConfig(
+            attestation=StoreBlock(backend="local-fs", root="$DARNIT_MISSING_STORE_ROOT/att")
+        )
+        assert sc.attestation.model_extra["root"] == "$DARNIT_MISSING_STORE_ROOT/att"
+
+        from darnit.stores.defaults.local_fs import LocalFsAttestationStore
+
+        with pytest.raises(KeyError, match="DARNIT_MISSING_STORE_ROOT"):
+            LocalFsAttestationStore(root=sc.attestation.model_extra["root"])
+
+    def test_root_uses_the_environment_when_present(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("DARNIT_STORE_ROOT", str(tmp_path))
+        sc = StoresConfig(report=StoreBlock(backend="local-fs", root="$DARNIT_STORE_ROOT/reports"))
+
+        from darnit.stores.selection import resolve_stores
+
+        bundle = resolve_stores(sc, repo_path=tmp_path)
+        bundle.report.write_markdown("run-1", "# Report\n")
+
+        assert (tmp_path / "reports" / "run-1.md").read_text() == "# Report\n"
+
 
 class TestPerKindMerger:
     def test_operator_replaces_framework_for_same_kind(self):

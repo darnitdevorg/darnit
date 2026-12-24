@@ -1036,6 +1036,11 @@ class StoresConfig(BaseModel):
         :class:`StoreBlock`'s ``model_extra`` and replaces
         ``$VAR`` occurrences per feature 025/031 semantics
         (``missing="empty"``).
+
+        ``root`` is left untouched: backends that accept a ``root`` resolve it
+        themselves. In particular the ``local-fs`` stores interpolate it with
+        ``missing="raise"`` (feature 034), which cannot happen once an unset
+        ``$VAR`` has been expanded to the empty string here.
         """
         from darnit.core.env_subst import substitute_dollar_vars
 
@@ -1045,7 +1050,7 @@ class StoresConfig(BaseModel):
                 continue
             extras = block.model_extra or {}
             for key, value in list(extras.items()):
-                if isinstance(value, str):
+                if key != "root" and isinstance(value, str):
                     extras[key] = substitute_dollar_vars(value)
             # `backend` is a top-level string field; substitute it too so
             # `backend = "$STORE_BACKEND"` is honored.
