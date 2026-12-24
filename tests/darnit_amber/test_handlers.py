@@ -578,6 +578,34 @@ class TestRepoDepsPin:
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.PASS
 
+    def test_gitignored_or_untracked_lock_file_does_not_hide_unpinned_requirements(self, tmp_path: Path) -> None:
+        import subprocess
+
+        subprocess.run(["git", "-C", str(tmp_path), "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "Test"], check=True)
+        (tmp_path / "requirements.txt").write_text("requests>=2\n", encoding="utf-8")
+        (tmp_path / ".gitignore").write_text("uv.lock\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(tmp_path), "add", "requirements.txt", ".gitignore"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "commit", "-m", "init"], check=True, capture_output=True)
+
+        # Gitignored lock file must be ignored.
+        (tmp_path / "uv.lock").write_text("lock", encoding="utf-8")
+        ignored_result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert ignored_result.status == HandlerResultStatus.FAIL
+        assert "requirements.txt" in ignored_result.message
+
+        # Untracked (non-ignored) lock file must also be ignored.
+        (tmp_path / ".gitignore").write_text("", encoding="utf-8")
+        untracked_result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert untracked_result.status == HandlerResultStatus.FAIL
+
+        # Once committed/tracked, the lock file counts as PASS.
+        subprocess.run(["git", "-C", str(tmp_path), "add", "uv.lock"], check=True)
+        tracked_result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert tracked_result.status == HandlerResultStatus.PASS
+        assert "uv.lock" in tracked_result.message
+
     def test_pass_with_bun_lockb(self, tmp_path: Path) -> None:
         (tmp_path / "bun.lockb").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))

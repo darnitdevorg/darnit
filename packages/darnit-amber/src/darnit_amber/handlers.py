@@ -6,10 +6,13 @@ rather than falsely passing or failing.
 """
 
 import re
+import subprocess
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
+from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
@@ -39,6 +42,31 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
 
     _find(path, 0)
     return results
+
+
+def _tracked_lock_files(path: Path, filenames: Iterable[str]) -> set[str] | None:
+    """Return tracked lock-file names when ``path`` is inside a git work tree, else None."""
+    try:
+        inside = subprocess.run(
+            program_argv(["git", "-C", str(path), "rev-parse", "--is-inside-work-tree"], path),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return None
+        tracked = subprocess.run(
+            program_argv(["git", "-C", str(path), "ls-files", "-z", "--", *filenames], path),
+            capture_output=True,
+            check=False,
+            timeout=5,
+        )
+    except (ExecutableNotFoundError, OSError, subprocess.TimeoutExpired):
+        return None
+    if tracked.returncode != 0:
+        return None
+    return {name for name in tracked.stdout.decode("utf-8", errors="replace").split("\0") if name}
 
 
 def _pyproject_declares_dependencies(root: Path, path: Path) -> bool:
@@ -143,7 +171,12 @@ def repro_deps_pinned_handler(
         "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
-    found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
+    tracked_locks = _tracked_lock_files(path, lock_files)
+    found_locks = [
+        f"{filename} ({label})"
+        for filename, label in lock_files.items()
+        if (path / filename).exists() and (tracked_locks is None or filename in tracked_locks)
+    ]
 
     found_loose = []
     for filename, label in loose_manifests.items():
