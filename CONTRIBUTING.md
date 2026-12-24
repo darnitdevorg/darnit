@@ -73,6 +73,26 @@ applied by a sync workflow when that file lands on `main`. Add or change labels
 there rather than in the GitHub web interface, so the taxonomy stays reviewable
 and does not drift from the issue templates.
 
+### Contribution ladder
+
+Issues may carry a difficulty label, separate from severity:
+
+| Label | Suggested before taking it |
+| --- | --- |
+| `difficulty: easy` | Open to everyone |
+| `difficulty: medium` | 5 completed `difficulty: easy` issues |
+| `difficulty: hard` | 10 completed `difficulty: medium` issues |
+
+An issue counts as completed when a pull request you authored is merged and
+either closes it (`Fixes #N`) or addresses part of it (`Part of #N` or
+`Refs #N`, on its own line in the pull request description). A partial
+contribution counts as soon as it is merged, even while the issue stays open.
+Each issue counts once.
+
+To ask for an issue, comment `/assign` on its own first line. A bot replies with
+whether you meet the suggested threshold. This is a recommendation only:
+maintainers make every assignment and may assign anyone.
+
 ## MCP Server Development
 
 Most day-to-day darnit development happens through the local MCP server rather
