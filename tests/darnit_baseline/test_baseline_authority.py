@@ -23,7 +23,7 @@ from tests.darnit_baseline.corpus.runner import (
 )
 
 FRAMEWORK = "openssf-baseline"
-EXISTENCE_CONTROLS = {"OSPS-LE-03.01", "OSPS-QA-02.01", "OSPS-QA-05.01", "OSPS-QA-05.02"}
+EXISTENCE_CONTROLS = {"OSPS-QA-02.01", "OSPS-QA-05.01", "OSPS-QA-05.02"}
 PRESENCE_OR_PATTERN = {"file_exists", "regex", "pattern"}
 
 
