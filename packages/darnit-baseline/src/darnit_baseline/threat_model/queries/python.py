@@ -303,7 +303,41 @@ class PythonQuery:
     mitigation_hint: str = ""
 
 
+# Resolve each candidate receiver against its local bindings in argparse_cli.
+ARGPARSE_COMMAND = make_query(
+    "python",
+    """
+(call function: (attribute attribute: (identifier) @method)
+  (#eq? @method "add_parser")) @command
+""",
+)
+
+# The Click extractor checks the receiver against imports and local groups.
+CLICK_COMMAND = make_query(
+    "python",
+    """
+(decorated_definition
+  (decorator [
+    (identifier)
+    (attribute object: (identifier) attribute: (identifier))
+    (call function: (identifier))
+    (call function: (attribute object: (identifier) attribute: (identifier)))
+  ]) @decorator
+  definition: (function_definition))
+""",
+)
+
 QUERY_REGISTRY: dict[str, PythonQuery] = {
+    "python.entry.click_command": PythonQuery(
+        id="python.entry.click_command",
+        query=CLICK_COMMAND,
+        intent="decorator",
+    ),
+    "python.entry.argparse_command": PythonQuery(
+        id="python.entry.argparse_command",
+        query=ARGPARSE_COMMAND,
+        intent="structural",
+    ),
     "python.entry.decorated_route": PythonQuery(
         id="python.entry.decorated_route",
         query=DECORATED_ROUTE,
@@ -395,6 +429,7 @@ QUERY_REGISTRY: dict[str, PythonQuery] = {
 
 
 __all__ = [
+    "CLICK_COMMAND",
     "DECORATED_ROUTE",
     "MCP_TOOL_DECORATOR",
     "MCP_TOOL_IMPERATIVE",
