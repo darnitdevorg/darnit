@@ -2061,7 +2061,7 @@ TOML, and the SARIF formatter reads it from there (Section 8.1).
 
 All code that runs sieve-based compliance audits MUST delegate to the canonical `run_sieve_audit()` function in `darnit.tools.audit`. No other module SHALL reimplement the sieve verification loop (iterating controls, constructing `CheckContext`, calling `SieveOrchestrator.verify()`).
 
-Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. They use `main` if Git cannot resolve the remote default branch.
+Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. A checkout without `origin/HEAD`, such as one made by `actions/checkout`, takes the default branch the CI platform reports (the GitHub Actions event payload, GitLab's `CI_DEFAULT_BRANCH`) when the CI run is for the repository the checkout's `origin` names. Detection starts no git transport in the checkout, since its configuration can run commands. They use `main` when neither gives a branch.
 
 #### Requirement: Single audit pipeline
 - **WHEN** a developer (human or LLM) adds a new MCP tool or CLI command that runs compliance audits
