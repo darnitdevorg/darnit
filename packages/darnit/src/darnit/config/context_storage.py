@@ -14,6 +14,7 @@ from darnit.config.context_schema import (
     ContextPromptRequest,
     ContextSource,
     ContextValue,
+    Standing,
 )
 from darnit.core.logging import get_logger
 
@@ -115,23 +116,32 @@ def get_context_definitions_with_detect(
         return {}
 
 
-def _applicable_controls_for_pending(usable: Mapping[str, Any]) -> set[str] | None:
-    """Control IDs whose ``when`` clause is not excluded by ``usable`` context, or None if unavailable."""
+def _pending_control_metadata(
+    usable: Mapping[str, Any],
+) -> tuple[set[str] | None, dict[str, Mapping[str, Any] | None]]:
+    """Return ``(applicable_control_ids, control_when_by_id)`` from the loaded framework config."""
     try:
         from darnit.config.merger import load_effective_config_auto
         from darnit.config.when_evaluator import evaluate_when
 
         framework = load_effective_config_auto()._framework_config
         if framework is None or not framework.controls:
-            return None
-        return {
+            return None, {}
+        applicable = {
             cid
             for cid, control in framework.controls.items()
             if not getattr(control, "when", None) or evaluate_when(control.when, usable)
         }
+        control_when = {cid: getattr(control, "when", None) for cid, control in framework.controls.items()}
+        return applicable, control_when
     except Exception as exc:
         logger.debug(f"Could not filter pending controls by when-clause: {exc}")
-        return None
+        return None, {}
+
+
+def _applicable_controls_for_pending(usable: Mapping[str, Any]) -> set[str] | None:
+    """Control IDs whose ``when`` clause is not excluded by ``usable`` context, or None if unavailable."""
+    return _pending_control_metadata(usable)[0]
 
 
 def get_pending_context(
@@ -142,7 +152,7 @@ def get_pending_context(
     *,
     target: str | None = None,
 ) -> list[ContextPromptRequest]:
-    """Context keys that are candidates or unknown and affect a loaded control.
+    """Context keys that are unconfirmed (candidates, concluded, or unknown) and affect a loaded control.
 
     Pure: nothing is written (feature 042, FR-001). Each request carries the
     key's candidate, if any, with its origin; a candidate is shown to a
@@ -172,10 +182,18 @@ def get_pending_context(
         repo = repo or detected_repo or None
 
     resolved = resolve_context(local_path, definitions, target=target, owner=owner, repo=repo)
-    applicable_controls = _applicable_controls_for_pending(resolved.usable())
+    confirmed = {k: v.value for k, v in resolved.values.items() if v.standing is Standing.CONFIRMED}
+    applicable_controls, control_when = _pending_control_metadata(confirmed)
+
+    if control_ids is not None and applicable_controls is not None:
+        effective_ids: list[str] | set[str] | None = set(control_ids) & applicable_controls
+    elif control_ids is not None:
+        effective_ids = control_ids
+    else:
+        effective_ids = applicable_controls
 
     pending: list[ContextPromptRequest] = []
-    for candidate in resolved.pending(control_ids):
+    for candidate in resolved.pending(effective_ids, control_when=control_when):
         definition = resolved.definitions[candidate.key]
         affected = [
             c
