@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from darnit.core.executables import distrust_repository
 from darnit.core.logging import get_logger
 from darnit.core.utils import (
+    detect_default_branch,
     detect_repo_from_git,
     validate_local_path,
 )
@@ -795,14 +796,14 @@ def prepare_audit(
     if error:
         return None, None, resolved_path, "main", error
 
-    default_branch = "main"
+    default_branch = detect_default_branch(resolved_path)
 
     # If both owner and repo provided, use them directly
     if owner and repo:
         # Try to get default branch from git, but don't fail if we can't
         detected = detect_repo_from_git(resolved_path)
         if detected:
-            default_branch = detected.get("default_branch", "main")
+            default_branch = detected.get("default_branch") or default_branch
         return owner, repo, resolved_path, default_branch, None
 
     # Auto-detect owner/repo if not provided
@@ -810,7 +811,7 @@ def prepare_audit(
     if detected:
         owner = owner or detected["owner"]
         repo = repo or detected["repo"]
-        default_branch = detected.get("default_branch", "main")
+        default_branch = detected.get("default_branch") or default_branch
         return owner, repo, resolved_path, default_branch, None
     else:
         return (

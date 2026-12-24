@@ -577,7 +577,7 @@ def detect_repo_from_git(
         "repo": final_repo,
         "url": metadata.get("url", ""),
         "is_private": metadata.get("is_private", False),
-        "default_branch": metadata.get("default_branch", "main"),
+        "default_branch": metadata.get("default_branch") or detect_default_branch(resolved_path),
         "resolved_path": resolved_path,
         "source": source or "fallback",
         "identity": identity,

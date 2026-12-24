@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from darnit.core.logging import get_logger
+from darnit.core.utils import detect_default_branch
 
 logger = get_logger("server.tools.builtin_audit")
 
@@ -133,7 +134,7 @@ async def builtin_audit(
         owner=owner,
         repo=repo,
         local_path=str(repo_path),
-        default_branch="main",
+        default_branch=detect_default_branch(repo_path),
         level=level,
         controls=all_controls,
         tags=tags_list,
