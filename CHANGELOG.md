@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
+
 ### Fixed
 
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
@@ -15,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 - `darnit-amber` enforces repository and run-directory path containment in `output_path()`, `observe()`, and `repro_run_verified_handler()`, rejecting empty, NUL-containing, absolute or drive-qualified, `..` traversal, and symlink-escaping paths (fixes #1079).
 - MCP trusted publisher references reject non-HTTPS URL schemes; GitHub HTTPS URLs and bare owner/repository references remain supported (#1295).
 - On Windows, a program committed to the audited repository (such as `git.exe` at its root) could run in place of the real tool when darnit was started inside that repository. Programs darnit and its plugins start are now resolved from absolute `PATH` entries only, and a match inside the audited repository (including through a link or junction) is not used. A tool installed only inside the audited repository, such as in its `.venv`, is no longer used, and an exec step reports it as a missing tool. On Windows only `.exe` programs start, except MCP server commands from operator configuration. See GHSA-rwr2-vp9x-9cvh.
