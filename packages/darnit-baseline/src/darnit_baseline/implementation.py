@@ -126,7 +126,7 @@ class OSPSBaselineImplementation:
 
         from .branch_protection import github_branch_protection_handler
         from .github_context import github_repository_owner_type
-        from .github_workflows import github_workflows_present_handler
+        from .github_workflows import github_workflows_present_handler, zizmor_audit_handler
         from .threat_model.remediation import generate_threat_model_handler
 
         sieve_registry = get_sieve_handler_registry()
@@ -184,6 +184,18 @@ class OSPSBaselineImplementation:
             description="WARN when .github/workflows/ holds no workflow file",
             ceiling={"fail"},
             settings={"actions"},
+        )
+        # #929: audit tracked and unignored workflow/action files with zizmor
+        # ignoring repository configs, inline ignores, and .gitignore on
+        # committed files.
+        sieve_registry.register(
+            "zizmor_audit",
+            phase="deterministic",
+            handler_fn=zizmor_audit_handler,
+            description="Audit tracked workflow and action files with zizmor ignoring repo suppressions",
+            ceiling={"pass", "fail"},
+            settings={"actions", "pass_exit_codes", "fail_exit_codes", "output_format", "timeout", "env"},
+            expression_names=frozenset({"output", "project"}),
         )
         sieve_registry.set_plugin_context(None)
 
