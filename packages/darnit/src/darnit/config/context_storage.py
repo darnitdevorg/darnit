@@ -368,8 +368,13 @@ def _run_detect_pipeline(
                 HandlerResultStatus.INCONCLUSIVE,
                 HandlerResultStatus.ERROR,
             ):
+                evidence = result.evidence or {}
+                # INCONCLUSIVE after a CEL expression is a negative answer only
+                # when the expression itself evaluated false (handler PASS,
+                # expr false). FAIL + expr true also produces INCONCLUSIVE, but
+                # its expression held, so it must not trigger value_if_fail.
                 concluded = result.status == HandlerResultStatus.FAIL or (
-                    result.status == HandlerResultStatus.INCONCLUSIVE and "expr" in (result.evidence or {})
+                    result.status == HandlerResultStatus.INCONCLUSIVE and evidence.get("expr_result") is False
                 )
                 if not concluded:
                     incomplete = True

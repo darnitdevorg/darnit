@@ -183,6 +183,7 @@ def _apply_cel_expr(
         return broken(cel_result.error or "evaluation failed")
     if not isinstance(cel_result.value, bool):
         return broken(f"expr evaluated to {type(cel_result.value).__name__}, not a boolean")
+    evidence["expr_result"] = cel_result.value
 
     if decides:
         return HandlerResult(

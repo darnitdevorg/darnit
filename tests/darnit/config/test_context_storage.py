@@ -392,6 +392,23 @@ class TestRunDetectPipelineHasReleases:
         assert result.value is False
         assert "fail_fallback" in result.detection_method
 
+    def test_value_if_fail_does_not_fire_when_handler_fails_but_expr_holds(self, tmp_path: Path) -> None:
+        """FAIL + expr true is an inconclusive disagreement, not a negative conclusion."""
+        with patch("darnit.sieve.builtin_handlers.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(returncode=1, stdout="release found\n", stderr="")
+            pipeline = [
+                self._make_invocation(
+                    handler="exec",
+                    command=["gh", "release", "list", "--repo", "$OWNER/$REPO", "--limit", "1"],
+                    fail_exit_codes=[1],
+                    expr='output.stdout.contains("release")',
+                    value_if_pass=True,
+                    value_if_fail=False,
+                ),
+            ]
+            result = _run_detect_pipeline("has_releases", pipeline, str(tmp_path), "owner", "repo")
+        assert result is None
+
     def test_undecided_middle_detector_does_not_short_circuit(self, tmp_path: Path) -> None:
         """A middle detector that could not decide yields no value; later detectors still run.
 
