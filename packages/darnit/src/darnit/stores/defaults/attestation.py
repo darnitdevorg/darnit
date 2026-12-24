@@ -25,25 +25,42 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
 }
 
 
-def _check_no_symlink_parents(directory: Path) -> None:
-    """Refuse symlinked directories at *directory* or its non-system ancestors.
+def _inside(root: str, path: str) -> bool:
+    try:
+        return os.path.commonpath([root, path]) == root
+    except ValueError:
+        return False
 
-    Top-level OS symlinks (such as ``/var -> /private/var`` on macOS) sit at
-    depth <= 2 from the root and are skipped; symlinks inside a repository or
-    temp directory sit deeper and are refused.
+
+def _check_configured_path(configured_root: Path) -> None:
+    """Refuse a symlink at the store root or its immediate parent directory.
+
+    Ancestors above that (for example a checkout under ``~/work`` where
+    ``work`` is a symlink) are allowed: the store root is resolved once and
+    the final target must stay inside that resolved root.
     """
-    for candidate in (directory, *directory.parents):
-        if candidate.is_absolute() and len(candidate.parts) <= 2:
-            break
-        if os.path.islink(candidate):
-            raise OSError(f"{candidate} is a symlink; refusing to write")
+    if os.path.islink(configured_root):
+        raise OSError(f"{configured_root} is a symlink; refusing to write")
+    if os.path.islink(configured_root.parent):
+        raise OSError(
+            f"{configured_root.parent} is a symlink; refusing to write"
+        )
 
 
-def _write_regular_bytes(target: Path, bundle_bytes: bytes) -> None:
+def _check_within_root(resolved_root: Path, target: Path) -> None:
+    """Refuse a target whose real path leaves the resolved store root."""
+    real_target = os.path.realpath(target)
+    if not _inside(os.fspath(resolved_root), real_target):
+        raise OSError(
+            f"{target} is a symlink or resolves outside {resolved_root}; refusing to write"
+        )
+
+
+def _write_regular_bytes(resolved_root: Path, target: Path, bundle_bytes: bytes) -> None:
     """Create parent dirs safely and write *bundle_bytes* only to a regular file."""
-    _check_no_symlink_parents(target.parent)
+    _check_within_root(resolved_root, target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    _check_no_symlink_parents(target.parent)
+    _check_within_root(resolved_root, target)
     flags = (
         os.O_WRONLY
         | os.O_CREAT
@@ -77,14 +94,16 @@ class FilesystemAttestationStore:
     """Write attestation bundles under ``<root>/<bundle_id>.<ext>``."""
 
     def __init__(self, root: Path) -> None:
-        self._root = Path(root)
+        self._configured_root = Path(root)
+        self._root = Path(os.path.realpath(root))
 
     def write(self, bundle_id: str, bundle_bytes: bytes, content_type: str) -> None:
         ext = _CONTENT_TYPE_EXT.get(content_type, ".bin")
         safe_id = _sanitize_filename(bundle_id)
         target = self._root / f"{safe_id}{ext}"
         try:
-            _write_regular_bytes(target, bundle_bytes)
+            _check_configured_path(self._configured_root)
+            _write_regular_bytes(self._root, target, bundle_bytes)
         except OSError as err:
             raise StoreOperationError(
                 f"failed to write attestation bundle to {target}: {err}"
