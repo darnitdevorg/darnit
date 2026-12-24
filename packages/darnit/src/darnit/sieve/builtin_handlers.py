@@ -316,6 +316,10 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             before. Well-known noise directories (``.git``, ``node_modules``,
             ``__pycache__``, build outputs, etc.) are pruned during the walk
             so monorepo performance stays bounded. Resolves issue #221.
+        unless_mentioned: dict - ``{files: [...], pattern: str}``. When none of
+            ``files`` exists but one of these matches ``pattern``, the result
+            is INCONCLUSIVE instead of FAIL: the requirement may be met by a
+            statement, which later steps have to judge. Never yields PASS.
     """
     files = config.get("files", [])
     if not files:
@@ -393,6 +397,17 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     skipped,
                 )
 
+    mentioned_in = _files_mentioning(config.get("unless_mentioned"), context, skipped)
+    if mentioned_in:
+        return _record_skipped(
+            HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"None of the required files found, but {', '.join(mentioned_in)} may address this",
+                evidence={"files_checked": files, "mentioned_in": mentioned_in},
+            ),
+            skipped,
+        )
+
     return _record_skipped(
         HandlerResult(
             status=HandlerResultStatus.FAIL,
@@ -402,6 +417,20 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
         ),
         skipped,
     )
+
+
+def _files_mentioning(rule: dict[str, Any] | None, context: HandlerContext, skipped: list[str]) -> list[str]:
+    """Repository-relative paths among ``rule["files"]`` whose content matches ``rule["pattern"]``."""
+    if not rule:
+        return []
+    candidates = _resolve_regex_files({"files": rule["files"]}, context) or []
+    paths = _skip_outside(candidates, context, skipped)
+    matched = _regex_match_files(context.local_path, paths, {"mention": rule["pattern"]}, 1, True)
+    return [
+        os.path.relpath(r["file"], context.local_path).replace(os.sep, "/")
+        for r in (matched.evidence or {}).get("results", [])
+        if r["matched"]
+    ]
 
 
 def _drop_empty_github_tokens(env: dict[str, str]) -> None:
@@ -2147,7 +2176,7 @@ def register_builtin_handlers() -> None:
         description="Check file existence from a list of paths",
         ceiling={"fail"},
         existence_ceiling={"pass", "fail"},
-        settings={"files", "max_depth"},
+        settings={"files", "max_depth", "unless_mentioned"},
     )
     registry.register(
         "exec",

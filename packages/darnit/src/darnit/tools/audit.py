@@ -729,7 +729,7 @@ def framework_metadata(framework_name: str | None, *, source: "FrameworkMetadata
     Every audit output format (markdown, JSON, SARIF, summary) includes
     this block so a reader knows what implementation + upstream spec
     version the audit was evaluated against. Without it, a report from
-    ``OSPS v2025.10.10`` is indistinguishable from ``OSPS v2026.02.19``.
+    ``OSPS v2026.02.19`` is indistinguishable from ``OSPS v2026.08.28``.
 
     Args:
         framework_name: Implementation identifier (e.g., "openssf-baseline").
@@ -744,7 +744,7 @@ def framework_metadata(framework_name: str | None, *, source: "FrameworkMetadata
         - ``name``: implementation identifier (or "unknown")
         - ``display_name``: human-readable name
         - ``version``: implementation version (e.g., "0.1.0")
-        - ``spec_version``: upstream standard version (e.g., "OSPS v2026.02.19")
+        - ``spec_version``: upstream standard version (e.g., "OSPS v2026.08.28")
         - ``generated_at``: ISO-8601 UTC timestamp
     """
     from datetime import UTC, datetime

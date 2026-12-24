@@ -4,7 +4,7 @@
 
 ## What is This?
 
-**darnit** is an AI-powered compliance audit tool. Its OpenSSF Baseline implementation (`darnit-baseline`) checks repositories against the [OpenSSF Baseline](https://baseline.openssf.org) security standard (OSPS v2026.02.19), from the command line or as an MCP server.
+**darnit** is an AI-powered compliance audit tool. Its OpenSSF Baseline implementation (`darnit-baseline`) checks repositories against the [OpenSSF Baseline](https://baseline.openssf.org) security standard (OSPS v2026.08.28), from the command line or as an MCP server.
 
 ### Key Features
 - 🔍 **Every OSPS Baseline control** across 3 maturity levels (see [Maturity Levels](#maturity-levels))
@@ -143,7 +143,7 @@ audit_openssf_baseline(
 - **Level 2** (19 controls) - Enhanced security practices
 - **Level 3** (21 controls) - Advanced security maturity
 
-These match upstream OSPS Baseline v2026.02.19, which defines 64 controls (24 / 19 / 21). Controls upstream retires are not assessed: `OSPS-BR-01.02`, retired in [ossf/security-baseline#443](https://github.com/ossf/security-baseline/pull/443), is no longer evaluated; its `github.head_ref` concern is covered by `OSPS-BR-01.01`, whose zizmor `template-injection` audit flags untrusted branch names.
+These match upstream OSPS Baseline v2026.08.28, which defines 64 controls (24 / 19 / 21). Controls upstream retires are not assessed: `OSPS-BR-01.02`, retired in [ossf/security-baseline#443](https://github.com/ossf/security-baseline/pull/443), is no longer evaluated; its `github.head_ref` concern is covered by `OSPS-BR-01.01`, whose zizmor `template-injection` audit flags untrusted branch names.
 
 ---
 
@@ -411,7 +411,7 @@ gh auth status
 ## Resources
 
 - **OpenSSF Baseline Spec**: https://baseline.openssf.org
-- **OSPS Controls Reference**: https://baseline.openssf.org/versions/2026-02-19
+- **OSPS Controls Reference**: https://baseline.openssf.org/versions/2026-08-28
 - **MCP Protocol**: https://modelcontextprotocol.io
 - **Sigstore**: https://sigstore.dev
 
@@ -444,4 +444,4 @@ For issues or feedback:
 
 ---
 
-*OSPS Specification: v2026.02.19*
+*OSPS Specification: v2026.08.28*

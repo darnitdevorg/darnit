@@ -296,7 +296,7 @@ The OpenSSF Baseline implementation (`packages/darnit-baseline/`) is the canonic
 
 | File | What to learn |
 |------|---------------|
-| `openssf-baseline.toml` | TOML config with 62 controls, templates, context definitions |
+| `openssf-baseline.toml` | TOML config with 64 controls, templates, context definitions |
 | `src/darnit_baseline/implementation.py` | ComplianceImplementation class |
 | `src/darnit_baseline/__init__.py` | register() function |
 | `pyproject.toml` | Entry point configuration |

@@ -1086,8 +1086,8 @@ Use the provided verification script instead.
 │    },                                                                        │
 │    "timestamp": "2024-11-30T12:00:00Z",                                     │
 │    "baseline": {                                                             │
-│      "version": "2026.02.19",                                               │
-│      "specification": "https://baseline.openssf.org/versions/2026-02-19"    │
+│      "version": "2026.08.28",                                               │
+│      "specification": "https://baseline.openssf.org/versions/2026-08-28"    │
 │    },                                                                        │
 │    "repository": {                                                           │
 │      "url": "https://github.com/owner/repo",                                │

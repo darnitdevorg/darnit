@@ -197,7 +197,7 @@ def test_sarif_structure_and_location():
     assert "id" in rule
     assert "shortDescription" in rule
     assert "helpUri" in rule
-    assert rule["helpUri"] == "https://baseline.openssf.org/versions/2026-02-19#osps-ac-0101"
+    assert rule["helpUri"] == "https://baseline.openssf.org/versions/2026-08-28#osps-ac-0101"
 
     # Check Result
     res = run["results"][0]

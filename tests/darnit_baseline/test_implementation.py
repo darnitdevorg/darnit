@@ -33,7 +33,7 @@ class TestOSPSBaselineImplementation:
         assert impl.name == "openssf-baseline"
         assert impl.display_name == "OpenSSF Baseline"
         assert impl.version == get_package_version("darnit-baseline")
-        assert impl.spec_version == "OSPS v2026.02.19"
+        assert impl.spec_version == "OSPS v2026.08.28"
 
     @pytest.mark.unit
     def test_is_compliance_implementation(self, impl):

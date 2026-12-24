@@ -72,8 +72,8 @@ The subject identifies the repository state being attested:
     },
     "timestamp": "<RFC3339>",
     "baseline": {
-      "version": "2026.02.19",
-      "specification": "https://baseline.openssf.org/versions/2026-02-19"
+      "version": "2026.08.28",
+      "specification": "https://baseline.openssf.org/versions/2026-08-28"
     },
     "repository": {
       "url": "https://github.com/<owner>/<repo>",
@@ -139,7 +139,7 @@ The subject identifies the repository state being attested:
 | `assessor.version` | string | Yes | Semantic version of the tool |
 | `assessor.uri` | string | No | URL to tool documentation |
 | `timestamp` | string | Yes | RFC3339 timestamp of assessment |
-| `baseline.version` | string | Yes | OSPS baseline version (e.g., "2026.02.19") |
+| `baseline.version` | string | Yes | OSPS baseline version (e.g., "2026.08.28") |
 | `repository.url` | string | Yes | Repository URL |
 | `repository.commit` | string | Yes | Full commit SHA |
 | `configuration.project_type` | string | Yes | Value of `ProjectConfig.type`; falls back to `"software"` when no project config is present |
@@ -158,7 +158,7 @@ The subject identifies the repository state being attested:
       "version": "<semver>"
     },
     "timestamp": "<RFC3339>",
-    "baseline_version": "2026.02.19",
+    "baseline_version": "2026.08.28",
     "repository": {
       "url": "https://github.com/<owner>/<repo>",
       "before_commit": "<sha-before>",

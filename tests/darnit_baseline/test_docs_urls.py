@@ -2,7 +2,7 @@
 
 Control ``docs_url`` values used to point at ``versions/2025-10-10`` with
 ``#OSPS-AC-01.01``-style fragments, while the framework implements
-``OSPS v2026.02.19`` (``[metadata] spec_version``) and the Baseline site's
+``OSPS v2026.08.28`` (``[metadata] spec_version``) and the Baseline site's
 anchors look like ``#osps-ac-0101``. So every link opened the wrong
 version's page at the top. The expected URL is built by the same helpers the
 SARIF formatter uses for ``helpUri``, so the two cannot drift apart.

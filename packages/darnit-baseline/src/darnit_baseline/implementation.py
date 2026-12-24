@@ -1,7 +1,7 @@
 """OpenSSF Baseline implementation for darnit.
 
 This module provides the OSPSBaselineImplementation class that implements
-the darnit ComplianceImplementation protocol for OpenSSF Baseline (OSPS v2026.02.19).
+the darnit ComplianceImplementation protocol for OpenSSF Baseline (OSPS v2026.08.28).
 """
 
 from pathlib import Path

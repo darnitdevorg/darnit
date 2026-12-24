@@ -395,7 +395,7 @@ class BaselineExtension(BaseModel):
 
     # Extension metadata
     version: str = "1.0"
-    osps_version: str | None = None  # e.g., "v2025.10.10"
+    osps_version: str | None = None  # e.g., "v2026.08.28"
 
     # Control overrides - mark controls as N/A with reasoning
     controls: dict[str, ControlOverride] = Field(default_factory=dict)

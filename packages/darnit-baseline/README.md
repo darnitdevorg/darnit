@@ -1,6 +1,6 @@
 # darnit-baseline
 
-OpenSSF Baseline (OSPS v2026.02.19) compliance implementation for the [darnit](../darnit) framework — **64 controls** across **8 domains** and **3 maturity levels** (24 L1, 19 L2, 21 L3).
+OpenSSF Baseline (OSPS v2026.08.28) compliance implementation for the [darnit](../darnit) framework — **64 controls** across **8 domains** and **3 maturity levels** (24 L1, 19 L2, 21 L3).
 
 ## How Controls Are Verified
 

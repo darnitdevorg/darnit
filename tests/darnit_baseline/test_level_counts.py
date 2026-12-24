@@ -11,7 +11,7 @@ comparison (they are darnit-only annotations, not upstream controls). A
 control that upstream retired is not assessed at all (#495).
 
 Bumping the pinned spec_version: update `spec_version` in
-`packages/darnit-baseline/src/darnit_baseline/implementation.py`, re-vendor
+`packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml`, re-vendor
 the fixtures under `tests/darnit_baseline/fixtures/osps-baseline/`, and
 update the tag reference in that directory's README.
 """
@@ -32,8 +32,8 @@ FIXTURE_DIR = Path(__file__).parent / "fixtures" / "osps-baseline"
 BASELINE_TOML = REPO_ROOT / "packages" / "darnit-baseline" / "src" / "darnit_baseline" / "openssf-baseline.toml"
 
 # Bump alongside the vendored fixture files and the spec_version in
-# packages/darnit-baseline/src/darnit_baseline/implementation.py.
-EXPECTED_UPSTREAM_TAG = "v2026.02.19"
+# packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml.
+EXPECTED_UPSTREAM_TAG = "v2026.08.28"
 
 # Runtime counts a user sees when running `darnit audit --level N`.
 # Documented in docs/USAGE_GUIDE.md; update alongside a spec_version bump.
@@ -57,7 +57,7 @@ def _parse_level(app: str) -> int | None:
 def _load_upstream_lowest_levels() -> dict[str, int]:
     """Walk vendored YAML; return {control_id: lowest_maturity_level}.
 
-    Controls with only 'retired' applicability (no maturity levels) are omitted.
+    Controls upstream marks ``state: Retired`` are omitted.
     """
     result: dict[str, int] = {}
     for path in sorted(glob.glob(str(FIXTURE_DIR / "*.yaml"))):
@@ -68,7 +68,7 @@ def _load_upstream_lowest_levels() -> dict[str, int]:
             if isinstance(node, dict):
                 cid = node.get("id")
                 app = node.get("applicability")
-                if isinstance(cid, str) and cid.startswith("OSPS-") and isinstance(app, list):
+                if isinstance(cid, str) and cid.startswith("OSPS-") and isinstance(app, list) and node.get("state") != "Retired":
                     levels = sorted({lvl for a in app if isinstance(a, str) and (lvl := _parse_level(a)) is not None})
                     if levels:
                         result[cid] = levels[0]
@@ -94,7 +94,7 @@ def _load_upstream_retired() -> set[str]:
                 cid = node.get("id")
                 app = node.get("applicability")
                 if isinstance(cid, str) and cid.startswith("OSPS-") and isinstance(app, list):
-                    if any(isinstance(a, str) and a.strip().lower() == "retired" for a in app):
+                    if node.get("state") == "Retired":
                         retired.add(cid)
                 for value in node.values():
                     walk(value)
@@ -219,7 +219,7 @@ def test_upstream_parity_counts_match() -> None:
     d_actual = {1: d_counts[1], 2: d_counts[2], 3: d_counts[3]}
 
     assert up_actual == EXPECTED_UPSTREAM_COUNTS, (
-        f"Vendored upstream v2026.02.19 counts drift from EXPECTED_UPSTREAM_COUNTS.\n"
+        f"Vendored upstream v2026.08.28 counts drift from EXPECTED_UPSTREAM_COUNTS.\n"
         f"  From fixture: {up_actual}\n"
         f"  Expected:     {EXPECTED_UPSTREAM_COUNTS}\n"
         f"  Update EXPECTED_UPSTREAM_COUNTS in this test file."

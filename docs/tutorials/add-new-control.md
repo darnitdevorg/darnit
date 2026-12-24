@@ -48,7 +48,7 @@ Find the controls section (controls are grouped by category prefix). Add the new
 name = "CodeOfConductExists"
 description = "Project must have a Code of Conduct"
 tags = { level = 1, domain = "DO", documentation = true }
-docs_url = "https://baseline.openssf.org/versions/2025-10-10#OSPS-DO-99.01"
+docs_url = "https://baseline.openssf.org/versions/2026-08-28#osps-do-9901"
 help_md = """Create a CODE_OF_CONDUCT.md file in the repository root.
 
 **Remediation:**

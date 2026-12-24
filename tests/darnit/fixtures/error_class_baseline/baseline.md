@@ -1,7 +1,7 @@
 # Compliance Audit Report
 
 **Framework:** OpenSSF Baseline v<SCRUBBED-VERSION>
-**Spec Version:** OSPS v2026.02.19
+**Spec Version:** OSPS v2026.08.28
 **Repository:** baseline-owner/baseline-repo
 **Level Assessed:** 1
 
@@ -41,14 +41,14 @@
 
 *These controls are NOT satisfied and must be addressed:*
 
-- **OSPS-LE-03.01** (L1): None of the required files found: ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'LICENCE.md', 'LICENCE.txt', 'COPYING', 'COPYING.md', 'COPYING.txt', 'license', 'license.md', 'license.txt', 'licence', 'licence.md', 'licence.txt', 'copying', 'copying.md', 'copying.txt']
+- **OSPS-LE-03.01** (L1): None of the required files found: ['LICENSE/*', 'LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'LICENCE.md', 'LICENCE.txt', 'COPYING', 'COPYING.md', 'COPYING.txt', 'license', 'license.md', 'license.txt', 'licence', 'licence.md', 'licence.txt', 'copying', 'copying.md', 'copying.txt', 'LICENSES/*']
   - *Resolved by:* `file_exists` (pass #0)
 
   > **ℹ️ Note for OSPS-LE-03.01:**
   > Add license file to repository.
   > 
   > **Remediation:**
-  > 1. Create LICENSE or COPYING file in repository root
+  > 1. Create a LICENSE or COPYING file in the repository root, or a LICENSES/ or LICENSE/ directory
   > 2. Use full license text, not abbreviation
   > 3. GitHub will auto-detect standard licenses
 

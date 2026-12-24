@@ -123,7 +123,7 @@ class YourImplementation:
 
     @property
     def spec_version(self) -> str:
-        return "Your Spec v1.0"  # e.g., "OSPS v2025.10.10"
+        return "Your Spec v1.0"  # e.g., "OSPS v2026.08.28"
 
     def get_framework_config_path(self) -> Path | None:
         return Path(__file__).parent / "your_framework.toml"

@@ -52,7 +52,7 @@ class ComplianceImplementation(Protocol):
             name = "openssf-baseline"
             display_name = "OpenSSF Baseline"
             version = "0.1.0"
-            spec_version = "OSPS v2025.10.10"
+            spec_version = "OSPS v2026.08.28"
 
             def get_framework_config_path(self) -> Path | None:
                 ...
@@ -75,7 +75,7 @@ class ComplianceImplementation(Protocol):
 
     @property
     def spec_version(self) -> str:
-        """Specification version this implements (e.g., 'OSPS v2025.10.10')."""
+        """Specification version this implements (e.g., 'OSPS v2026.08.28')."""
         ...
 
     def get_framework_config_path(self) -> Path | None:

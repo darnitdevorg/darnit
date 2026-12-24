@@ -1,4 +1,4 @@
-"""darnit-baseline - OpenSSF Baseline (OSPS v2026.02.19) implementation for darnit.
+"""darnit-baseline - OpenSSF Baseline (OSPS v2026.08.28) implementation for darnit.
 
 This package provides the OpenSSF Baseline compliance checks as a darnit plugin.
 It registers automatically via Python entry points when installed.

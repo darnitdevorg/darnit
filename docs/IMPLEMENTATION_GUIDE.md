@@ -759,7 +759,7 @@ presentation_hint = "[y/N]"
 ```
 
 > **Reference**: See `packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml` for a full
-> TOML configuration with 62 controls, templates, and context definitions.
+> TOML configuration with 64 controls, templates, and context definitions.
 
 ---
 

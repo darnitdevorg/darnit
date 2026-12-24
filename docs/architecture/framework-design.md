@@ -434,10 +434,12 @@ files = ["SECURITY.md", ".github/SECURITY.md"]
 | `handler` | `str` | MUST be `"file_exists"` |
 | `files` | `list[str]` | Paths/globs where ANY match passes |
 | `max_depth` | `int` | Search subdirectories up to this depth for non-glob entries (default: 0, repository root only) |
+| `unless_mentioned` | `table` | `{files: [...], pattern: "..."}`. When no file in `files` matches but one of these matches `pattern`, the outcome is INCONCLUSIVE instead of FAIL |
 
 **Behavior**:
 1. If any file in `files` matches → PASS
-2. If no file matches → FAIL
+2. If no file matches, but `unless_mentioned` matches → INCONCLUSIVE, naming the matching files
+3. Otherwise → FAIL
 
 File paths in `files` are resolved case-exactly on every filesystem; candidate paths that do not match the on-disk directory entry case verbatim are not matched.
 
@@ -452,6 +454,11 @@ File paths in `files` are resolved case-exactly on every filesystem; candidate p
 - **WHEN** a `file_exists` handler is invoked
 - **AND** no path in `files` matches an existing file
 - **THEN** the handler MUST return FAIL
+
+#### Scenario: The requirement is addressed by a statement
+- **WHEN** a `file_exists` step with `unless_mentioned` finds no file in `files`
+- **AND** a file in `unless_mentioned.files` matches `unless_mentioned.pattern`
+- **THEN** the handler MUST return INCONCLUSIVE, never PASS, so that later steps judge the statement
 
 ### 3.3 exec Handler
 
@@ -2824,6 +2831,7 @@ The following requirements have been superseded: by the handler dispatch archite
 | Version | Date | Changes |
 |---------|------|---------|
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
+| next | 2026-12-23 | `file_exists` gains `unless_mentioned`: a missing file is INCONCLUSIVE, not FAIL, when a named file matches a pattern (Section 3.2) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |
 | 1.0.0-alpha.38 | 2026-12-06 | Approving a plan item whose only actions are platform change sets also approves those change sets, except high-impact ones, so `darnit run` asks once for such a step (Section 15.3; #547) |
