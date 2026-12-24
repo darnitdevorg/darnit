@@ -1,5 +1,6 @@
 """File and configuration discovery for darnit framework."""
 
+import ast
 import glob as glob_module
 import json
 import os
@@ -139,6 +140,47 @@ def discover_ci_config(local_path: str) -> CIConfig | None:
     return None
 
 
+def _unquote_go_module(token: str) -> str:
+    """Strip quotes from a Go string token. Decode escapes in "..." only."""
+    if len(token) >= 2 and token[0] == token[-1]:
+        if token[0] == "`":  # raw string: no escapes
+            return token[1:-1]
+        if token[0] == '"':  # interpreted string
+            try:
+                return str(ast.literal_eval(token))
+            except (ValueError, SyntaxError):
+                return token[1:-1]
+    return token
+
+
+def _parse_go_module_path(content: str) -> str | None:
+    """Extract the module path declared in a ``go.mod`` file."""
+    in_module_block = False
+    for raw_line in content.splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if in_module_block:
+            if line == ")":
+                return None
+            token = line.rstrip(")").strip()
+            if token and not token.startswith("("):
+                return _unquote_go_module(token.split()[0]) or None
+            return None
+        parts = line.split()
+        if parts[0] != "module" or len(parts) < 2:
+            continue
+        if parts[1] == "(":
+            if len(parts) == 2:
+                in_module_block = True
+                continue
+            return _unquote_go_module(parts[2].rstrip(")")) or None
+        if parts[1].startswith("("):
+            return _unquote_go_module(parts[1][1:].rstrip(")")) or None
+        return _unquote_go_module(parts[1]) or None
+    return None
+
+
 def discover_project_name(local_path: str) -> str | None:
     """Try to discover the project name from various sources.
 
@@ -188,11 +230,11 @@ def discover_project_name(local_path: str) -> str | None:
         go_mod_path = os.path.join(local_path, "go.mod")
         if os.path.exists(go_mod_path):
             with open_in_repository(local_path, go_mod_path, encoding="utf-8") as f:
-                first_line = f.readline().strip()
-                if first_line.startswith("module "):
-                    module_path = first_line[7:].strip()
-                    # Return last part of module path
-                    return module_path.split("/")[-1]
+                module_path = _parse_go_module_path(f.read())
+                if module_path:
+                    project_name = module_path.split("/")[-1]
+                    if project_name:
+                        return project_name
     except OSError:
         pass
 
