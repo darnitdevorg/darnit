@@ -842,6 +842,34 @@ def test_plan_without_profile_lists_controls_a_profile_would_omit(tmp_path, capl
     assert "OSPS-BR-02.01" in shown
 
 
+@pytest.fixture
+def broken_profile_source(monkeypatch):
+    from darnit.config import load_effective_config_by_name
+    from darnit.core.composition import CompositionMissingSourceError
+
+    def load(name):
+        if name == "broken":
+            raise CompositionMissingSourceError("missing-source")
+        return load_effective_config_by_name(name)
+
+    impls = {"broken": None, "community-spec": None}
+    monkeypatch.setattr("darnit.core.discovery.discover_implementations", lambda: impls)
+    monkeypatch.setattr("darnit.config.load_effective_config_by_name", load)
+
+
+def test_profiles_lists_other_frameworks_after_a_composition_error(broken_profile_source, caplog):
+    assert main(["profiles"]) == 0
+    warnings = [r.message for r in caplog.records if r.levelname == "WARNING"]
+    assert any("broken" in message and "missing-source" in message for message in warnings)
+    assert "required_files" in caplog.text
+
+
+def test_profiles_reports_composition_error_for_selected_framework(broken_profile_source, caplog):
+    assert main(["profiles", "--impl", "broken"]) == 1
+    errors = [r.message for r in caplog.records if r.levelname == "ERROR"]
+    assert any("broken" in message and "missing-source" in message for message in errors)
+
+
 def test_profiles_command_lists_profiles_from_the_framework_config(caplog):
     code = main(["profiles", "--impl", "community-spec"])
 
