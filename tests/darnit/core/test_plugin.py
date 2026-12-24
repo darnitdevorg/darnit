@@ -100,9 +100,7 @@ class TestComplianceImplementationProtocol:
         implementation = FullyCompliantImplementation()
 
         assert isinstance(implementation, ComplianceImplementation)
-        assert implementation.get_framework_config_path() == Path(
-            "/tmp/framework.toml"
-        )
+        assert implementation.get_framework_config_path() == Path("/tmp/framework.toml")
 
     @pytest.mark.unit
     def test_runtime_check_accepts_implementation_with_removed_methods(self):
@@ -183,29 +181,19 @@ class TestRemovedProtocolMethodsAreNotInvoked:
             name = "raise-on-removed-method"
 
             def get_all_controls(self) -> list[ControlSpec]:
-                raise AssertionError(
-                    "get_all_controls was removed in #487 and must not be called"
-                )
+                raise AssertionError("get_all_controls was removed in #487 and must not be called")
 
             def get_controls_by_level(self, level: int) -> list[ControlSpec]:
-                raise AssertionError(
-                    "get_controls_by_level was removed in #487 and must not be called"
-                )
+                raise AssertionError("get_controls_by_level was removed in #487 and must not be called")
 
             def get_rules_catalog(self) -> dict[str, str]:
-                raise AssertionError(
-                    "get_rules_catalog was removed in #487 and must not be called"
-                )
+                raise AssertionError("get_rules_catalog was removed in #487 and must not be called")
 
             def get_remediation_registry(self) -> dict[str, str]:
-                raise AssertionError(
-                    "get_remediation_registry was removed in #487 and must not be called"
-                )
+                raise AssertionError("get_remediation_registry was removed in #487 and must not be called")
 
             def register_controls(self) -> None:
-                raise AssertionError(
-                    "register_controls was removed in #487 and must not be called"
-                )
+                raise AssertionError("register_controls was removed in #487 and must not be called")
 
         self._impl_class = _RaiseOnRemovedMethod
         monkeypatch.setattr(
