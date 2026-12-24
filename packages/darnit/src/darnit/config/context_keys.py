@@ -89,7 +89,11 @@ def coerce_value(definition: ContextDefinition, value: Any) -> Any:
             return False
         raise ValueError(f"expected yes or no, got {value!r}")
     if kind == "enum" and isinstance(value, str):
-        return value.strip().lower()
+        text = value.strip()
+        for allowed in definition.values or []:
+            if isinstance(allowed, str) and allowed.casefold() == text.casefold():
+                return allowed
+        return text.lower()
     if kind == "list":
         if isinstance(value, str):
             item = value.strip()
