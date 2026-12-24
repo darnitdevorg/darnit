@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
+
 ### Fixed
 
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).

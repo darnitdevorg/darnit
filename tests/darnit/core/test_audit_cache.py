@@ -71,8 +71,11 @@ class TestCacheDir:
     """Tests for _get_cache_dir."""
 
     @pytest.mark.unit
-    def test_returns_temp_based_path(self, temp_git_repo: Path):
+    def test_returns_user_cache_based_path(self, temp_git_repo: Path):
+        from darnit.stores.defaults.platform_paths import user_cache_root
+
         cache_dir = _get_cache_dir(str(temp_git_repo))
+        assert cache_dir.parent == user_cache_root() / "audit-cache"
         assert "darnit" in str(cache_dir)
         assert cache_dir != temp_git_repo  # Not inside repo
 
