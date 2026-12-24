@@ -120,6 +120,8 @@ class HarnessState(BaseModel):
     repo: str | None = None
     default_branch: str = "main"
     framework_name: str | None = None
+    # Repository identity the operator named, for the trust decision (feature 040).
+    target: str | None = None
     level: int = 3
 
     # Progress
@@ -153,6 +155,19 @@ class HarnessState(BaseModel):
 
         return require_framework_name(value)
 
+    @field_validator("target")
+    @classmethod
+    def _target_is_an_identity(cls, value: str | None) -> str | None:
+        """A trust target is a canonical HOST/NAMESPACE/NAME repository identity."""
+        if value is None:
+            return None
+        from darnit.trust.identity import canonical_identity
+
+        canonical = canonical_identity(value)
+        if canonical is None:
+            raise ValueError(f"target {value!r} is not a repository identity; expected HOST/NAMESPACE/NAME")
+        return canonical
+
     # -----------------------------------------------------------------
     # Compat conversions with darnit.agent.state.AuditState
     # -----------------------------------------------------------------
@@ -170,6 +185,7 @@ class HarnessState(BaseModel):
             repo=audit_state.repo,
             default_branch=audit_state.default_branch,
             framework_name=audit_state.framework_name,
+            target=audit_state.target,
             level=audit_state.level,
             audit_results=list(audit_state.audit_results),
             context_values=dict(audit_state.context_values),
@@ -202,6 +218,7 @@ class HarnessState(BaseModel):
             repo=self.repo,
             default_branch=self.default_branch,
             framework_name=self.framework_name,
+            target=self.target,
             level=self.level,
             audit_results=list(self.audit_results),
             feedback_questions=[
@@ -267,6 +284,7 @@ def run_audit_step(state: HarnessState) -> EngineAuditResult:
         owner=audit_state.owner,
         repo=audit_state.repo,
         default_branch=audit_state.default_branch,
+        target=audit_state.target,
         error=audit_state.error,
     )
 
@@ -400,8 +418,8 @@ def submit_result(
         new_state.audit_results = list(result.get("audit_results", []))
         new_state.feedback_questions = [_to_feedback_question_model(q) for q in result.get("feedback_questions", [])]
         new_state.error = result.get("error")
-        # Also carry auto-detected owner/repo/default_branch back from prepare_audit.
-        for k in ("owner", "repo", "default_branch"):
+        # Also carry auto-detected owner/repo/default_branch and the target back from prepare_audit.
+        for k in ("owner", "repo", "default_branch", "target"):
             if k in result and result[k] is not None:
                 setattr(new_state, k, result[k])
 
