@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 
 ### Fixed
