@@ -4,13 +4,14 @@
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
 import venv
 
 import pytest
-from darnit_gittuf.handlers import gittuf_initialize_handler
+from darnit_gittuf.handlers import gittuf_initialize_handler, gittuf_initialized_handler
 from darnit_gittuf.implementation import GittufImplementation
 from darnit_gittuf.setup import POLICY, ROOT_KEY, RSL, SetupError, initialize, references
 
@@ -19,7 +20,6 @@ from darnit.config.merger import load_framework_by_name
 from darnit.config.operator import loader
 from darnit.remediation.executor import RemediationExecutor
 from darnit.server.tools.project_data import confirm_project_data_impl
-from darnit.sieve.builtin_handlers import exec_handler
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
 from darnit.tools.audit import run_sieve_audit
 
@@ -117,6 +117,28 @@ def test_existing_metadata_is_preserved(generated_repo, real_gittuf, ref):
     assert references(str(repo)) == before
 
 
+def test_metadata_on_origin_is_not_replaced(generated_repo, real_gittuf, tmp_path):
+    # A plain clone does not fetch refs/gittuf/*; a new root here would diverge from origin's (#1316).
+    repo, key = generated_repo
+    remote = tmp_path / "remote"
+    git(tmp_path, "clone", "-q", "--bare", str(repo), str(remote))
+    git(remote, "update-ref", POLICY, "HEAD")
+    git(repo, "remote", "add", "origin", str(remote))
+    confirm(repo, key)
+    with pytest.raises(SetupError, match=re.escape("git fetch origin 'refs/gittuf/*:refs/gittuf/*'")):
+        initialize(str(repo), "fixture", "onboarding")
+    assert not references(str(repo))
+
+
+def test_unreadable_origin_stops_setup(generated_repo, real_gittuf, tmp_path):
+    repo, key = generated_repo
+    git(repo, "remote", "add", "origin", str(tmp_path / "does-not-exist"))
+    confirm(repo, key)
+    with pytest.raises(SetupError, match="could not check origin"):
+        initialize(str(repo), "fixture", "onboarding")
+    assert not references(str(repo))
+
+
 def apply_setup(repo, control):
     GittufImplementation().register_handlers()
     executor = RemediationExecutor(local_path=str(repo), owner="fixture", repo="onboarding")
@@ -138,15 +160,15 @@ def test_declared_remediation_initializes_a_real_repo(generated_repo, real_gittu
     repo, key = generated_repo
     confirm(repo, key)
     control = load_framework_by_name("gittuf").controls["GT-01.01"]
-    check = control.passes[0].model_extra
+    assert control.passes[0].handler == "gittuf_initialized"
     ctx = HandlerContext(local_path=str(repo))
-    assert exec_handler(check, ctx).status == HandlerResultStatus.FAIL
+    assert gittuf_initialized_handler({}, ctx).status == HandlerResultStatus.FAIL
     before_head = git(repo, "rev-parse", "HEAD")
     before_config = (repo / ".git" / "config").read_bytes()
     (repo / "README.md").write_text("Uncommitted user work\n")
     apply_setup(repo, control)
     assert {POLICY, RSL} <= references(str(repo)).keys()
-    assert exec_handler(check, ctx).status == HandlerResultStatus.PASS
+    assert gittuf_initialized_handler({}, ctx).status == HandlerResultStatus.PASS
     envelope = json.loads(git(repo, "show", f"{POLICY}:metadata/root.json"))
     root = json.loads(base64.b64decode(envelope["payload"]))
     fingerprint = subprocess.check_output(["ssh-keygen", "-l", "-E", "sha256", "-f", str(key)], text=True).split()[1]

@@ -12,9 +12,88 @@ from typing import Any
 from darnit.core.executables import program_argv
 from darnit.core.logging import get_logger
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
-from darnit_gittuf.setup import SetupError, initialize
+from darnit_gittuf.setup import FETCH_COMMAND, POLICY, SetupError, initialize, remote_gittuf_refs
 
 logger = get_logger("darnit_gittuf.handlers")
+
+
+def gittuf_initialized_handler(
+    config: dict[str, Any],
+    ctx: HandlerContext,
+) -> HandlerResult:
+    """GT-01.01: is gittuf metadata here, or on origin but not fetched (#1316)?
+
+    A local refs/gittuf/policy is PASS with no network call. Otherwise origin
+    is asked, because a plain ``git clone`` does not fetch refs/gittuf/*:
+    metadata there is WARN with the fetch command; none there, or no origin,
+    is FAIL; a lookup that fails is ERROR. Outside a git repository the step
+    is INCONCLUSIVE, as the exec step it replaces was.
+    """
+    try:
+        local = subprocess.run(
+            program_argv(["git", "show-ref", "--verify", "--quiet", POLICY], ctx.local_path),
+            cwd=ctx.local_path,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except FileNotFoundError:
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR, message="git binary not found", error_class="missing_tool"
+        )
+    except subprocess.TimeoutExpired:
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE, message="git show-ref timed out", error_class="timeout"
+        )
+    if local.returncode == 0:
+        return HandlerResult(
+            status=HandlerResultStatus.PASS,
+            message=f"{POLICY} exists",
+            confidence=1.0,
+            evidence={"local_policy_ref": True},
+        )
+    if local.returncode != 1:  # 128: not a git repository
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message=f"git show-ref exited with unexpected code {local.returncode}: {local.stderr.strip()[:500]}",
+            evidence={"exit_code": local.returncode, "stderr": local.stderr.strip()[:1000]},
+            error_class="unexpected_exit",
+        )
+
+    remote = remote_gittuf_refs(ctx.local_path)
+    evidence: dict[str, Any] = {"local_policy_ref": False, "origin": remote.state, "origin_url": remote.url}
+    if remote.state == "no_origin":
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=f"{POLICY} not found, and there is no origin remote to check",
+            confidence=1.0,
+            evidence=evidence,
+        )
+    if remote.state == "none":
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=f"{POLICY} not found locally or on origin",
+            confidence=1.0,
+            evidence=evidence,
+        )
+    if remote.state == "found":
+        evidence["origin_refs"] = remote.refs
+        return HandlerResult(
+            status=HandlerResultStatus.WARN,
+            message=(
+                f"origin has gittuf metadata this clone has not fetched ({', '.join(remote.refs)}). "
+                f"Fetch it with: {FETCH_COMMAND}"
+            ),
+            confidence=1.0,
+            evidence=evidence,
+        )
+    evidence["origin_error"] = remote.error
+    return HandlerResult(
+        status=HandlerResultStatus.ERROR,
+        message=f"{POLICY} not found locally, and origin could not be checked: {remote.error}",
+        evidence=evidence,
+        error_class=remote.error_class,
+    )
 
 
 def gittuf_initialize_handler(
