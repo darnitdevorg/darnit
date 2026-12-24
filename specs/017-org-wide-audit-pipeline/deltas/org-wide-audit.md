@@ -6,7 +6,9 @@ The framework SHALL enumerate all repositories in a GitHub org via `gh repo list
 #### Scenario: Org with repositories
 - **WHEN** `enumerate_org_repos(owner)` is called for an org with repositories
 - **THEN** the framework SHALL return a list of non-archived repository names
-- **AND** SHALL use `gh repo list {owner} --json name,isArchived --limit 500`
+- **AND** SHALL use `gh repo list {owner} --json name,isArchived --limit 1000`
+- **AND** SHALL count the raw result before filtering archived repositories
+- **AND** SHALL mark and log the result as potentially truncated when the raw result reaches the limit
 
 #### Scenario: Org with no repositories
 - **WHEN** `enumerate_org_repos(owner)` is called for an org with no repos

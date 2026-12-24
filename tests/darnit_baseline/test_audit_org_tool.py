@@ -19,6 +19,23 @@ class TestListOrgRepos:
         assert result["owner"] == "my-org"
         assert result["repos"] == ["repo-a", "repo-b"]
         assert result["count"] == 2
+        assert result["truncated"] is False
+
+    @patch("darnit.tools.audit_org.enumerate_org_repos")
+    def test_reports_truncated_repo_list(self, mock_enum):
+        """The response identifies a list capped by gh's limit."""
+        from darnit.tools.audit_org import OrgRepoList
+
+        mock_enum.return_value = (
+            OrgRepoList(["repo-a"], truncated=True, fetched_count=1000, limit=1000),
+            None,
+        )
+        result = json.loads(list_org_repos(owner="my-org"))
+        assert result["repos"] == ["repo-a"]
+        assert result["truncated"] is True
+        assert result["limit"] == 1000
+        assert result["fetched_count"] == 1000
+        assert "1000" in result["warning"]
 
     @patch("darnit.tools.audit_org.enumerate_org_repos")
     def test_returns_error(self, mock_enum):

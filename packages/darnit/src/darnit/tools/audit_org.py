@@ -18,6 +18,31 @@ from darnit.core.utils import detect_default_branch as _detect_default_branch
 
 logger = logging.getLogger(__name__)
 
+# gh stops returning repositories at --limit, so reaching the bound may mean
+# the result is incomplete.
+ORG_REPO_LIST_LIMIT = 1_000
+
+
+class OrgRepoList(list[str]):
+    """Repository names with metadata about the gh fetch."""
+
+    truncated: bool
+    fetched_count: int
+    limit: int
+
+    def __init__(
+        self,
+        names: list[str],
+        *,
+        truncated: bool = False,
+        fetched_count: int = 0,
+        limit: int = ORG_REPO_LIST_LIMIT,
+    ) -> None:
+        super().__init__(names)
+        self.truncated = truncated
+        self.fetched_count = fetched_count
+        self.limit = limit
+
 
 def enumerate_org_repos(
     owner: str,
@@ -33,8 +58,8 @@ def enumerate_org_repos(
         repos: Optional list of specific repo names to validate and return
 
     Returns:
-        Tuple of (repo_names, error_message).
-        If error_message is not None, enumeration failed.
+        Tuple of (repo_names, error_message). Successful repository lists
+        carry fetch-truncation metadata.
     """
     if not owner:
         return [], "owner is required for org-wide audit"
@@ -61,7 +86,7 @@ def enumerate_org_repos(
                 [
                     "gh", "repo", "list", owner,
                     "--json", "name,isArchived",
-                    "--limit", "500",
+                    "--limit", str(ORG_REPO_LIST_LIMIT),
                 ]
             ),
             capture_output=True,
@@ -76,6 +101,17 @@ def enumerate_org_repos(
         return [], f"Timed out listing repos for {owner}"
     except json.JSONDecodeError as e:
         return [], f"Failed to parse repo list for {owner}: {e}"
+
+    fetched_count = len(all_repos)
+    truncated = fetched_count >= ORG_REPO_LIST_LIMIT
+    if truncated:
+        logger.warning(
+            "Repository list for %s reached gh's --limit "
+            "(%d fetched before filtering archived repos); "
+            "results may be truncated",
+            owner,
+            fetched_count,
+        )
 
     # Filter archived repos
     if not include_archived:
@@ -92,9 +128,17 @@ def enumerate_org_repos(
                 filtered.append(name)
             else:
                 logger.warning("Requested repo '%s' not found in org '%s'", name, owner)
-        return filtered, None
+        return OrgRepoList(
+            filtered,
+            truncated=truncated,
+            fetched_count=fetched_count,
+        ), None
 
-    return all_repo_names, None
+    return OrgRepoList(
+        all_repo_names,
+        truncated=truncated,
+        fetched_count=fetched_count,
+    ), None
 
 
 def clone_repo(owner: str, repo: str, target_dir: str) -> bool:

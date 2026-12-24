@@ -1836,7 +1836,10 @@ def list_org_repos(
     Returns:
         JSON object with repo list and count
     """
-    from darnit.tools.audit_org import enumerate_org_repos
+    from darnit.tools.audit_org import (
+        OrgRepoList,
+        enumerate_org_repos,
+    )
 
     repo_names, error = enumerate_org_repos(
         owner, include_archived=include_archived
@@ -1844,11 +1847,24 @@ def list_org_repos(
     if error:
         return json.dumps({"error": error, "repos": [], "count": 0})
 
-    return json.dumps({
+    repo_list = repo_names if isinstance(repo_names, OrgRepoList) else None
+    truncated = repo_list is not None and repo_list.truncated
+    response: dict[str, Any] = {
         "owner": owner,
         "repos": repo_names,
         "count": len(repo_names),
-    })
+        "truncated": truncated,
+    }
+    if truncated and repo_list is not None:
+        response["limit"] = repo_list.limit
+        response["fetched_count"] = repo_list.fetched_count
+        response["warning"] = (
+            f"Repository listing hit the {repo_list.limit}-repo fetch limit "
+            f"({repo_list.fetched_count} fetched before excluding archived repos); "
+            "additional repositories may exist."
+        )
+
+    return json.dumps(response)
 
 
 def audit_org(

@@ -6,6 +6,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 from darnit.tools.audit_org import (
+    OrgRepoList,
     clone_repo,
     enumerate_org_repos,
 )
@@ -66,6 +67,27 @@ class TestEnumerateOrgRepos:
         repos, error = enumerate_org_repos("my-org", include_archived=True)
         assert error is None
         assert repos == ["active", "archived"]
+
+    @patch("darnit.tools.audit_org.subprocess.run")
+    def test_marks_limit_before_filtering_archived_repos(self, mock_run, caplog):
+        """The unfiltered gh result determines whether enumeration was truncated."""
+        repos = [{"name": f"repo-{i}", "isArchived": i == 0} for i in range(1_000)]
+        mock_run.side_effect = [
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout=json.dumps(repos)),
+        ]
+
+        names, error = enumerate_org_repos("large-org")
+
+        assert error is None
+        assert isinstance(names, OrgRepoList)
+        assert len(names) == 999
+        assert names.truncated is True
+        assert names.fetched_count == 1000
+        assert "1000 fetched before filtering archived repos" in caplog.text
+        command = mock_run.call_args_list[1].args[0]
+        assert command[command.index("--json") + 1] == "name,isArchived"
+        assert command[command.index("--limit") + 1] == "1000"
 
     @patch("darnit.tools.audit_org.subprocess.run")
     def test_repo_name_filter(self, mock_run):
