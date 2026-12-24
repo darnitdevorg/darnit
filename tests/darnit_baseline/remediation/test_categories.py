@@ -71,3 +71,30 @@ def test_remediate_unknown_category_returns_error_without_running_audit(tmp_path
     assert "'typo'" in report
     assert "access_control" in report
     assert "all controls are passing" not in report
+
+
+@pytest.mark.unit
+def test_category_remediation_stops_when_audit_fails(tmp_path: Path) -> None:
+    with (
+        patch(
+            "darnit_baseline.remediation.orchestrator.validate_local_path",
+            return_value=(str(tmp_path), None),
+        ),
+        patch("darnit.core.utils.detect_owner_repo", return_value=("org", "repo")),
+        patch("darnit.tools.audit.read_full_audit_cache", return_value=None),
+        patch(
+            "darnit_baseline.remediation.orchestrator._run_baseline_checks",
+            return_value=(None, "audit endpoint unavailable"),
+        ),
+        patch(
+            "darnit_baseline.remediation.orchestrator._apply_control_remediation",
+            side_effect=AssertionError("no control may be remediated without audit results"),
+        ) as mock_apply,
+    ):
+        report = remediate_audit_findings(
+            local_path=str(tmp_path), categories=["documentation"], dry_run=False
+        )
+
+    assert "Error running audit: audit endpoint unavailable" in report
+    assert "Would Apply" not in report
+    mock_apply.assert_not_called()

@@ -1540,16 +1540,9 @@ def run_remediation(
         allowed_ids = _resolve_categories_to_control_ids(categories, framework)
 
         if error:
-            # Audit failed but user specified explicit categories — proceed
-            # without control-level filtering
-            logger.warning(f"Audit failed ({error}), proceeding without control-level filtering")
-            remediable_ids = sorted(
-                cid for cid in allowed_ids
-                if framework.controls.get(cid)
-                and framework.controls[cid].remediation
-                and framework.controls[cid].remediation.handlers
-            )
-        elif failed_ids is not None:
+            return RemediationReport(f"Error running audit: {error}")
+
+        if failed_ids is not None:
             remediable_ids = sorted(
                 cid for cid in allowed_ids
                 if cid in failed_ids
