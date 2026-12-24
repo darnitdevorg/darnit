@@ -101,7 +101,7 @@ def atomic_write_bytes(
         path.parent.mkdir(mode=dir_mode, parents=True, exist_ok=True)
     if mode is None:
         mode = _default_mode(path, new_file_mode)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=prefix, suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=os.fspath(path.parent), prefix=prefix, suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
