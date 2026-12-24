@@ -1401,7 +1401,12 @@ look_for_urls = false
 [[controls."OSPS-DO-06.01".passes]]
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
-files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "DEPENDENCIES.*", "docs/dependencies.*", "docs/DEPENDENCIES.*", "docs/dependency-policy.*"]
+files = [
+    "README.*", "README", ".github/README.*", "docs/README.*",
+    "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*",
+    "contributing.*", ".github/contributing.*", "docs/contributing.*",
+    "DEPENDENCIES.*", "docs/dependencies.*", "docs/DEPENDENCIES.*", "docs/dependency-policy.*",
+]
 
 [controls."OSPS-DO-06.01".passes.pattern.patterns]
 dependency_docs = "(dependenc|package|library).*(select|obtain|track|manage|update|policy)"
@@ -1563,7 +1568,10 @@ help_md = """Document the contribution process.
 
 [controls."OSPS-GV-03.01".locator]
 project_path = "governance.contributing"
-discover = ["CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md"]
+discover = [
+    "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md",
+    "contributing.md", ".github/contributing.md", "docs/contributing.md",
+]
 kind = "file"
 
 [controls."OSPS-GV-03.01".locator.llm_hints]
@@ -3329,7 +3337,12 @@ help_md = """Document testing process.
 [[controls."OSPS-QA-06.02".passes]]
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
-files = ["README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/testing.*", "docs/TESTING.*"]
+files = [
+    "README.*", "README", ".github/README.*", "docs/README.*",
+    "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*",
+    "contributing.*", ".github/contributing.*",
+    "docs/testing.*", "docs/TESTING.*",
+]
 
 [controls."OSPS-QA-06.02".passes.pattern.patterns]
 test_docs = "(run.*test|test.*run|test.*instruction|how to test)"
@@ -3984,7 +3997,14 @@ fail_on_miss = true  # missing from every file listed: FAIL, so remediation plan
 # rst/txt/no-ext README variants added so this pass can PASS/FAIL
 # deterministically on projects that don't ship .md-based READMEs
 # (Python/Sphinx projects like tqdm surfaced the gap; see issue #402).
-files = ["SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*", "docs/releases.*", "docs/RELEASE-VERIFICATION.*"]
+files = [
+    "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*",
+    "security.*", ".github/security.*", "docs/security.*",
+    "README.*", "README", ".github/README.*", "docs/README.*",
+    "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*",
+    "contributing.*", ".github/contributing.*", "docs/contributing.*",
+    "docs/releases.*", "docs/RELEASE-VERIFICATION.*",
+]
 
 [controls."OSPS-DO-03.02".passes.pattern.patterns]
 verify_author = "(verify|verif|signature|sign|GPG|Sigstore).*(author|release|identity)"
@@ -4042,7 +4062,13 @@ help_md = """Document support policy.
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
 # rst/txt/no-ext README variants added (see #402 sibling change).
-files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "docs/support.*"]
+files = [
+    "SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*",
+    "support.*", ".github/support.*",
+    "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*",
+    "security.*", ".github/security.*", "docs/security.*",
+    "README.*", "README", ".github/README.*", "docs/README.*", "docs/support.*",
+]
 
 [controls."OSPS-DO-04.01".passes.pattern.patterns]
 support_scope = "(support.*(scope|duration|period|timeline)|version.*(support|maintenance))"
@@ -4108,7 +4134,15 @@ help_md = """Document end-of-life policy.
 handler = "pattern"
 fail_on_miss = true  # missing from every file listed: FAIL, so remediation plans it (#665)
 # rst/txt/no-ext README variants added (see #402 sibling change).
-files = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*", "README.*", "README", ".github/README.*", "docs/README.*", "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*"]
+files = [
+    "SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*",
+    "support.*", ".github/support.*", "docs/support.*",
+    "SECURITY.*", ".github/SECURITY.*", "docs/SECURITY.*",
+    "security.*", ".github/security.*", "docs/security.*",
+    "README.*", "README", ".github/README.*", "docs/README.*",
+    "CONTRIBUTING.*", ".github/CONTRIBUTING.*", "docs/CONTRIBUTING.*",
+    "contributing.*", ".github/contributing.*", "docs/contributing.*",
+]
 
 [controls."OSPS-DO-05.01".passes.pattern.patterns]
 eol_policy = "(end.of.(life|support)|EOL|deprecat|sunset)"
