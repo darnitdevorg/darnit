@@ -62,6 +62,12 @@ class OSPSBaselineImplementation:
             )
         return path
 
+    def get_remediation_scan_values(self, local_path: str) -> dict[str, str]:
+        """Supply local repository facts to the CLI without querying GitHub Apps."""
+        from .remediation.scanner import flatten_scan_context, scan_repository
+
+        return flatten_scan_context(scan_repository(local_path, include_github_apps=False))
+
     def get_audit_profiles(self) -> dict | None:
         """Return named audit profiles from TOML config.
 
