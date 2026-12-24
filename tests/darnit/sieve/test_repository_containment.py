@@ -29,6 +29,7 @@ from darnit.sieve.builtin_handlers import (
     regex_handler,
 )
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
+from tests.conftest import symlink_or_skip
 
 MARKER = "outsidemarker7f3a"
 
@@ -51,9 +52,9 @@ def repo(tmp_path: Path, outside: Path) -> Path:
     path = tmp_path / "repo"
     (path / "docs").mkdir(parents=True)
     (path / "docs" / "README.md").write_text("# Project\nvulnerability disclosure inside\n", encoding="utf-8")
-    (path / "SECURITY.md").symlink_to(outside / "secret.txt")
-    (path / "README.md").symlink_to("docs/README.md")
-    (path / "linked").symlink_to(outside, target_is_directory=True)
+    symlink_or_skip(outside / "secret.txt", path / "SECURITY.md")
+    symlink_or_skip(Path("docs/README.md"), path / "README.md")
+    symlink_or_skip(outside, path / "linked")
     return path
 
 
@@ -99,11 +100,11 @@ class TestRepoFiles:
         assert not within_repository(repo, outside / "secret.txt")
 
     def test_dangling_link_outside(self, repo: Path, tmp_path: Path) -> None:
-        (repo / "GONE.md").symlink_to(tmp_path / "does-not-exist")
+        symlink_or_skip(tmp_path / "does-not-exist", repo / "GONE.md")
         assert not within_repository(repo, "GONE.md")
 
     def test_relative_link_climbing_out(self, repo: Path) -> None:
-        (repo / "UP.md").symlink_to("../outside/secret.txt")
+        symlink_or_skip(Path("../outside/secret.txt"), repo / "UP.md")
         assert not within_repository(repo, "UP.md")
 
     def test_open_for_writing_is_refused(self, repo: Path) -> None:
@@ -112,7 +113,7 @@ class TestRepoFiles:
 
     def test_repository_root_behind_a_link(self, repo: Path, tmp_path: Path) -> None:
         alias = tmp_path / "alias"
-        alias.symlink_to(repo, target_is_directory=True)
+        symlink_or_skip(repo, alias)
         assert within_repository(alias, "docs/README.md")
         assert not within_repository(alias, "SECURITY.md")
 
@@ -238,8 +239,8 @@ class TestFrameworkReaders:
     def test_context_detection_ignores_hint_files_outside(self, repo: Path, outside: Path) -> None:
         from darnit.context.sieve import ContextSieve
 
-        (repo / "MAINTAINERS.md").symlink_to(outside / "secret.txt")
-        (repo / "CODEOWNERS").symlink_to(outside / "secret.txt")
+        symlink_or_skip(outside / "secret.txt", repo / "MAINTAINERS.md")
+        symlink_or_skip(outside / "secret.txt", repo / "CODEOWNERS")
         sieve = ContextSieve()
         assert sieve._detect_maintainers_deterministic(str(repo)) == []
         assert sieve._detect_security_contact_deterministic(str(repo)) == []
@@ -251,7 +252,7 @@ class TestFrameworkReaders:
         from darnit.context.sieve import ContextSieve
 
         (repo / "docs" / "MAINTAINERS.md").write_text("- @insider\n", encoding="utf-8")
-        (repo / "MAINTAINERS.md").symlink_to("docs/MAINTAINERS.md")
+        symlink_or_skip(Path("docs/MAINTAINERS.md"), repo / "MAINTAINERS.md")
         signals = ContextSieve()._detect_maintainers_deterministic(str(repo))
         assert signals and "@insider" in json.dumps(signals[0].value)
 
@@ -261,7 +262,7 @@ class TestFrameworkReaders:
 
         (outside / "project.yaml").write_text(f"name: {MARKER}\nrepositories: [x]\n", encoding="utf-8")
         (repo / ".project").mkdir()
-        (repo / ".project" / "project.yaml").symlink_to(outside / "project.yaml")
+        symlink_or_skip(outside / "project.yaml", repo / ".project" / "project.yaml")
         files = load_project_config_checked(str(repo))
         assert files.project.state == "invalid"
         assert MARKER not in json.dumps(files.errors)
@@ -276,5 +277,5 @@ class TestFrameworkReaders:
             "controls:\n  OSPS-AC-01.01:\n    status: not_applicable\n    reason: x\n", encoding="utf-8"
         )
         (repo / ".project").mkdir()
-        (repo / ".project" / "darnit.yaml").symlink_to(outside / "darnit.yaml")
+        symlink_or_skip(outside / "darnit.yaml", repo / ".project" / "darnit.yaml")
         assert _project_claims(repo) == []
