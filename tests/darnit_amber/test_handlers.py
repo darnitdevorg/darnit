@@ -1059,6 +1059,37 @@ class TestBuildEnvDeclared:
         assert "python:3.12" in result.message
         assert "builder" not in result.message
 
+    def test_uncommitted_env_file_does_not_hide_unpinned_dockerfile(self, tmp_path: Path) -> None:
+        import subprocess
+
+        subprocess.run(["git", "-C", str(tmp_path), "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "T"], check=True)
+        (tmp_path / "Dockerfile").write_text("FROM python:3.12\n", encoding="utf-8")
+        (tmp_path / ".gitignore").write_text(".python-version\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(tmp_path), "add", "Dockerfile", ".gitignore"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "commit", "-m", "init"], check=True, capture_output=True)
+
+        # Ignored .python-version must not short-circuit an unpinned Dockerfile to PASS.
+        (tmp_path / ".python-version").write_text("3.12.0\n", encoding="utf-8")
+        ignored = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert ignored.status == HandlerResultStatus.INCONCLUSIVE
+        assert "python:3.12" in ignored.message
+        assert ".python-version exists but is not committed (ignored by git)" in ignored.message
+        assert ignored.evidence["uncommitted_env_files"] == [".python-version (ignored by git)"]
+
+        # Untracked .python-version also does not count.
+        (tmp_path / ".gitignore").write_text("", encoding="utf-8")
+        untracked = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert untracked.status == HandlerResultStatus.INCONCLUSIVE
+        assert ".python-version exists but is not committed (not tracked by git)" in untracked.message
+
+        # Tracked .python-version counts as PASS.
+        subprocess.run(["git", "-C", str(tmp_path), "add", ".python-version"], check=True)
+        tracked = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert tracked.status == HandlerResultStatus.PASS
+        assert ".python-version (pyenv)" in tracked.message
+
     def test_multistage_all_digest_pinned_passes(self, tmp_path: Path) -> None:
         (tmp_path / "Dockerfile").write_text(f"FROM alpine@{self.DIGEST} AS builder\nFROM builder\n")
         result = repro_build_env_declared_handler({}, make_ctx(tmp_path))
