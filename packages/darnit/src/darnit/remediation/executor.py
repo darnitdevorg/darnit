@@ -34,9 +34,7 @@ Example:
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
-import tempfile
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -57,6 +55,7 @@ from darnit.config.framework_schema import (
     TemplateConfig,
 )
 from darnit.config.when_evaluator import evaluate_when
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import OutsideRepositoryError, resolve_in_repository, within_repository
 from darnit.core.utils import clear_dir_entries_cache, detect_repo_from_git
@@ -950,7 +949,7 @@ class RemediationExecutor:
 
         repository, run_id = self._ensure_run()
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        _write_bytes_atomic(full_path, change.content.encode("utf-8"))
+        atomic_write_bytes(full_path, change.content.encode("utf-8"), prefix=".darnit-write-")
         manifest.record_file(repository, run_id, change.path, change.after_digest or "", checkout=self.local_path)
         from darnit.core.utils import clear_dir_entries_cache
 
@@ -1570,33 +1569,6 @@ def _rendered_file_changes(local_path: str, rendered: Mapping[str, str]) -> list
         elif current != text.encode("utf-8"):
             changes.append(FileChange(path=relative, action="modify", content=text, before_digest=content_digest(current)))
     return changes
-
-
-def _write_bytes_atomic(path: str, data: bytes) -> None:
-    """Replace ``path`` with ``data`` via a tempfile in the same directory.
-
-    A modified file keeps its permission bits (git tracks the executable
-    bit); a new file gets the default mode for the process umask.
-    """
-    try:
-        mode = stat.S_IMODE(os.stat(path).st_mode)
-    except FileNotFoundError:
-        umask = os.umask(0)
-        os.umask(umask)
-        mode = 0o666 & ~umask
-    directory = os.path.dirname(path) or "."
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".darnit-write-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def plan_project_update(

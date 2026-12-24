@@ -13,6 +13,7 @@ import re
 import stat
 from pathlib import Path
 
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.stores.errors import StoreOperationError
 
 # Content-type -> filesystem extension. Keeps darnit's on-disk
@@ -57,19 +58,12 @@ def _check_within_root(resolved_root: Path, target: Path) -> None:
 
 
 def _write_regular_bytes(resolved_root: Path, target: Path, bundle_bytes: bytes) -> None:
-    """Create parent dirs safely and write *bundle_bytes* only to a regular file."""
+    """Create parent dirs safely and atomically write only to a regular file."""
     _check_within_root(resolved_root, target)
     target.parent.mkdir(parents=True, exist_ok=True)
     _check_within_root(resolved_root, target)
-    flags = (
-        os.O_WRONLY
-        | os.O_CREAT
-        | os.O_TRUNC
-        | getattr(os, "O_NOFOLLOW", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
     dir_flags = getattr(os, "O_RDONLY", 0) | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    if os.open in os.supports_dir_fd and getattr(os, "O_DIRECTORY", 0):
+    if os.open in os.supports_dir_fd and os.replace in os.supports_dir_fd and getattr(os, "O_DIRECTORY", 0):
         dir_fd = os.open(target.parent, dir_flags)
         try:
             name = target.name
@@ -79,15 +73,19 @@ def _write_regular_bytes(resolved_root: Path, target: Path, bundle_bytes: bytes)
                 st = None
             if st is not None and not stat.S_ISREG(st.st_mode):
                 raise OSError(f"{target} is a symlink or not a regular file; refusing to write")
-            fd = os.open(name, flags, 0o644, dir_fd=dir_fd)
+            atomic_write_bytes(
+                name,
+                bundle_bytes,
+                dir_fd=dir_fd,
+                prefix=".attestation-",
+                new_file_mode=0o644,
+            )
         finally:
             os.close(dir_fd)
     else:
         if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode):
             raise OSError(f"{target} is a symlink or not a regular file; refusing to write")
-        fd = os.open(target, flags, 0o644)
-    with os.fdopen(fd, "wb") as f:
-        f.write(bundle_bytes)
+        atomic_write_bytes(target, bundle_bytes, prefix=".attestation-", new_file_mode=0o644)
 
 
 class FilesystemAttestationStore:

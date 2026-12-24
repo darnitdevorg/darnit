@@ -25,6 +25,7 @@ from darnit.config.schema import (
     BaselineExtension,
     ProjectConfig,
 )
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import OutsideRepositoryError, open_in_repository
 
@@ -293,19 +294,16 @@ def _split_config_data(
 
 def _write_yaml_file(path: str, data: dict[str, Any], header_lines: list[str]) -> None:
     """Write data to a YAML file with header comments."""
-    with open(path, 'w', encoding='utf-8') as f:
-        for line in header_lines:
-            f.write(f"# {line}\n")
-        f.write("\n")
-
-        yaml.dump(
-            data,
-            f,
-            Dumper=CleanDumper,
-            default_flow_style=False,
-            sort_keys=False,
-            allow_unicode=True,
-        )
+    header = "".join(f"# {line}\n" for line in header_lines)
+    body = yaml.dump(
+        data,
+        Dumper=CleanDumper,
+        default_flow_style=False,
+        sort_keys=False,
+        allow_unicode=True,
+    )
+    # realpath: a symlinked .project/ file is written at its target, and stays a link.
+    atomic_write_bytes(os.path.realpath(path), f"{header}\n{body}".encode())
 
 
 def save_project_config(config: ProjectConfig, local_path: str) -> str:

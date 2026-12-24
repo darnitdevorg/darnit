@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 import pytest
 
-from darnit.remediation.executor import _write_bytes_atomic
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.sieve.builtin_handlers import _walk_depth_limited
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
 
@@ -40,12 +40,12 @@ def _mk_ctx(local_path: Path) -> HandlerContext:
 
 
 class TestAtomicWrite:
-    """The executor's atomic writer (feature 043 R6): partial writes never leak to the target path."""
+    """The shared atomic writer: partial writes never leak to the target path."""
 
     @pytest.mark.unit
     def test_writes_content_atomically(self, tmp_path: Path) -> None:
         target = tmp_path / "out.txt"
-        _write_bytes_atomic(str(target), b"hello\n")
+        atomic_write_bytes(str(target), b"hello\n", prefix=".darnit-write-")
         assert target.read_text() == "hello\n"
 
     @pytest.mark.unit
@@ -58,7 +58,7 @@ class TestAtomicWrite:
         # re-raises -- the target must NOT exist.
         with patch("darnit.remediation.executor.os.replace", side_effect=OSError("boom")):
             with pytest.raises(OSError):
-                _write_bytes_atomic(str(target), b"hello\n")
+                atomic_write_bytes(str(target), b"hello\n", prefix=".darnit-write-")
 
         assert not target.exists(), "target file must not exist after failed atomic write"
         leftover = [p for p in tmp_path.iterdir() if p.name.startswith(".darnit-write-")]

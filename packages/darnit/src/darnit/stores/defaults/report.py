@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.stores.defaults.attestation import _sanitize_filename
 from darnit.stores.errors import StoreOperationError
 
@@ -23,7 +24,7 @@ class FilesystemReportStore:
         target = self._root / f"{safe_id}{ext}"
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            atomic_write_bytes(target, content.encode("utf-8"))
         except OSError as err:
             raise StoreOperationError(
                 f"failed to write report to {target}: {err}"
