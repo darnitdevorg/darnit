@@ -297,6 +297,19 @@ def test_verify_commit_runs_isolates_malformed_run_and_verifies_valid_runs(amber
     assert runs[amber["id"]]["report"]["verified"] is True
 
 
+def test_verify_commit_runs_ignores_non_run_directories(amber, tmp_path):
+    valid_statement = read_run(amber["bundle"], amber["id"])[0]
+    commit = valid_statement["subject"][0]["digest"]["gitCommit"]
+    stray = amber["bundle"] / "runs" / "notes"
+    stray.mkdir()
+    (stray / "readme.txt").write_text("not a run")
+
+    runs = amber_rerun.verify_commit_runs(amber["bundle"], commit)
+
+    assert "notes" not in runs
+    assert runs[amber["id"]]["report"]["verified"] is True
+
+
 def test_credential_routing_ignores_untrusted_signing_method(amber, capsys, monkeypatch):
     bundle, run_id, pub = amber["bundle"], amber["id"], amber["pub"]
     monkeypatch.setattr(amber_rerun, "verify_keyless", lambda record, identity, issuer: None)
