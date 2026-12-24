@@ -130,6 +130,32 @@ class TestInstructionBoundaries:
 
     @pytest.mark.unit
     @pytest.mark.parametrize(
+        "text",
+        [
+            "\ufeffFROM scratch AS builder\nFROM builder\n",
+            "\ufeff# escape=`\nFROM scratch `\n  AS builder\nFROM builder\n",
+        ],
+    )
+    def test_bom_before_first_instruction_or_escape_directive(self, text: str) -> None:
+        report = classify(text)
+        assert report.classification is ContainerClassification.PINNED
+        assert [ref.pin for ref in report.references] == [PinKind.SCRATCH, PinKind.STAGE_REF]
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            "# escape=`\n# escape=\\\n",
+            "# escape=`\nFROM scratch\n# escape=\\\n",
+        ],
+    )
+    def test_only_first_leading_escape_directive_takes_effect(self, prefix: str) -> None:
+        report = classify(prefix + "FROM scratch `\n  AS builder\nFROM builder\n")
+        assert report.classification is ContainerClassification.PINNED
+        assert report.references[-1].pin is PinKind.STAGE_REF
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
         "body",
         [
             'RUN psql -c "SELECT * \\\n  FROM users"\n',
