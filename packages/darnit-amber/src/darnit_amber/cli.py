@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from darnit.core.executables import ExecutableNotFoundError, harden_windows_program_search, program_argv
+
 from .environment import docker_run
 from .rerun import rerun, verify
 from .run import run
@@ -71,6 +73,9 @@ def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Backstop only (Windows): programs are resolved by darnit.core.executables.
+    harden_windows_program_search()
+
     # Define CLI arguments and options for commands and subcommand
     p = argparse.ArgumentParser(prog="darnit-amber", description="record, verify and rerun experiments")
 
@@ -213,11 +218,21 @@ def main(argv: list[str] | None = None) -> int:
             flags = ("-t", "--hostname", f"amber-rerun-{run_id[:12]}", "-e", f"PS1={prompt}")
             # --norc: the image's .bashrc would set its own prompt.
             subprocess.run(
-                docker_run(image, checkout, *flags)
-                + ["sh", "-c", "command -v bash >/dev/null && exec bash --norc || exec sh"]
+                program_argv(
+                    docker_run(image, checkout, *flags)
+                    + ["sh", "-c", "command -v bash >/dev/null && exec bash --norc || exec sh"],
+                    checkout,
+                )
             )
         else:
-            subprocess.run([os.environ.get("SHELL", "sh")], cwd=checkout, env={**os.environ, "PS1": prompt})
+            try:
+                subprocess.run(
+                    program_argv([os.environ.get("SHELL") or "sh"], checkout),
+                    cwd=checkout,
+                    env={**os.environ, "PS1": prompt},
+                )
+            except ExecutableNotFoundError as exc:
+                print(f"amber: cannot open a shell: {exc}", file=sys.stderr)
 
     return 2 if result["drift"] else 0
 

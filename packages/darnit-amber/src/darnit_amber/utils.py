@@ -9,8 +9,10 @@ import re
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from darnit.core.executables import program_argv
 
 PREDICATE_TYPE = "https://darnit.dev/amber/run/v1"
 PAYLOAD_TYPE = "application/vnd.in-toto+json"
@@ -46,8 +48,13 @@ class RunError(RuntimeError):
 def call(
     cmd: list[str], log: Path | None = None, check: bool = True, stream: bool = False, **kw: Any
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output."""
-    result = subprocess.run(cmd, capture_output=not stream, text=True, **kw)
+    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output.
+
+    The program is resolved to an absolute path on PATH, never the current directory
+    (darnit.core.executables). There is no single repository to check here: callers pass
+    their checkout with ``git -C``. The log keeps the command as written.
+    """
+    result = subprocess.run(program_argv(cmd), capture_output=not stream, text=True, **kw)
 
     if log is not None:
         with log.open("a") as f:
@@ -100,7 +107,9 @@ DEFAULT_BUNDLE = ".amber"
 
 def head_commit(checkout: Path) -> str | None:
     """The commit a checkout is at (None: not a git checkout with a commit)."""
-    head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True)
+    head = subprocess.run(
+        program_argv(["git", "-C", str(checkout), "rev-parse", "HEAD"], checkout), capture_output=True, text=True
+    )
     return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
 
 
@@ -119,11 +128,39 @@ def newest_run(bundle: Path) -> str:
     return runs[-1].parent.name
 
 
+def contained_path(base: Path, path: str) -> Path:
+    """Validate a relative POSIX-style `path` inside `base`, rejecting traversal, drive/root paths, and escaping symlinks."""
+    if (
+        not isinstance(path, str)
+        or not path
+        or "\x00" in path
+        or "\\" in path
+        or PurePosixPath(path).is_absolute()
+        or PureWindowsPath(path).is_absolute()
+        or bool(PureWindowsPath(path).drive)
+        or ".." in PurePosixPath(path).parts
+    ):
+        raise RunError(f"{path!r} is not a relative path inside {base}")
+    try:
+        root = base.resolve()
+        candidate = base / PurePosixPath(path)
+        resolved = candidate.resolve()
+    except (OSError, ValueError) as exc:
+        raise RunError(f"{path!r} is not a relative path inside {base}") from exc
+    if resolved == root or not resolved.is_relative_to(root):
+        raise RunError(f"{path!r} resolves outside {base}")
+    return candidate
+
+
 def output_path(directory: Path, path: str) -> Path:
     """`directory/outputs/path`, where a run keeps its copy of an output. `path` comes from a record: it may not leave."""
-    if not path or path.startswith("/") or ".." in Path(path).parts:
-        raise RunError(f"{path} is not a relative path inside the checkout")
-    return directory / OUTPUT_DIR / path
+    outputs_root = directory / OUTPUT_DIR
+    try:
+        if not outputs_root.resolve().is_relative_to(directory.resolve()):
+            raise RunError(f"{outputs_root} resolves outside {directory}")
+    except (OSError, ValueError) as exc:
+        raise RunError(f"{outputs_root} resolves outside {directory}") from exc
+    return contained_path(outputs_root, path)
 
 
 def payload(envelope: dict[str, Any]) -> dict[str, Any]:

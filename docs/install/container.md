@@ -35,7 +35,7 @@ The entrypoint dispatches the first argument:
 
 | First arg | Behavior |
 |---|---|
-| `audit` / `remediate` / `list-controls` / `plan` / `profiles` / `validate` | Forwarded to `darnit` CLI |
+| `audit` / `serve` / `list` / `plan` / `profiles` / `validate`/ `init` / `run` / `harness` /`config` / `install`  | Forwarded to `darnit` CLI |
 | `--version` / `--help` | Forwarded to `darnit` CLI |
 | `mcp` | Forwarded to `darnit serve` (stdio MCP server) |
 | Anything else | Executed directly (escape hatch for `sh`, `gh`, `git`, etc.) |

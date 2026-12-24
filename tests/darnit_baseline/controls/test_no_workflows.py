@@ -34,6 +34,7 @@ from darnit.sieve.handler_registry import reset_sieve_handler_registry
 from darnit.sieve.models import CheckContext, ControlSpec, SieveResult
 from darnit.sieve.orchestrator import SieveOrchestrator
 from darnit_baseline.github_workflows import NO_WORKFLOWS_MESSAGE, NO_WORKFLOWS_OR_ACTIONS_MESSAGE
+from tests.conftest_helpers import program_name
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BASELINE_TOML = REPO_ROOT / "packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml"
@@ -80,11 +81,12 @@ def tools(monkeypatch: pytest.MonkeyPatch) -> Tools:
     real_run = subprocess.run
 
     def run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
-        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] in stub.outcomes:
-            stub.calls.append(cmd[0])
-            outcome = stub.outcomes[cmd[0]]
+        name = program_name(cmd[0]) if isinstance(cmd, (list, tuple)) and cmd else None
+        if name in stub.outcomes:
+            stub.calls.append(name)
+            outcome = stub.outcomes[name]
             if outcome is None:
-                raise FileNotFoundError(cmd[0])
+                raise FileNotFoundError(name)
             code, stdout, stderr = outcome
             return subprocess.CompletedProcess(cmd, code, stdout, stderr)
         return real_run(cmd, *args, **kwargs)

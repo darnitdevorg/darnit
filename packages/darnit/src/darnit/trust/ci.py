@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from darnit.core.executables import program_argv
 from darnit.trust.identity import canonical_identity
 
 if TYPE_CHECKING:
@@ -184,7 +185,7 @@ def checkout_head(checkout: str | Path) -> str | None:
     """The commit checked out at ``checkout``, or None when it cannot be read."""
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            program_argv(["git", "rev-parse", "HEAD"], checkout),
             cwd=checkout,
             capture_output=True,
             text=True,

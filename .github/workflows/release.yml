@@ -506,7 +506,7 @@ jobs:
           cat > "$body_file" <<EOF
           # darnit ${VERSION}
 
-          First-cut release. See CHANGELOG or the tag diff for what's in it.
+          See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md) for what changed.
 
           ## Install
 

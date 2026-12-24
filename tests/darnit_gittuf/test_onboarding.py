@@ -81,8 +81,12 @@ def confirm(repo, key):
 
 def test_missing_gittuf(generated_repo, monkeypatch):
     repo, _key = generated_repo
-    which = shutil.which
-    monkeypatch.setattr(shutil, "which", lambda name: None if name == "gittuf" else which(name))
+    import darnit_gittuf.setup as setup
+
+    find = setup.find_executable
+    monkeypatch.setattr(
+        setup, "find_executable", lambda name, *a, **kw: None if name == "gittuf" else find(name, *a, **kw)
+    )
     result = gittuf_initialize_handler({}, HandlerContext(local_path=str(repo), owner="fixture", repo="onboarding"))
     assert result.status == HandlerResultStatus.ERROR
     assert "gittuf is not installed" in result.message

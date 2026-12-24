@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from darnit.core.error_class import ErrorClass
+from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
 from darnit.core.utils import get_file_identity, resolve_case_exact_path
 
@@ -426,8 +427,8 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
 
     Evidence shape (available in orchestrator ``expr`` as ``output.*``):
         exit_code: int
-        stdout: str (truncated to 2000 chars)
-        stderr: str (truncated to 500 chars)
+        stdout: str (complete for ``expr``; the first 2000 chars in the report)
+        stderr: str (complete for ``expr``; the first 2000 chars in the report)
         json: parsed JSON if output is valid JSON, else None
 
     As a remediation step in plan mode (feature 043, framework-design 4.4)
@@ -476,13 +477,17 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     _drop_empty_github_tokens(env)
 
     try:
+        # Resolve the program after substitution, against the PATH it will
+        # run with, never from the audited repository.
         proc = subprocess.run(
-            resolved_cmd,
+            program_argv(resolved_cmd, context.local_path, path=env.get("PATH")),
             capture_output=True,
             text=True,
             timeout=timeout,
             cwd=cwd,
             env=env,
+            encoding="utf-8",
+            errors="replace",
         )
     except subprocess.TimeoutExpired:
         message = f"Command timed out after {timeout}s: {resolved_cmd[0]}"
@@ -504,6 +509,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
         elif isinstance(exc, FileNotFoundError):
             message = f"Command not found: {resolved_cmd[0]}"
+            if isinstance(exc, ExecutableNotFoundError) and exc.refused:
+                # Only found inside the audited repository; exc names it relative to the repository.
+                message = f"Command not used: {exc}"
             error_class = "missing_tool"
             error_evidence = {"command": resolved_cmd}
         else:
@@ -524,6 +532,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
         "stdout": proc.stdout[:2000] if proc.stdout else "",
         "stderr": proc.stderr[:2000] if proc.stderr else "",
     }
+    # ``expr`` decides on the whole output: a match past the cut would
+    # otherwise read as no match.
+    expr_output = {"stdout": proc.stdout or "", "stderr": proc.stderr or ""}
 
     # Parse JSON output if requested
     output_format = config.get("output_format", "text")
@@ -542,6 +553,7 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             message=f"Command passed (exit code {proc.returncode})",
             confidence=1.0,
             evidence=evidence,
+            expr_output=expr_output,
         )
     elif fail_exit_codes and proc.returncode in fail_exit_codes:
         # Declared failure code: the check RAN and concluded non-compliance.
@@ -551,6 +563,7 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             message=f"Command failed (exit code {proc.returncode})",
             confidence=1.0,
             evidence=evidence,
+            expr_output=expr_output,
         )
     else:
         # Undeclared exit code: we cannot tell whether the check concluded.

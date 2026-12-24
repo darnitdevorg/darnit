@@ -7,7 +7,7 @@ rather than falsely passing or failing.
 
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
@@ -115,6 +115,11 @@ def repro_deps_pinned_handler(
         "go.sum": "Go modules",
         "Gemfile.lock": "Bundler (Ruby)",
         "composer.lock": "Composer (PHP)",
+        "pubspec.lock": "Pub (Dart/Flutter)",
+        "mix.lock": "Mix (Elixir)",
+        "Package.resolved": "Swift Package Manager",
+        "gradle.lockfile": "Gradle (JVM)",
+        "packages.lock.json": "NuGet (.NET)",
     }
 
     # Loose manifests without lock files - weak signal
@@ -128,6 +133,14 @@ def repro_deps_pinned_handler(
         "package.json": "npm package",
         "Cargo.toml": "Cargo manifest",
         "go.mod": "Go module",
+        "Gemfile": "Bundler (Ruby)",
+        "composer.json": "Composer (PHP)",
+        "pubspec.yaml": "Pub (Dart/Flutter)",
+        "mix.exs": "Mix (Elixir)",
+        "Package.swift": "Swift Package Manager",
+        "pom.xml": "Maven (Java)",
+        "build.gradle": "Gradle (JVM)",
+        "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
     found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
@@ -624,6 +637,9 @@ def _pinned_suffix(line: str, pattern: str | None) -> str:
     return f" (pinned to {match.group(1)})" if match else ""
 
 
+_COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
+
+
 def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _ScanKind]:
     """Classify one line for hermeticity-relevant patterns.
 
@@ -632,8 +648,23 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
     - ``"safe"``      — known-good pattern, blank line, or comment; ignore
     - ``"deferred"``  — acceptable in this file type (e.g. apt-get in Dockerfile)
     - ``"violation"`` — suspicious live network fetch
+    - ``"nondeterminism"`` — compiler flag that depends on the build host
+
+    Chained commands (``a && b``) are classified one by one, and the most
+    serious result is returned: a safe or deferred command says nothing about
+    the next one on its line.
     """
     clean = _strip_comment(line)
+    results = [_scan_command(command, is_dockerfile=is_dockerfile) for command in _COMMAND_SEPARATOR.split(clean)]
+    for kind in ("violation", "nondeterminism", "deferred"):
+        for result in results:
+            if result[1] == kind:
+                return result
+    return None, "safe"
+
+
+def _scan_command(clean: str, *, is_dockerfile: bool) -> tuple[str | None, _ScanKind]:
+    """Classify one command, without its comment, for ``_scan_line``."""
     if not clean.strip():
         return None, "safe"
 
@@ -649,9 +680,9 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
         if pat in clean:
             return pat.strip(), "violation"
 
-    # Feature 038 (#432). Checked after the suspicious patterns so a line doing
+    # Feature 038 (#432). Checked after the suspicious patterns so a command doing
     # both is reported as the fetch, which is the larger problem. Comments were
-    # already stripped above, so a flag mentioned in a comment cannot reach here.
+    # already stripped by the caller, so a flag mentioned in one cannot reach here.
     for flag in _NONDETERMINISTIC_FLAGS:
         if flag in clean:
             return flag, "nondeterminism"
@@ -1286,8 +1317,8 @@ def repro_run_verified_handler(
     - INCONCLUSIVE:  no bundle, no run of this commit, or verified runs that exited non-zero or whose
                      signer the operator has not listed
     """
-    root = Path(ctx.local_path)
-    bundle = root / config.get("bundle", ".amber")
+    root = Path(ctx.local_path).resolve()
+    bundle_cfg = config.get("bundle", ".amber")
     trusted_keys = set(config.get("trusted_keys") or [])
     trusted_identities = {tuple(pair) for pair in config.get("trusted_identities") or []}
 
@@ -1295,6 +1326,23 @@ def repro_run_verified_handler(
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE, message=message, confidence=0.0, evidence={"amber_runs": evidence}
         )
+
+    if (
+        not isinstance(bundle_cfg, str)
+        or not bundle_cfg
+        or "\x00" in bundle_cfg
+        or PurePosixPath(bundle_cfg).is_absolute()
+        or PureWindowsPath(bundle_cfg).is_absolute()
+        or bool(PureWindowsPath(bundle_cfg).drive)
+    ):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    bundle = root / bundle_cfg
+    try:
+        bundle_resolved = bundle.resolve()
+    except (OSError, ValueError):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    if not bundle_resolved.is_relative_to(root):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
 
     # 1. The audited commit, and the bundle's runs of it, each verified against the signer it names.
     commit = head_commit(root)

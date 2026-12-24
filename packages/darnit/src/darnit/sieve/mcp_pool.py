@@ -29,13 +29,14 @@ import concurrent.futures
 import json
 import logging
 import os
-import shutil
 import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+
+from darnit.core.executables import find_executable
 
 if TYPE_CHECKING:
     from darnit.config.framework_schema import McpServerConfig  # noqa: F401
@@ -49,7 +50,8 @@ logger = logging.getLogger(__name__)
 
 MCP_ENV_SAFE_KEYS: tuple[str, ...] = ("PATH", "HOME", "LANG", "SSL_CERT_FILE")
 MCP_ENV_SAFE_PREFIXES: tuple[str, ...] = ("LC_", "XDG_")
-MCP_ENV_SAFE_KEYS_WINDOWS: tuple[str, ...] = ("SYSTEMROOT", "SYSTEMDRIVE")
+# The CLIs' backstop, in the capitals os.environ uses on Windows.
+MCP_ENV_SAFE_KEYS_WINDOWS: tuple[str, ...] = ("SYSTEMROOT", "SYSTEMDRIVE", "NODEFAULTCURRENTDIRECTORYINEXEPATH")
 MCP_PROGRESS_VERB: str = "dispatching_mcp"
 
 
@@ -380,7 +382,10 @@ class McpPool:
             if not binary_path.exists():
                 raise McpServerBinaryMissing(_absent_binary_message(program, config))
         else:
-            resolved = shutil.which(program)
+            # MCP server commands come from operator configuration only, so
+            # scripts are allowed (npx is npx.cmd on Windows); the current
+            # directory is still never searched.
+            resolved = find_executable(program, allow_scripts=True)
             if resolved is None:
                 raise McpServerBinaryMissing(_absent_binary_message(program, config))
             binary_path = Path(resolved)

@@ -723,7 +723,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 
 | Step type | Names | Evaluated by |
 |-----------|-------|--------------|
-| `exec` | `output` (`stdout`, `stderr`, `exit_code`, `json`), `project` | the orchestrator, after the handler |
+| `exec` | `output` (`stdout` and `stderr`, complete although the report keeps their first 2000 characters, `exit_code`, `json`), `project` | the orchestrator, after the handler |
 | `regex`, `pattern` | `output` (the handler's evidence, e.g. `any_match`, `files_found`, `results`), `project` | the orchestrator, after the handler |
 | `gh_api` | `response` (`status_code`, `body`) | the handler (section 3.8) |
 | `mcp` | `result` (the tool's response) | the handler |
@@ -948,6 +948,8 @@ Every remediation runs in one of two modes. The executor passes the mode to each
 - a path matched by the repository's ignore rules is written with `ignored = true` and is never staged.
 
 A preview runs the same two checks, read-only, on every planned `FileChange` of a `file_create`, `yaml_inject`, or `project_update` step, of a declared `project_reference`, and of the remediation's `project_update`, so it reports these paths exactly as the apply will. Outside a git work tree neither check applies. A file written earlier in the same apply is not a user change.
+
+A path that reaches a file through a symbolic link resolving inside the repository is checked, written, recorded, and reported at the file the link points to, so the link stays a link and the git tools stage that file. A path that resolves outside the repository, or into `.git`, is refused, in the preview too (section 3.0.4).
 
 Platform settings are written only by the platform engine (4.5). An `exec` step writes through its command in apply mode (4.4); the executor records what it changed when the step succeeded cleanly.
 
@@ -1302,8 +1304,8 @@ Variable substitution SHALL apply identically to both inline `content` and file-
 
 **Variable Resolution**: `$OWNER`, `$REPO`, and `$BRANCH` MUST be resolved
 using `detect_repo_from_git()` from `darnit.core.utils` — the canonical repo
-identity detector. This function prefers the `upstream` git remote over
-`origin` so that audits on forks evaluate the upstream project. No other
+identity detector. This function checks the `origin` git remote before
+`upstream`, so a fork's checkout is identified as the fork (#344). No other
 module SHALL implement repo identity detection logic (parsing git remotes,
 calling `gh repo view`, etc.).
 
@@ -1896,6 +1898,7 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 - **Tool parameters that are judgment values** have no default. An omitted parameter is taken from confirmed context only; otherwise the tool writes nothing and reports `confirmation required: <key>` (for example `remediate_community_spec`, whose parameters map to the CSL `csl_*` keys).
 - **Attestations** carry no context values.
 - **Detection helpers** (`collect_auto_context`) return canonical key names, drop a detection of any key its definition marks as a judgment key, and overlay only usable values.
+- **Platform** (`platform`) is the audited repository's host: the host of the repository the operator or caller named (`--repo`, the MCP tools' `owner`/`repo`/`host`), otherwise the host of the remote the owner and name come from (`origin` before `upstream`). Another remote never decides it, so a GitHub fork with a GitLab `upstream` is not exempted from its `platform = "github"` controls (#1272).
 
 #### Scenario: Unconfirmed security contact in a remediation template
 - **WHEN** a remediation template reads `<< context.security_contact | default('security@example.org') >>` and `security_contact` has no usable value
@@ -2338,6 +2341,30 @@ A framework is a set of steps darnit runs, so only the operator chooses where on
 #### Scenario: Operator names a framework file inside the audited repository
 - **WHEN** `darnit audit --framework PATH REPO` names a file inside `REPO`
 - **THEN** the audit MUST refuse to load it and exit with an error
+
+### 14.6 Programs darnit starts
+
+The audited repository MUST NOT supply a program that darnit runs. darnit usually runs with the audited repository as its current directory, and on Windows a bare program name is looked up there before `PATH`, so every program darnit or a plugin starts (`git`, `gh`, exec step commands (3.3, 4.4), threat model scanners, MCP servers (6.6)) is resolved by `darnit.core.executables` before it starts:
+
+- Only absolute `PATH` entries are searched; empty, `.`, and relative entries are ignored, and a program name containing a path separator or a drive is refused unless it is absolute. An exec step's program is resolved after variable substitution, against the `PATH` of the environment it runs with.
+- A match inside the audited repository is not used, and the search continues. It is inside if, against the repository path as given or its real path, it lies inside as found, with its folder's links resolved, or fully resolved: a link or junction in the repository pointing out, one outside pointing in, and a repository reached through a linked parent folder are all inside. When nothing else is found the program is missing (`missing_tool` for an exec step), and the message names the refused path relative to the repository. A tool installed only inside the repository, for example in its `.venv`, is therefore not used.
+- The audited repository is the one a lookup names and every repository recorded in the same run (every audit, through `run_sieve_audit`; claim confirmation; the CLI's repository argument; an MCP tool's `local_path`; any repository a lookup has named), so a lookup that names none, such as a `gh` API call, applies the same rule. A run is one CLI command or one MCP tool call; a record never outlives it. A lookup that names no repository, made before any repository is recorded (for example an organization-level `gh` call), has nothing to compare against.
+- On Windows the CLIs also set `NoDefaultCurrentDirectoryInExePath`, and MCP servers inherit it; this is a backstop, not the rule.
+- The program is started by its absolute path, so the operating system does no search of its own.
+- On Windows only `.exe` programs are started. MCP server commands, which come only from operator configuration, may also be `.com`, `.bat`, or `.cmd`.
+- Results are not cached.
+
+#### Scenario: Program committed to the audited repository
+- **WHEN** the audited repository contains `git.exe` at its root and darnit runs on Windows with the repository as its current directory
+- **THEN** every `git` darnit starts MUST be a `git` from an absolute `PATH` entry outside the repository, and the repository's `git.exe` MUST NOT run
+
+#### Scenario: Tool installed only inside the audited repository
+- **WHEN** an exec step runs `zizmor` and the only `zizmor` on `PATH` is in the audited repository's `.venv`
+- **THEN** the step MUST be ERROR `missing_tool`, its message MUST name the refused path relative to the repository, and that `zizmor` MUST NOT run
+
+#### Scenario: PATH entry pointing into the audited repository
+- **WHEN** a `PATH` entry is the audited repository, which contains `gh.exe`, and darnit makes a GitHub API call through `gh`
+- **THEN** the `gh` started MUST come from a `PATH` entry outside the repository, and the repository's `gh.exe` MUST NOT run
 
 ## 15. Remediation Safety
 

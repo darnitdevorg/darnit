@@ -22,6 +22,7 @@ from darnit.remediation.executor import RemediationExecutor
 from darnit.sieve.handler_registry import reset_sieve_handler_registry
 from darnit.sieve.models import CheckContext, ControlSpec, SieveResult
 from darnit.sieve.orchestrator import SieveOrchestrator
+from tests.conftest_helpers import program_name
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BASELINE_TOML = REPO_ROOT / "packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml"
@@ -105,7 +106,7 @@ def _mock_zizmor(monkeypatch: pytest.MonkeyPatch, seen: list[dict[str, str]], *,
     real_run = subprocess.run
 
     def run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
-        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "zizmor":
+        if isinstance(cmd, (list, tuple)) and cmd and program_name(cmd[0]) == "zizmor":
             env = dict(kwargs.get("env") or {})
             seen.append(env)
             if env.get("GH_TOKEN") == "" or env.get("GITHUB_TOKEN") == "":

@@ -647,6 +647,51 @@ def _extract_python_data_stores(
     return stores
 
 
+# ``from darnit.core.executables import ..., program_argv, ...`` anywhere in
+# the file (some call sites import inside a function), without an alias.
+_PROGRAM_ARGV_IMPORT_RE = re.compile(
+    rb"from\s+darnit\.core\.executables\s+import\s+(?:\((?P<group>[^)]*)\)|(?P<line>[^\n]*))"
+)
+_PROGRAM_ARGV_NAME_RE = re.compile(rb"(?<![\w.])program_argv\b(?!\s+as\b)")
+
+
+def _imports_darnit_program_argv(source: bytes) -> bool:
+    for match in _PROGRAM_ARGV_IMPORT_RE.finditer(source):
+        if _PROGRAM_ARGV_NAME_RE.search(match.group("group") or match.group("line") or b""):
+            return True
+    return False
+
+
+def _unwrap_program_argv(node: Any | None, source: bytes) -> Any | None:
+    """``program_argv(<argv>, ...)`` has the shape of ``<argv>``.
+
+    darnit's ``darnit.core.executables.program_argv`` only replaces the
+    program with its absolute path, so a call wrapped in it is classified
+    by the command it wraps. Only when the file imports
+    it from there: a function of that name defined elsewhere could return
+    anything. A static check cannot prove the imported module is darnit's,
+    so this reduces, not prevents, a scanned repository lowering its own
+    rating; the draft is reviewed by a person either way.
+    """
+    if node is None or node.type != "call":
+        return node
+    function = node.child_by_field_name("function")
+    if function is None:
+        return node
+    called = _text(function, source)
+    if called == "darnit.core.executables.program_argv":
+        pass  # fully qualified
+    elif called != "program_argv" or not _imports_darnit_program_argv(source):
+        return node
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None:
+        return node
+    for child in arguments.named_children:
+        if child.type not in ("comment", "keyword_argument"):
+            return child
+    return node
+
+
 def _classify_subprocess_arg_shape(call_node: Any, source: bytes) -> str:
     """Classify a subprocess call into a risk tier based on argument shape.
 
@@ -684,6 +729,7 @@ def _classify_subprocess_arg_shape(call_node: Any, source: bytes) -> str:
 
     if has_shell_true:
         return "shell"
+    first_positional = _unwrap_program_argv(first_positional, source)
     if first_positional is None:
         return "dynamic"
     if first_positional.type != "list":
@@ -729,6 +775,7 @@ def _is_config_driven_subprocess(
         first_positional = child
         break
 
+    first_positional = _unwrap_program_argv(first_positional, source)
     if first_positional is None or first_positional.type != "identifier":
         return False
 

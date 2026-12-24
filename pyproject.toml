@@ -1,6 +1,6 @@
 [project]
 name = "darnit-mcp"
-version = "0.1.1"
+version = "0.2.0"
 description = "MCP server for compliance auditing using the darnit framework"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,13 +18,13 @@ classifiers = [
     "Topic :: Security",
 ]
 dependencies = [
-    "darnit-core==0.1.1",
-    "darnit-baseline==0.1.1",
-    "darnit-gittuf==0.1.1",
-    "darnit-amber==0.1.1",
+    "darnit-core==0.2.0",
+    "darnit-baseline==0.2.0",
+    "darnit-gittuf==0.2.0",
+    "darnit-amber==0.2.0",
     # Transitional for one release (#532): replaces the old darnit-reproducibility
     # plugin on upgrade with a shell that only depends on darnit-amber.
-    "darnit-reproducibility==0.1.1",
+    "darnit-reproducibility==0.2.0",
 ]
 
 [project.scripts]
@@ -50,7 +50,7 @@ bypass-selection = true
 
 [project.optional-dependencies]
 attestation = [
-    "darnit-core[attestation]==0.1.1",
+    "darnit-core[attestation]==0.2.0",
 ]
 dev = [
     "pytest>=8.0.0",

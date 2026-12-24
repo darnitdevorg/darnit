@@ -104,6 +104,10 @@ def _parse_gitignore_dirs(gitignore_path: Path) -> set[str]:
     Matches only bare directory names (``build/`` → ``build``, ``node_modules``
     → ``node_modules``). Ignores wildcards, negations, and nested paths;
     complex gitignore semantics are explicitly deferred per FR-024.
+
+    A name with a leading slash (``/gh``) is anchored to the repository root,
+    as in git, so it keeps the slash: ``_walk_filtered`` excludes it only at
+    the root, and a nested ``cmd/gh`` directory is still scanned.
     """
 
     if not gitignore_path.is_file():
@@ -124,11 +128,12 @@ def _parse_gitignore_dirs(gitignore_path: Path) -> set[str]:
         # special characters; we only honor bare directory names in v1.
         if any(ch in line for ch in ("*", "?", "[", "]")):
             continue
-        # Trim trailing slash, leading slash (absolute within the repo)
-        candidate = line.rstrip("/").lstrip("/")
-        if "/" in candidate:
+        # Trim the trailing slash; keep a leading slash, which anchors the name to the root
+        candidate = line.rstrip("/")
+        name = candidate.removeprefix("/")
+        if "/" in name:
             continue
-        if candidate:
+        if name:
             names.add(candidate)
     return names
 
@@ -229,13 +234,17 @@ def _walk_filtered(root: Path, excluded_names: frozenset[str] | set[str]):
     ``(dirpath, pruned_count, filenames)`` where ``pruned_count`` is the
     number of directory entries that were removed from traversal at this
     level, so callers can account for excluded directories in FileScanStats.
+
+    A name with a leading slash, from an anchored ``.gitignore`` entry, matches
+    only a directory directly under ``root``.
     """
 
     import os
 
     for dirpath, dirnames, filenames in os.walk(root):
+        at_root = Path(dirpath) == root
         before = len(dirnames)
-        dirnames[:] = [d for d in dirnames if d not in excluded_names]
+        dirnames[:] = [d for d in dirnames if d not in excluded_names and not (at_root and f"/{d}" in excluded_names)]
         pruned = before - len(dirnames)
         yield dirpath, pruned, filenames
 

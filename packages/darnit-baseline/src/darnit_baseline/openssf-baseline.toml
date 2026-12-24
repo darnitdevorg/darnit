@@ -2622,7 +2622,7 @@ handler = "manual"
 steps = [
     "Navigate to Repository Settings → Branches",
     "Check branch protection rules",
-    "Verify 'Require status checks to pass before merging' is enabled",
+    "Verify 'Require status checks to pass before merging' is enabled and at least one check is selected",
 ]
 
 [controls."OSPS-QA-03.01".remediation]

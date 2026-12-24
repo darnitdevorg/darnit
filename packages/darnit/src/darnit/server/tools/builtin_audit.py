@@ -58,7 +58,6 @@ async def builtin_audit(
         refuse_framework_inside_checkout,
     )
     from darnit.config.operator.loader import OperatorConfigError, resolve_operator_config
-    from darnit.core.discovery import get_implementation
     from darnit.server.factory import registration_scope_warning
     from darnit.sieve.registry import get_control_registry
     from darnit.tools.audit import (
@@ -96,8 +95,6 @@ async def builtin_audit(
         toml_controls = load_controls_from_effective(config)
     except Exception as e:
         return f"Error loading controls: {e}"
-
-    impl = get_implementation(_framework_name)
 
     # Merge Python-defined controls that aren't in TOML
     registry = get_control_registry()
@@ -154,11 +151,13 @@ async def builtin_audit(
     if warning:
         metadata.setdefault("warnings", []).append(warning)
 
-    # Format output
+    framework_info = framework_metadata(
+        _framework_name, source=config._framework_config.metadata if config._framework_config else None
+    )
     if output_format == "json":
         return json_mod.dumps(
             {
-                "metadata": framework_metadata(_framework_name),
+                "metadata": framework_info,
                 **metadata,
                 "summary": summary,
                 "results": results,
@@ -167,12 +166,7 @@ async def builtin_audit(
             default=str,
         )
 
-    # Use implementation display_name (or framework metadata display_name) for report title
-    display_name = (
-        impl.display_name
-        if impl
-        else (config._framework_config.metadata.display_name if config._framework_config else "")
-    )
+    display_name = framework_info["display_name"]
     report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
 
     compliance = calculate_compliance(results, level)
@@ -186,6 +180,7 @@ async def builtin_audit(
         local_path=str(repo_path),
         report_title=report_title,
         framework_name=_framework_name,
+        framework_info=framework_info,
         audit_metadata=metadata,
         target=target,
     )

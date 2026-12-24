@@ -1,7 +1,7 @@
 """Opengrep / Semgrep CLI invocation with graceful degradation.
 
-Detects the binary at runtime via ``shutil.which`` (opengrep preferred,
-semgrep fallback), invokes it with a fixed flag vector, parses the JSON
+Detects the binary at runtime via ``darnit.core.executables.find_executable``
+(opengrep preferred, semgrep fallback; never inside the scanned repository), invokes it with a fixed flag vector, parses the JSON
 result, and **always** inspects ``data["errors"]`` even when the exit code
 is 0 — rule-schema errors surface there silently otherwise.
 
@@ -14,12 +14,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from darnit.core.executables import find_executable
 
 logger = logging.getLogger("darnit_baseline.threat_model.opengrep_runner")
 
@@ -46,14 +47,16 @@ class OpengrepResult:
     scan_duration_s: float | None = None
 
 
-def _detect_binary() -> tuple[str, str] | None:
+def _detect_binary(repo_root: Path | None = None) -> tuple[str, str] | None:
     """Return ``(path, name)`` for the first available tool, or None.
+
+    Nothing inside ``repo_root`` (the scanned repository) is used.
 
     Prefers ``opengrep`` over ``semgrep``; their rule formats are compatible
     because Opengrep was forked from Semgrep CE 1.100.
     """
     for candidate in ("opengrep", "semgrep"):
-        path = shutil.which(candidate)
+        path = find_executable(candidate, repo_root)
         if path:
             return path, candidate
     return None
@@ -87,7 +90,7 @@ def run_opengrep(
     under normal operation — errors are captured in ``degraded_reason``.
     """
 
-    detected = _detect_binary()
+    detected = _detect_binary(target)
     if detected is None:
         reason = "opengrep/semgrep binary not installed on PATH"
         logger.info("opengrep degraded: %s", reason)

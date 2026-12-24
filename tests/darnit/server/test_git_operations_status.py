@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from darnit.server.tools.git_operations import get_remediation_status_impl
+from tests.conftest_helpers import bare_argv, program_name
 
 _GIT_IDENTITY = {
     "GIT_AUTHOR_NAME": "Test",
@@ -104,7 +105,7 @@ def test_unpushed_commits_reported(repo: Path, monkeypatch: pytest.MonkeyPatch) 
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[:2] == ["git", "log"] and "@{u}..HEAD" in cmd:
+        if bare_argv(cmd)[:2] == ["git", "log"] and "@{u}..HEAD" in cmd:
             return subprocess.CompletedProcess(cmd, returncode=0, stdout="a1b2c3d Fix security header\n", stderr="")
         return real_run(cmd, *args, **kwargs)
 
@@ -121,7 +122,7 @@ def test_open_pr_reported(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[:3] == ["gh", "pr", "view"]:
+        if bare_argv(cmd)[:3] == ["gh", "pr", "view"]:
             return subprocess.CompletedProcess(
                 cmd, returncode=0, stdout="https://github.com/org/repo/pull/99\n", stderr=""
             )
@@ -139,7 +140,7 @@ def test_git_command_missing_handled(repo: Path, monkeypatch: pytest.MonkeyPatch
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[0] == "git":
+        if program_name(cmd[0]) == "git":
             raise FileNotFoundError("git executable not found")
         return real_run(cmd, *args, **kwargs)
 
@@ -150,11 +151,29 @@ def test_git_command_missing_handled(repo: Path, monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.unit
+def test_gh_command_missing_still_reports_git_status(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    subprocess.run(["git", "checkout", "-b", "fix/compliance"], cwd=str(repo), check=True, capture_output=True)
+    real_run = subprocess.run
+
+    def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if program_name(cmd[0]) == "gh":
+            raise FileNotFoundError("gh executable not found")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", mock_run)
+
+    output = get_remediation_status_impl(str(repo))
+    assert "**Current branch:** `fix/compliance`" in output
+    assert "Working directory is clean." in output
+    assert "**Open PR:**" not in output
+
+
+@pytest.mark.unit
 def test_unexpected_exception_handled(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[0] == "git":
+        if program_name(cmd[0]) == "git":
             raise OSError("I/O device failure")
         return real_run(cmd, *args, **kwargs)
 

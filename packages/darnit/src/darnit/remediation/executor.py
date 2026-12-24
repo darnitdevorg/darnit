@@ -58,7 +58,7 @@ from darnit.config.framework_schema import (
 )
 from darnit.config.when_evaluator import evaluate_when
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import within_repository
+from darnit.core.repo_files import OutsideRepositoryError, resolve_in_repository, within_repository
 from darnit.core.utils import detect_repo_from_git
 from darnit.remediation import git_state, manifest
 from darnit.remediation.plan import Approval, FileChange, PlanItem, content_digest, normalize_repo_path
@@ -805,14 +805,37 @@ class RemediationExecutor:
         ignores comes back with ``ignored = True``.
 
         Raises:
-            WriteRefused: the target's git state cannot be read.
+            WriteRefused: the target resolves outside the repository, or its
+                git state cannot be read.
         """
         if not change.changes:
             return change
+        change = self._real_change(change)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
             return FileChange(path=change.path, action="none", reason="user_changes_present")
         return change.model_copy(update={"ignored": True}) if ignored else change
+
+    def _real_change(self, change: FileChange) -> FileChange:
+        """``change`` at the repository path its target resolves to, through symbolic links (#1286).
+
+        A file reached through a link inside the repository is checked,
+        written and recorded at the file the link points to, so the link
+        stays a link and the git tools stage the file that changed.
+
+        Raises:
+            WriteRefused: the target resolves outside the repository, or into ``.git``.
+        """
+        root = os.path.realpath(self.local_path)
+        try:
+            path = normalize_repo_path(
+                os.path.relpath(resolve_in_repository(root, change.path), root).replace(os.sep, "/")
+            )
+        except OutsideRepositoryError as e:
+            raise WriteRefused(f"{change.path} resolves outside the repository") from e
+        except ValueError as e:
+            raise WriteRefused(f"{change.path} resolves to a path that is not written: {e}") from e
+        return change if path == change.path else change.model_copy(update={"path": path})
 
     def _claim_path(self, control_id: str, change: FileChange, mode: str) -> FileChange:
         """One creation per path in a run: later controls see who creates it (#755).
@@ -853,16 +876,19 @@ class RemediationExecutor:
         """
         if not change.changes:
             return change
-        assert change.content is not None
         root = os.path.realpath(self.local_path)
         full_path = os.path.join(root, change.path)
         if not within_repository(root, full_path):
             raise WriteRefused(f"{change.path} resolves outside the repository")
+        planned_path, exists = change.path, os.path.lexists(full_path)
+        change = self._real_change(change)
+        assert change.content is not None
+        full_path = os.path.join(root, change.path)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
             return FileChange(path=change.path, action="none", reason="user_changes_present")
-        if change.action == "create" and os.path.lexists(full_path):
-            raise WriteRefused(f"{change.path} exists; it was planned as a new file")
+        if change.action == "create" and exists:
+            raise WriteRefused(f"{planned_path} exists; it was planned as a new file")
         if change.action == "modify":
             try:
                 with open(full_path, "rb") as f:
@@ -1122,8 +1148,10 @@ class RemediationExecutor:
 
         # Assemble flat context for when-clause evaluation. Scan values let
         # when-clauses match on detected CI tools (e.g., scan.ci_sast_tools).
-        when_values: dict[str, Any] = dict(self._project_values)
-        when_values.update(self._context_values)
+        # Raw .project/project.yaml values are left out: a stored value
+        # nobody confirmed is a candidate, and would otherwise satisfy a
+        # when on a key that needs confirmation (#1318).
+        when_values: dict[str, Any] = dict(self._context_values)
         when_values.update(self._scan_values)
         when_context = GuardedContext(when_values, self._unconfirmed_keys)
 

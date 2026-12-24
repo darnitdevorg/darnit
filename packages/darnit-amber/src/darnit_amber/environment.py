@@ -14,18 +14,21 @@ image holds against the lock. Supporting another ecosystem is one resolver plus 
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 import platform
 import posixpath
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from darnit.core.executables import find_executable, program_argv
 
 from .utils import RunError, call, sha256
 
@@ -62,9 +65,9 @@ def traced_files(command_run: dict[str, Any], checkout: Path | None = None) -> d
 
 
 def _dpkg_query(*args: str) -> list[str]:
-    if not shutil.which("dpkg-query"):
+    if not find_executable("dpkg-query"):
         return []
-    return subprocess.run(["dpkg-query", *args], capture_output=True, text=True).stdout.splitlines()
+    return subprocess.run(program_argv(["dpkg-query", *args]), capture_output=True, text=True).stdout.splitlines()
 
 
 def _resolve_dpkg(paths: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
@@ -137,8 +140,9 @@ def _resolve_python(paths: list[str]) -> tuple[list[dict[str, Any]], set[str]]:
             name = re.search(r"^Name: *(.+)$", metadata, re.M)
             version = re.search(r"^Version: *(.+)$", metadata, re.M)
             if name and version:
-                for line in record.splitlines():
-                    owner[line.split(",", 1)[0]] = (name[1].strip(), version[1].strip())
+                for row in csv.reader(io.StringIO(record)):
+                    if row:
+                        owner[row[0]] = (name[1].strip(), version[1].strip())
 
         claimed |= {path for rel, path in files.items() if rel in owner or rel.startswith("_virtualenv")}
         for dist_name, dist_version in sorted({owner[rel] for rel in files if rel in owner}):
@@ -215,11 +219,19 @@ def lock_matches_trace(lock: dict[str, Any], command_run: dict[str, Any]) -> lis
     return problems
 
 
+def _versions_by_package(lock: dict[str, Any]) -> dict[str, str | None]:
+    """``resolver:name`` -> version, or all versions if the run used the package from several places (venv, system)."""
+    versions: dict[str, set[str]] = {}
+    for source in lock.get("sources") or []:
+        found = versions.setdefault(f"{source['resolver']}:{source['name']}", set())
+        if source["version"] is not None:
+            found.add(source["version"])
+    return {name: ", ".join(sorted(found)) or None for name, found in versions.items()}
+
+
 def diff_locks(first: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
     """Package versions that differ, and the first lock's unresolved files ``other`` has differently (None: absent)."""
-    versions_a, versions_b = (
-        {f"{s['resolver']}:{s['name']}": s["version"] for s in lock.get("sources") or []} for lock in (first, other)
-    )
+    versions_a, versions_b = _versions_by_package(first), _versions_by_package(other)
     files_a, files_b = first.get("unresolved") or {}, other.get("unresolved") or {}
 
     versions = {
@@ -334,7 +346,7 @@ def build_image(lock: dict[str, Any], log: Path | None = None) -> dict[str, Any]
     Build `dockerfile(lock)` unless this machine has it already, then diff what the image holds against the lock.
     """
 
-    runtime = next((r for r in ("podman", "docker") if shutil.which(r)), None)
+    runtime = next((r for r in ("podman", "docker") if find_executable(r)), None)
     if runtime is None:
         raise RunError("rebuilding the environment needs podman or docker")
 
