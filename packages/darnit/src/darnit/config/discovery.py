@@ -23,10 +23,7 @@ from darnit.core.repo_files import open_in_repository
 logger = get_logger("config.discovery")
 
 
-def discover_files(
-    local_path: str,
-    file_locations: dict[str, list[str]] | None = None
-) -> dict[str, str]:
+def discover_files(local_path: str, file_locations: dict[str, list[str]] | None = None) -> dict[str, str]:
     """Discover existing files that map to .project.yaml references.
 
     Args:
@@ -81,7 +78,7 @@ def discover_ci_config(local_path: str) -> CIConfig | None:
 
         workflows = []
         for f in os.listdir(github_workflows):
-            if f.endswith(('.yml', '.yaml')):
+            if f.endswith((".yml", ".yaml")):
                 workflows.append(f".github/workflows/{f}")
 
         config.workflows = workflows
@@ -90,21 +87,21 @@ def discover_ci_config(local_path: str) -> CIConfig | None:
         for workflow_path in workflows:
             full_path = os.path.join(local_path, workflow_path)
             try:
-                with open_in_repository(local_path, full_path, encoding='utf-8') as f:
+                with open_in_repository(local_path, full_path, encoding="utf-8") as f:
                     content = f.read()
 
                 # Detect testing
-                if re.search(r'(npm test|pytest|cargo test|go test|jest|mocha)', content, re.IGNORECASE):
+                if re.search(r"(npm test|pytest|cargo test|go test|jest|mocha)", content, re.IGNORECASE):
                     if workflow_path not in config.testing:
                         config.testing.append(workflow_path)
 
                 # Detect code quality
-                if re.search(r'(eslint|flake8|pylint|rubocop|clippy|golangci)', content, re.IGNORECASE):
+                if re.search(r"(eslint|flake8|pylint|rubocop|clippy|golangci)", content, re.IGNORECASE):
                     if workflow_path not in config.code_quality:
                         config.code_quality.append(workflow_path)
 
                 # Detect security scanning
-                if re.search(r'(codeql|snyk|trivy|grype|bandit|safety)', content, re.IGNORECASE):
+                if re.search(r"(codeql|snyk|trivy|grype|bandit|safety)", content, re.IGNORECASE):
                     if workflow_path not in config.security_scanning:
                         config.security_scanning.append(workflow_path)
 
@@ -154,33 +151,43 @@ def discover_project_name(local_path: str) -> str | None:
         if os.path.exists(pkg_path):
             with open_in_repository(local_path, pkg_path, encoding="utf-8") as f:
                 data = json.load(f)
-                if "name" in data:
-                    return data["name"]
-    except (OSError, json.JSONDecodeError):
+                if isinstance(data, dict):
+                    name = data.get("name")
+                    if isinstance(name, str) and name.strip():
+                        return name
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         pass
 
     # Try pyproject.toml
     try:
         import tomllib
+
         pyproj_path = os.path.join(local_path, "pyproject.toml")
         if os.path.exists(pyproj_path):
-            with open_in_repository(local_path, pyproj_path, 'rb') as f:
+            with open_in_repository(local_path, pyproj_path, "rb") as f:
                 data = tomllib.load(f)
-                if "project" in data and "name" in data["project"]:
-                    return data["project"]["name"]
-    except (OSError, ImportError):
+                project = data.get("project")
+                if isinstance(project, dict):
+                    name = project.get("name")
+                    if isinstance(name, str) and name.strip():
+                        return name
+    except (OSError, ImportError, UnicodeDecodeError, ValueError):
         pass
 
     # Try Cargo.toml
     try:
         import tomllib
+
         cargo_path = os.path.join(local_path, "Cargo.toml")
         if os.path.exists(cargo_path):
-            with open_in_repository(local_path, cargo_path, 'rb') as f:
+            with open_in_repository(local_path, cargo_path, "rb") as f:
                 data = tomllib.load(f)
-                if "package" in data and "name" in data["package"]:
-                    return data["package"]["name"]
-    except (OSError, ImportError):
+                package = data.get("package")
+                if isinstance(package, dict):
+                    name = package.get("name")
+                    if isinstance(name, str) and name.strip():
+                        return name
+    except (OSError, ImportError, UnicodeDecodeError, ValueError):
         pass
 
     # Try go.mod
@@ -192,8 +199,10 @@ def discover_project_name(local_path: str) -> str | None:
                 if first_line.startswith("module "):
                     module_path = first_line[7:].strip()
                     # Return last part of module path
-                    return module_path.split("/")[-1]
-    except OSError:
+                    module_name = module_path.split("/")[-1].strip()
+                    if module_name:
+                        return module_name
+    except (OSError, UnicodeDecodeError):
         pass
 
     # Fall back to directory name
@@ -241,10 +250,7 @@ def _set_config_path(config: ProjectConfig, section: str, field: str, path: str)
 
 
 def sync_discovered_to_config(
-    config: ProjectConfig,
-    local_path: str,
-    file_locations: dict[str, list[str]] | None = None,
-    fix: bool = False
+    config: ProjectConfig, local_path: str, file_locations: dict[str, list[str]] | None = None, fix: bool = False
 ) -> list[str]:
     """Synchronize discovered files with project configuration.
 
