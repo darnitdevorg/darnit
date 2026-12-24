@@ -141,6 +141,31 @@ class LLMStep(Protocol):
     async def evaluate(self, request: ConsultationRequest) -> LLMJudgment: ...
 
 
+def validate_base_url(url: str, *, label: str = "base_url") -> str:
+    """Validate an LLM endpoint base URL.
+
+    Enforces http:// or https:// scheme, valid URL parsing (including port),
+    no embedded credentials, and a non-empty hostname.
+    """
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise ValueError(f"{label} {url!r} must start with http:// or https://")
+
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{label} is invalid: {exc}") from exc
+    if parsed.username or parsed.password:
+        raise ValueError(
+            f"{label} must not contain credentials (username or password); API keys belong in the environment"
+        )
+    if not parsed.hostname:
+        raise ValueError(f"{label} {url!r} must include a hostname")
+    return url
+
+
 class PydanticAILLMStep:
     """Default ``LLMStep`` implementation using ``pydantic-ai-slim``.
 
@@ -162,15 +187,7 @@ class PydanticAILLMStep:
         base_url: str | None = None,
     ) -> None:
         self.model = model
-        if base_url:
-            from urllib.parse import urlsplit
-
-            parsed = urlsplit(base_url if "://" in base_url else f"http://{base_url}")
-            if parsed.username or parsed.password:
-                raise ValueError(
-                    "base_url must not contain credentials (username or password); API keys belong in the environment"
-                )
-        self.base_url = base_url
+        self.base_url = validate_base_url(base_url) if base_url else base_url
         self._agent: Any = None  # lazily constructed on first evaluate()
 
     @property
