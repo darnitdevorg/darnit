@@ -369,6 +369,48 @@ class TestOperatorSideRecords:
 
         assert value.confirmation.location == "repository"
 
+    def test_operator_confirmation_overrides_a_different_stored_candidate(self, repo: Path, detections: dict) -> None:
+        _write_darnit(repo, {"context": {"maintainers": ["@alice"]}})
+        confirmed = ["@carol"]
+        self._confirm_operator_side(repo, confirmed)
+
+        resolved = _resolve(repo, target=TARGET)
+        value = resolved.values["maintainers"]
+
+        assert value.standing is Standing.CONFIRMED
+        assert value.value == confirmed
+        assert value.confirmation.location == "operator"
+        assert resolved.usable() == {"maintainers": confirmed}
+
+    def test_operator_confirmation_overrides_a_stored_value_with_a_lapsed_record(
+        self, repo: Path, detections: dict
+    ) -> None:
+        _write_darnit(
+            repo,
+            {
+                "context": {"maintainers": ["@alice"]},
+                "confirmations": {"maintainers": _record(["@alice"], expires_at="2026-09-01T00:00:00Z")},
+            },
+        )
+        confirmed = ["@carol"]
+        self._confirm_operator_side(repo, confirmed)
+
+        value = _resolve(repo, target=TARGET).values["maintainers"]
+
+        assert value.standing is Standing.CONFIRMED
+        assert value.value == confirmed
+        assert value.confirmation.location == "operator"
+
+    def test_stale_stored_candidate_stays_a_candidate_without_operator_confirmation(
+        self, repo: Path, detections: dict
+    ) -> None:
+        _write_darnit(repo, {"context": {"maintainers": ["@alice"]}})
+
+        value = _resolve(repo, target=TARGET).values["maintainers"]
+
+        assert value.standing is Standing.CANDIDATE
+        assert value.value == ["@alice"]
+
     def test_operator_expiry_policy_has_no_effect(self, repo: Path, detections: dict) -> None:
         operator = _operator(policy={"confirmation_expiry_days": 1})
         self._confirm_operator_side(repo, MAINTAINERS, operator=operator, now=NOW - timedelta(days=30))
