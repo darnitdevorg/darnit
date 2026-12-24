@@ -149,15 +149,31 @@ class TestFileExistsHandlerDepthLimited:
     """
 
     def test_default_max_depth_root_only(self, tmp_path, ctx):
-        """Without max_depth, only the repo root is checked (regression: bug)."""
+        """Without max_depth, only the repo root is checked (default max_depth=0)."""
         nested = tmp_path / "app-code" / "keys-v2"
         nested.mkdir(parents=True)
         (nested / "go.mod").write_text("module example")
 
         result = file_exists_handler({"files": ["go.mod"]}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
 
-        # This is the bug from issue #221: file is present but not at root,
-        # so the default-depth check misses it.
+    def test_explicit_max_depth_zero_stays_root_only(self, tmp_path, ctx):
+        """Explicit max_depth=0 restricts discovery to the repository root."""
+        nested = tmp_path / "app-code" / "keys-v2"
+        nested.mkdir(parents=True)
+        (nested / "go.mod").write_text("module example")
+
+        result = file_exists_handler({"files": ["go.mod"], "max_depth": 0}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+
+    def test_default_prunes_ecosystem_build_dirs(self, tmp_path, ctx):
+        """Ecosystem noise dirs (vendor, bin, obj, .next, .nuxt) are pruned."""
+        for prune_dir in ("vendor", "bin", "obj", ".next", ".nuxt"):
+            d = tmp_path / prune_dir / "sub"
+            d.mkdir(parents=True)
+            (d / "go.mod").write_text("module noise")
+
+        result = file_exists_handler({"files": ["go.mod"], "max_depth": 5}, ctx)
         assert result.status == HandlerResultStatus.FAIL
 
     def test_max_depth_2_finds_nested_manifest(self, tmp_path, ctx):
@@ -966,13 +982,28 @@ class TestRegexHandlerDepthLimited:
         """Without max_depth, only the repo root is searched for plain filenames."""
         nested = tmp_path / "backend" / "app"
         nested.mkdir(parents=True)
-        (nested / "pyproject.toml").write_text("[project]\nname = \"example\"\n")
+        (nested / "pyproject.toml").write_text('[project]\nname = "example"\n')
 
-        # No max_depth → root only → file not found → INCONCLUSIVE (no files resolved)
         result = regex_handler(
             {
                 "files": ["pyproject.toml"],
                 "pattern": {"patterns": {"name_field": r"\[project\]"}},
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+
+    def test_explicit_max_depth_zero_stays_root_only(self, tmp_path, ctx):
+        """Explicit max_depth=0 restricts plain-filename discovery to repo root."""
+        nested = tmp_path / "backend" / "app"
+        nested.mkdir(parents=True)
+        (nested / "pyproject.toml").write_text('[project]\nname = "example"\n')
+
+        result = regex_handler(
+            {
+                "files": ["pyproject.toml"],
+                "pattern": {"patterns": {"name_field": r"\[project\]"}},
+                "max_depth": 0,
             },
             ctx,
         )
