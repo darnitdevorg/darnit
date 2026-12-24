@@ -257,12 +257,21 @@ def remediate(
     from darnit.config.context_resolve import resolve_context
     from darnit.config.context_storage import framework_definitions
 
-    resolved = resolve_context(state.local_path, framework_definitions(framework), detect=False)
-    repository = platform_repository(state.local_path, state.owner, state.repo)
+    host = state.target.split("/", 1)[0] if state.target else None
+    resolved = resolve_context(
+        state.local_path,
+        framework_definitions(framework),
+        target=state.target,
+        owner=state.owner,
+        repo=state.repo,
+        detect=False,
+    )
+    context_values = {**resolved.usable(), **state.context_values}
+    repository = platform_repository(state.local_path, state.owner, state.repo, host)
     session = (
         PlatformSession(
             repository,
-            platform_requests(framework, failing_ids, context=resolved.usable()),
+            platform_requests(framework, failing_ids, context=context_values),
             policy=resolve_policy(state.local_path),
             approver=None if dry_run else approver,
         )
@@ -273,9 +282,10 @@ def remediate(
         local_path=state.local_path,
         owner=state.owner,
         repo=state.repo,
+        host=host,
         default_branch=state.default_branch,
         templates=framework.templates,
-        context_values={**resolved.usable(), **state.context_values},
+        context_values=context_values,
         framework_path=_get_framework_path(state.framework_name),
         unconfirmed_keys=resolved.unusable_keys(),
         platform=session,

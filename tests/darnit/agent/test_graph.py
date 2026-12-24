@@ -384,6 +384,50 @@ class TestRemediateNode:
         MockExecutor.return_value.execute.assert_not_called()
         assert state.remediation_results[0]["status"] == "skipped"
 
+    def test_passes_target_and_answers_to_context_and_platform(self):
+        state = _make_state(
+            owner="acme",
+            repo="widget",
+            target="gitlab.example.com/acme/widget",
+            audit_results=[_make_pass_result("CTRL-01", "FAIL")],
+            context_values={"required_status_checks": ["ci"]},
+        )
+        framework = self._make_framework(["CTRL-01"])
+        resolved = MagicMock()
+        resolved.usable.return_value = {"maintainers": ["@alice"]}
+        resolved.unusable_keys.return_value = frozenset({"contact"})
+        mock_result = MagicMock(success=True, message="done", dry_run=False, details={})
+
+        with (
+            patch("darnit.agent.graph._load_framework_config", return_value=framework),
+            patch("darnit.agent.graph._get_framework_path", return_value=None),
+            patch("darnit.config.context_resolve.resolve_context", return_value=resolved) as mock_ctx,
+            patch("darnit.agent.graph.platform_repository", return_value="gitlab.example.com/acme/widget") as mock_repo,
+            patch("darnit.agent.graph.platform_requests", return_value=[]) as mock_requests,
+            patch("darnit.agent.graph.resolve_policy", return_value=MagicMock()),
+            patch("darnit.agent.graph.PlatformSession") as MockSession,
+            patch("darnit.agent.graph.RemediationExecutor") as MockExecutor,
+        ):
+            MockExecutor.return_value.execute.return_value = mock_result
+            remediate(state, dry_run=True)
+
+        mock_ctx.assert_called_once()
+        assert mock_ctx.call_args.kwargs["target"] == "gitlab.example.com/acme/widget"
+        assert mock_ctx.call_args.kwargs["owner"] == "acme"
+        assert mock_ctx.call_args.kwargs["repo"] == "widget"
+        mock_repo.assert_called_once_with(state.local_path, "acme", "widget", "gitlab.example.com")
+        assert mock_requests.call_args.kwargs["context"] == {
+            "maintainers": ["@alice"],
+            "required_status_checks": ["ci"],
+        }
+        MockSession.assert_called_once()
+        _, executor_kwargs = MockExecutor.call_args
+        assert executor_kwargs["host"] == "gitlab.example.com"
+        assert executor_kwargs["context_values"] == {
+            "maintainers": ["@alice"],
+            "required_status_checks": ["ci"],
+        }
+
     def test_handles_executor_exception_gracefully(self):
         state = _make_state(
             owner="org",
