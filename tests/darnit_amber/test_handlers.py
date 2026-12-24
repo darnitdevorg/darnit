@@ -5,6 +5,8 @@ PASS: feature 044 (FR-010) registers these step types with the ceiling `{fail}`,
 so a PASS is evidence for the control's later steps (test_no_pass_from_signals.py).
 """
 
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -858,6 +860,92 @@ class TestRepoDepsPin:
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
         assert result.message.startswith("Dependency manifests found but no lock files:")
+
+
+class TestRepoDepsPinUncommittedLockFiles:
+    """#1361: a lock file counts only if git tracks it."""
+
+    @staticmethod
+    def _git(repo: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    @pytest.fixture
+    def repo(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        """An empty git work tree, without the user's or the system's git configuration."""
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        self._git(tmp_path, "init", "-q", "-b", "main")
+        return tmp_path
+
+    @pytest.mark.parametrize("ignore_file", [".gitignore", ".git/info/exclude"])
+    def test_ignored_lock_file_does_not_hide_unpinned_requirements(self, repo: Path, ignore_file: str) -> None:
+        (repo / ignore_file).write_text("uv.lock\n", encoding="utf-8")
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == (
+            "requirements.txt has 2 unpinned requirement(s), including: requests>=2, numpy; "
+            "uv.lock exists but is not committed (ignored by git)"
+        )
+        assert result.evidence["lock_files_found"] == []
+        assert result.evidence["uncommitted_lock_files"] == ["uv.lock (ignored by git)"]
+
+    def test_untracked_lock_file_does_not_hide_unpinned_requirements(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message.endswith("; uv.lock exists but is not committed (not tracked by git)")
+        assert result.evidence["uncommitted_lock_files"] == ["uv.lock (not tracked by git)"]
+
+    def test_tracked_lock_file_still_passes(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        self._git(repo, "add", "uv.lock", "requirements.txt")
+        self._git(repo, "commit", "-q", "-m", "lock")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.PASS
+        assert result.message == "Lock file(s) found: uv.lock (uv (Python))"
+        assert "uncommitted_lock_files" not in result.evidence
+
+    def test_tracked_lock_file_deleted_from_disk_does_not_count(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        self._git(repo, "add", "uv.lock")
+        (repo / "uv.lock").unlink()
+        (repo / "requirements.txt").write_text("requests>=2\n", encoding="utf-8")
+        assert repro_deps_pinned_handler({}, make_ctx(repo)).status == HandlerResultStatus.FAIL
+
+    @pytest.mark.parametrize("filename", ["uv.lock", "poetry.lock", "package-lock.json", "Cargo.lock", "go.sum"])
+    def test_only_uncommitted_lock_file_fails(self, repo: Path, filename: str) -> None:
+        (repo / ".gitignore").write_text(f"{filename}\n", encoding="utf-8")
+        (repo / filename).write_text("{}\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == f"Lock file(s) not committed: {filename} (ignored by git)"
+
+    def test_uncommitted_lock_file_with_other_manifest_names_it(self, repo: Path) -> None:
+        (repo / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        (repo / "package.json").write_text("{}\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == (
+            "Dependency manifests found but no committed lock files: package.json (npm package); "
+            "package-lock.json exists but is not committed (not tracked by git)"
+        )
+
+    def test_git_not_found_falls_back_to_the_working_tree(
+        self, repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        monkeypatch.setenv("PATH", str(tmp_path_factory.mktemp("empty-path")))
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.PASS
+        assert result.message == "Lock file(s) found: uv.lock (uv (Python))"
 
 
 class TestBuildEnvDeclared:
