@@ -54,8 +54,8 @@ uvx --from darnit-mcp darnit audit /path/to/repo                                
 uvx --from "git+https://github.com/darnitdevorg/darnit@v0.2.0" darnit audit /path/to/repo  # a tag; test run
 ```
 
-`uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
-after 0.1.1, the first whose `darnit-mcp` provides the `darnit` command
+`uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI work from 0.2.0,
+the first release whose `darnit-mcp` provides the `darnit` command
 ([#621](https://github.com/darnitdevorg/darnit/issues/621)). See
 [`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag,
 [`docs/install/README.md`](docs/install/README.md) for the other channels and
