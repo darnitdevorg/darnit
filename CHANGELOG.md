@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
 
+- Context variables in `exec` commands and `gh_api` endpoints are substituted
+  once, so substituted values are not scanned again. `$NAME` and `${NAME}` are
+  both supported and `$$` produces a literal `$`. A variable name runs through
+  letters, digits and underscores, so a longer unknown name such as `$REPOSITORY`
+  is left unchanged instead of being partly replaced by `$REPO` (#1293).
+
 ## [0.2.0] - 2026-12-23
 
 ### Security

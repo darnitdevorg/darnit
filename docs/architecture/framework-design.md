@@ -490,13 +490,13 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Security**:
 - Commands are executed as a list (no shell interpolation)
-- Variable substitution only replaces whole tokens or substrings safely
+- Context variables in `exec` commands and `gh_api` endpoints are substituted once, without re-scanning the substituted values. Both `$NAME` and `${NAME}` are supported; `$$` produces a literal `$`. A variable name continues through letters, digits, and underscores, and unknown names remain unchanged.
 
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
 **Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL. An unusable working directory produces ERROR, class `unavailable`.
 
-**No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
+**No repository identity** (#334): when the command uses `$OWNER`, `${OWNER}`, `$REPO`, or `${REPO}` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `gh_api` and `mcp` handlers do the same for an endpoint or string argument that uses them, without making the call.
 
 **Undeclared exit codes**: an exit code in neither `pass_exit_codes` nor `fail_exit_codes` is not PASS or FAIL. Its class comes from the command's exit code and stderr, first match wins (#562, #752):
 

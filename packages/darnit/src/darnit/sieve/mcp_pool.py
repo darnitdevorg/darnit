@@ -36,6 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from darnit.core.env_subst import substitute_dollar_vars
 from darnit.core.executables import find_executable
 
 if TYPE_CHECKING:
@@ -362,7 +363,7 @@ class McpPool:
                 env[key] = value
 
         for key, template in (getattr(server_config, "env", {}) or {}).items():
-            env[key] = _substitute_dollar_vars(str(template), parent)
+            env[key] = substitute_dollar_vars(str(template), parent, missing="empty")
         return env
 
     # ------------------------------------------------------------------
@@ -523,19 +524,6 @@ def _absent_binary_message(program: str, config: Any) -> str:
     if install_hint:
         message = f"{message}. {install_hint}"
     return message
-
-
-def _substitute_dollar_vars(template: str, env: dict[str, str]) -> str:
-    """Thin shim over :func:`darnit.core.env_subst.substitute_dollar_vars`.
-
-    Feature 033 T006 migrated this call site from the duplicated inline
-    implementation to the shared helper. Kept as a shim so the internal
-    ``mcp_pool`` call sites remain unchanged; the shim can be removed
-    when the module is next touched.
-    """
-    from darnit.core.env_subst import substitute_dollar_vars
-
-    return substitute_dollar_vars(template, env, missing="empty")
 
 
 def _first_text(parts: list[Any]) -> str | None:

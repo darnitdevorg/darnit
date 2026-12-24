@@ -28,6 +28,7 @@ import subprocess
 from pathlib import Path
 from typing import IO, Any
 
+from darnit.core.env_subst import substitute_dollar_vars
 from darnit.core.error_class import ErrorClass
 from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
@@ -187,17 +188,21 @@ def _log_environmental_failure(
 def _unknown_repository(
     texts: list[str], context: HandlerContext, handler: str, what: str, evidence: dict[str, Any]
 ) -> HandlerResult | None:
-    """ERROR ``unavailable`` when ``texts`` use ``$OWNER``/``$REPO`` and that value is unknown (#334).
+    """ERROR ``unavailable`` when ``texts`` use an unknown owner or repo (#334).
 
     A checkout with no remote has no owner or name (``detect_owner_repo``
     returns ""). Substituting the empty string would ask about
     ``/repos//name`` or ``--repo /``, and whatever comes back says nothing
     about this repository, so the step must not run at all.
     """
+    # Count an inserted marker to respect the substitution helper's escaping and token boundaries.
     missing = [
-        var
-        for var, val in (("$OWNER", context.owner), ("$REPO", context.repo))
-        if not val and any(var in text for text in texts)
+        f"${var}"
+        for var, val in (("OWNER", context.owner), ("REPO", context.repo))
+        if not val and any(
+            substitute_dollar_vars(text, {var: "\0"}, missing="leave").count("\0") > text.count("\0")
+            for text in texts
+        )
     ]
     if not missing:
         return None
@@ -458,16 +463,12 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
 
     # Substitute variables in command
     substitutions = {
-        "$OWNER": context.owner,
-        "$REPO": context.repo,
-        "$BRANCH": context.default_branch,
-        "$PATH": context.local_path,
+        "OWNER": context.owner,
+        "REPO": context.repo,
+        "BRANCH": context.default_branch,
+        "PATH": context.local_path,
     }
-    resolved_cmd = []
-    for arg in command:
-        for var, val in substitutions.items():
-            arg = arg.replace(var, val)
-        resolved_cmd.append(arg)
+    resolved_cmd = [substitute_dollar_vars(arg, substitutions, missing="leave") for arg in command]
 
     # Build environment. Step ``env`` overrides the parent, then an empty
     # GitHub token is dropped (#752). Remediation preview re-enters this
@@ -739,8 +740,11 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
         [endpoint], context, "gh_api", f"Platform API call {endpoint}", {"endpoint": endpoint}
     ):
         return unknown
-    for var, val in (("$OWNER", context.owner), ("$REPO", context.repo), ("$BRANCH", context.default_branch)):
-        endpoint = endpoint.replace(var, val or "")
+    endpoint = substitute_dollar_vars(
+        endpoint,
+        {"OWNER": context.owner or "", "REPO": context.repo or "", "BRANCH": context.default_branch or ""},
+        missing="leave",
+    )
 
     body, status, error = gh_api_with_status(endpoint)
     response: dict[str, Any] = {"status_code": status, "body": body}
@@ -2081,8 +2085,6 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
     ``_apply_replacements`` behavior). Only the four context-derived
     tokens are substituted.
     """
-    from darnit.core.env_subst import substitute_dollar_vars
-
     replacements = {
         "OWNER": context.owner or "",
         "REPO": context.repo or "",
