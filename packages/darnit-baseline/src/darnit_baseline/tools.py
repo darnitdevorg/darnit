@@ -1919,7 +1919,11 @@ def audit_org(
     if not results:
         return f"# Audit: {owner}/{repo}\n\nNo results available."
 
-    compliance = calculate_compliance(results, level)
+    audited_levels = sorted({r.get("level") for r in results if r.get("level") in (1, 2, 3)})
+    audit_level = audited_levels[-1] if audited_levels else level
+    compliance = calculate_compliance(results, audit_level)
+    if audited_levels:
+        compliance = {lvl: ok for lvl, ok in compliance.items() if lvl in audited_levels}
     return format_results_markdown(
         owner=owner,
         repo=repo,

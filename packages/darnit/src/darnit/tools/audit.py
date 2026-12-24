@@ -1453,11 +1453,14 @@ def format_results_markdown(
         ]
 
         for lvl in range(1, level + 1):
+            level_results = [r for r in results if (r.get("level") or 1) == lvl]
+            if not level_results:
+                continue
             if compliance.get(lvl, False):
                 lines.append(f"- **Level {lvl}:** ✅ Compliant")
             else:
                 # Show breakdown of what's blocking compliance
-                lvl_results = [r for r in results if r.get("level", 1) == lvl and r.get("status") != "N/A"]
+                lvl_results = [r for r in level_results if r.get("status") != "N/A"]
                 n_pass = sum(1 for r in lvl_results if r.get("status") == "PASS")
                 n_fail = sum(1 for r in lvl_results if r.get("status") == "FAIL")
                 n_warn = sum(1 for r in lvl_results if r.get("status") == "WARN")

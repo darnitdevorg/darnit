@@ -102,6 +102,26 @@ class TestAuditOrgTool:
         assert mock_audit.call_args[0][3] == ["domain=AC"]
 
     @patch("darnit.tools.audit_org._audit_single_repo")
+    def test_markdown_does_not_judge_unaudited_levels(self, mock_audit):
+        """Tag- or level-filtered results must not report empty higher levels as failing."""
+        mock_audit.return_value = {
+            "repo": "my-repo",
+            "status": "OK",
+            "error": None,
+            "results": [
+                {"id": "OSPS-AC-01.01", "status": "PASS", "details": "ok", "level": 1},
+            ],
+            "summary": {"PASS": 1, "FAIL": 0, "WARN": 0, "N/A": 0, "ERROR": 0, "PENDING": 0, "total": 1},
+        }
+
+        result = audit_org(owner="my-org", repo="my-repo", level=3)
+
+        assert "Level 1" in result
+        assert "Compliant" in result
+        assert "Level 2" not in result
+        assert "Level 3" not in result
+
+    @patch("darnit.tools.audit_org._audit_single_repo")
     def test_error_result(self, mock_audit):
         """Error result returns error markdown."""
         mock_audit.return_value = {
