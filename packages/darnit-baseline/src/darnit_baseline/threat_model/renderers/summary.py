@@ -21,9 +21,12 @@ from .common import (
     VERIFICATION_PROMPT_CLOSE,
     VERIFICATION_PROMPT_OPEN,
     GeneratorOptions,
+    cli_label,
     repo_display_name,
     risk_counts,
     severity_band,
+    table_cell,
+    table_code,
 )
 
 # ---------------------------------------------------------------------------
@@ -350,10 +353,10 @@ def _render_cli_entry_points(
     md_keys = command_metadata or {}
     md: list[str] = ["## Entry Points", "", "### CLI Entry Points", ""]
     for family in families:
-        md.append(f"#### Family: {family.display_name}")
+        md.append(f"#### Family: {cli_label(family.display_name)}")
         md.append("")
         md.append(f"**Source root**: `{family.source_root}`")
-        sub_names = [m.name for m in family.members]
+        sub_names = [cli_label(m.name) for m in family.members]
         md.append(
             f"**Subcommands**: {len(family.members)} ({', '.join(sub_names)})"
         )
@@ -365,12 +368,10 @@ def _render_cli_entry_points(
         md.append("| Subcommand | Location | Notes |")
         md.append("|---|---|---|")
         for member in family.members:
-            loc = f"`{member.location.file}:{member.location.line}`"
             key = f"{member.location.file}:{member.location.line}"
+            loc = table_code(key)
             note = md_keys.get(key, {}).get("short", "")
-            # Escape pipes in note text so markdown table parsing stays sane.
-            safe_note = note.replace("|", "\\|") if note else ""
-            md.append(f"| {member.name} | {loc} | {safe_note} |")
+            md.append(f"| {cli_label(member.name, in_table=True)} | {loc} | {table_cell(note or '')} |")
         md.append("")
         md.append(
             "_Refinement notes: This family was categorised by "

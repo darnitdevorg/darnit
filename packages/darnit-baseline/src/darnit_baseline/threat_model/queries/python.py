@@ -303,7 +303,21 @@ class PythonQuery:
     mitigation_hint: str = ""
 
 
+# Resolve each candidate receiver against its local bindings in argparse_cli.
+ARGPARSE_COMMAND = make_query(
+    "python",
+    """
+(call function: (attribute attribute: (identifier) @method)
+  (#eq? @method "add_parser")) @command
+""",
+)
+
 QUERY_REGISTRY: dict[str, PythonQuery] = {
+    "python.entry.argparse_command": PythonQuery(
+        id="python.entry.argparse_command",
+        query=ARGPARSE_COMMAND,
+        intent="structural",
+    ),
     "python.entry.decorated_route": PythonQuery(
         id="python.entry.decorated_route",
         query=DECORATED_ROUTE,
