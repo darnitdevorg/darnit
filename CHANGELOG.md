@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The harness accepts Anthropic credentials resolved from the SDK credential chain (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, active `ant auth login` profiles, `ANTHROPIC_PROFILE`, or workload identity federation), records the resolved credential kind or profile name (never its secret value) in `llm_calls.credential`, adds `[llm] credential_source = "auto" | "env" | "api_key"` to disallow on-disk profile fallback on shared/CI machines, and preserves explicit `base_url` pinning so ambient `ANTHROPIC_BASE_URL` never redirects requests (fixes #815).
 - `darnit-amber run`, `verify` and `rerun` (#677, #678; specs/046-amber-run-bundle): `run` runs an
   experiment's command under Witness in a clean clone of its commit and records a signed run in
   `.amber/`: the command, exit code, result digests and copies, and on Linux an environment lock

@@ -130,6 +130,7 @@ class HarnessRun:
     llm_calls_total: int = 0
     llm_provider: str = "anthropic:claude-sonnet-5"
     llm_base_url: str | None = None
+    llm_credential: str | None = None
 
     # ------------------------------------------------------------------
     # Factory for the standard file-based resolver composition (T024)
@@ -223,13 +224,16 @@ class HarnessRun:
         Fails fast in <2s per SC-002. Two checks (both required):
 
         1. When base_url is configured (#764):
-           Check reachability of the endpoint fast (<2s). The API key in the
-           environment is optional and missing-key check is skipped.
+           Check reachability of the endpoint fast (<2s). Credentials in the
+           environment or on disk are optional and missing-credential check is
+           skipped.
            When base_url is absent (hosted providers):
-           The configured provider's API key env var is set
-           (``ANTHROPIC_API_KEY`` for ``anthropic``, ``OPENAI_API_KEY`` for
-           ``openai``; #764). Runs after the operator's ``[llm]`` settings are
-           applied, so it checks the provider the run will actually call.
+           The configured provider's credentials are valid (for ``anthropic``:
+           resolved via the SDK credential chain: ``ANTHROPIC_API_KEY``,
+           ``ANTHROPIC_AUTH_TOKEN``, or on-disk profile via ``ant auth login``;
+           for ``openai``: ``OPENAI_API_KEY``; #764, #815). Runs after the
+           operator's ``[llm]`` settings are applied, so it checks the provider
+           the run will actually call.
            Does NOT ping the hosted API; a real check would add per-run latency and cost. If the key is invalid,
            the first LLM call surfaces the 401 via R6's INCONCLUSIVE-on-error
            path.
@@ -242,16 +246,58 @@ class HarnessRun:
            a misleading "complete, exit 0" report where every LLM step
            silently degraded to WARN.
         """
+        provider = model_provider(self.llm_provider)
+        if provider not in PROVIDER_API_KEY_ENV:
+            return f"unsupported LLM model {self.llm_provider!r}"
+        llm_cfg = self.operator_config.config.llm if self.operator_config else None
+        credential_source = (
+            self.llm_step.credential_source
+            if isinstance(self.llm_step, PydanticAILLMStep)
+            else (llm_cfg.credential_source if llm_cfg is not None else "auto")
+        )
         if self.llm_base_url:
             reachable_err = self._check_endpoint_reachable(self.llm_base_url)
             if reachable_err:
                 return reachable_err
+            if provider == "anthropic":
+                from darnit.core.llm_step import (
+                    describe_anthropic_credential,
+                    resolve_anthropic_credentials,
+                )
+
+                ok, _err, client = resolve_anthropic_credentials(
+                    base_url=self.llm_base_url,
+                    credential_source=credential_source,
+                )
+                if ok and client is not None:
+                    self.llm_credential = describe_anthropic_credential(client)
+            else:
+                env_var = api_key_env(self.llm_provider)
+                if env_var and os.environ.get(env_var):
+                    self.llm_credential = "api_key"
+        elif provider == "anthropic":
+            from darnit.core.llm_step import (
+                HOSTED_DEFAULT_BASE_URL,
+                describe_anthropic_credential,
+                resolve_anthropic_credentials,
+            )
+
+            base_url = self.llm_step.base_url if isinstance(self.llm_step, PydanticAILLMStep) else None
+            effective_base_url = base_url or HOSTED_DEFAULT_BASE_URL["anthropic"]
+            ok, err_msg, client = resolve_anthropic_credentials(
+                base_url=effective_base_url,
+                credential_source=credential_source,
+            )
+            if not ok:
+                return _redact_secrets(f"{err_msg} (llm provider 'anthropic')")
+            if client is not None:
+                self.llm_credential = describe_anthropic_credential(client)
         else:
             env_var = api_key_env(self.llm_provider)
-            if env_var is None:
-                return f"unsupported LLM model {self.llm_provider!r}"
-            if not os.environ.get(env_var):
-                return f"missing {env_var} environment variable (llm provider {model_provider(self.llm_provider)!r})"
+            if env_var and not os.environ.get(env_var):
+                return f"missing {env_var} environment variable (llm provider {provider!r})"
+            if env_var:
+                self.llm_credential = "api_key"
         # If the default LLM step is PydanticAILLMStep, verify its SDK is
         # importable. Callers who inject a MockLLMStep (tests) skip this
         # check because their step doesn't need pydantic_ai.
@@ -326,10 +372,12 @@ class HarnessRun:
                         f"operator configuration llm.base_url {llm.base_url!r} must include a hostname"
                     )
                 self.llm_base_url = llm.base_url
-            if llm.model and isinstance(self.llm_step, PydanticAILLMStep):
-                self.llm_step.model = f"{provider}:{llm.model}"
-            if llm.base_url and isinstance(self.llm_step, PydanticAILLMStep):
-                self.llm_step.base_url = llm.base_url
+            if isinstance(self.llm_step, PydanticAILLMStep):
+                if llm.model:
+                    self.llm_step.model = f"{provider}:{llm.model}"
+                if llm.base_url:
+                    self.llm_step.base_url = llm.base_url
+                self.llm_step.credential_source = llm.credential_source
         # The report, the evidence fallback and the credential check all name
         # the model the default step will call.
         if isinstance(self.llm_step, PydanticAILLMStep):
@@ -1048,6 +1096,13 @@ class HarnessRun:
             else {}
         )
 
+        llm_calls_info: dict[str, Any] = {
+            "total": self.llm_calls_total,
+            "provider": self.llm_provider,
+        }
+        if self.llm_credential:
+            llm_calls_info["credential"] = self.llm_credential
+
         return HarnessReport(
             **metadata,
             target={
@@ -1059,7 +1114,7 @@ class HarnessRun:
             controls=results,
             pending_feedback=pending_feedback,
             answer_sources_used=self.answer_resolver.sources_used(),
-            llm_calls={"total": self.llm_calls_total, "provider": self.llm_provider},
+            llm_calls=llm_calls_info,
             exit_class=int(exit_class),
             resolvers_used=resolvers_used,
             answered_feedback=answered_feedback or [],
