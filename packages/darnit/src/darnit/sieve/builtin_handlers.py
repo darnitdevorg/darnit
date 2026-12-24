@@ -218,7 +218,7 @@ def _unknown_repository(
 # =============================================================================
 
 
-DEFAULT_FILE_DISCOVERY_MAX_DEPTH = 5
+DEFAULT_FILE_DISCOVERY_MAX_DEPTH = 0
 
 _FILE_DISCOVERY_PRUNE_DIRS = frozenset(
     {
@@ -312,8 +312,8 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
     Config fields:
         files: list[str] - File paths/patterns to check (any match = pass)
         use_locator: bool - If true, files are populated from locator.discover at load time
-        max_depth: int - Maximum subdirectory levels to search (default 5; 0 = root only)
-            deep for any non-glob pattern in ``files``. Default 5 (0 = root only). Glob patterns containing ``*`` are NOT
+        max_depth: int - Maximum subdirectory levels to search (default 0; 0 = root only)
+            deep for any non-glob pattern in ``files``. Default 0 (0 = root only). Glob patterns containing ``*`` are NOT
             depth-walked — they're still evaluated by ``glob.glob`` exactly as
             before. Well-known noise directories (``.git``, ``node_modules``,
             ``__pycache__``, build outputs, etc.) are pruned during the walk
@@ -864,9 +864,9 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
 
     Common fields:
         min_matches: int - Minimum matches per pattern per file (default: 1)
-        max_depth: int - Maximum subdirectory levels to walk (default 5; 0 = root only)
+        max_depth: int - Maximum subdirectory levels to walk (default 0; 0 = root only)
             deep when resolving non-glob ``files`` entries or ``exclude_files``
-            patterns that contain no wildcards. Default 5 (0 = root only). Glob patterns containing ``*`` are still
+            patterns that contain no wildcards. Default 0 (0 = root only). Glob patterns containing ``*`` are still
             evaluated by ``glob.glob`` exactly as before. Well-known noise
             directories (``.git``, ``node_modules``, ``__pycache__``, build
             outputs, etc.) are pruned during the walk so monorepo performance
