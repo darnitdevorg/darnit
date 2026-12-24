@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Centralized `llm.base_url` validation in `darnit.core.llm_step.validate_base_url()` and wired `LlmSettings`, `PydanticAILLMStep`, and `HarnessRun` to enforce consistent scheme, port, hostname, and credential rules (#1292).
+- `json_path()` in an `expr` is an evaluation error when JMESPath rejects the expression (a syntax error, a leading `$.`, an unknown function, or a wrong argument type), so the step is ERROR. Before, it returned `null`, so a mistyped `json_path(output.json, "findings[0") == null` passed whatever the output held. A missing value is still `null` (fixes #1357).
+- RE-01.02 (`darnit-amber`) recognizes a Dockerfile's first instruction or leading `# escape=` directive when the file starts with a UTF-8 BOM (fixes #1354).
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
 - RE-01.01 (`darnit-amber`) counts a lock file only if git tracks it, so a gitignored or untracked `uv.lock` (or any other lock file) no longer hides an unpinned `requirements.txt`; the result says the lock file exists but is not committed, and a project whose only dependency file is an uncommitted lock file fails instead of reporting no dependency files (#1361).
 

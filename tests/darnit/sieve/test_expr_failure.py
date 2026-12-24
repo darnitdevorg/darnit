@@ -515,3 +515,30 @@ class TestExprSeesCompleteExecOutput:
 
         evidence = result.pass_history[0].result.evidence
         assert evidence["stdout"] == "a" * 2000
+
+
+class TestMistypedJsonPathIsAnError:
+    """A json_path expression JMESPath rejects is a broken measurement, not an empty result."""
+
+    def _run(self, repo: Path, path: str) -> SieveResult:
+        script = """print('{"findings": [{"severity": "high"}]}')"""
+        return _verify(
+            _step_control(
+                handler="exec",
+                command=[sys.executable, "-c", script],
+                output_format="json",
+                expr=f'json_path(output.json, "{path}") == null',
+                expr_decides=True,
+            ),
+            repo,
+        )
+
+    def test_the_finding_is_reported(self, repo: Path) -> None:
+        assert self._run(repo, "findings[0]").status == "FAIL"
+
+    def test_a_missing_bracket_does_not_pass(self, repo: Path) -> None:
+        result = self._run(repo, "findings[0")
+
+        assert result.status == "ERROR"
+        evidence = result.pass_history[0].result.evidence
+        assert "json_path cannot evaluate" in evidence["expr_error"]
