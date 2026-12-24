@@ -18,6 +18,7 @@ from darnit_amber.handlers import (
     _iter_evidence_files,
     _iter_other_ci_files,
     _iter_workflow_files,
+    _scan_command,
     _scan_line,
     _strip_comment,
     repro_bit_for_bit_handler,
@@ -1140,9 +1141,28 @@ class TestHermeticBuild:
         result = repro_hermetic_build_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.INCONCLUSIVE
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "pip install -e git+https://github.com/org/repo.git",
+            "pip install --editable=git+ssh://git@github.com/org/repo.git",
+            "pip install -e git@github.com:org/repo.git",
+        ],
+    )
+    def test_editable_install_of_remote_target_is_violation(self, command: str) -> None:
+        assert _scan_command(command, is_dockerfile=False) == ("pip install", "violation")
+
     # ------------------------------------------------------------------
     # Violations → FAIL
     # ------------------------------------------------------------------
+
+    def test_vcs_editable_install_flagged(self, tmp_path: Path) -> None:
+        """`pip install -e git+https://...` is a VCS fetch, not a local editable install."""
+        wf_dir = tmp_path / ".github" / "workflows"
+        wf_dir.mkdir(parents=True)
+        (wf_dir / "ci.yml").write_text("steps:\n  - run: pip install -e git+https://github.com/org/repo.git")
+        result = repro_hermetic_build_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
 
     def test_fail_with_raw_pip_install(self, tmp_path: Path) -> None:
         wf_dir = tmp_path / ".github" / "workflows"

@@ -642,7 +642,6 @@ _SAFE_PATTERNS: tuple[str, ...] = (
     "uv sync",
     "uv pip install",
     "pip install --no-index",
-    "pip install -e ",  # editable install of local source
     "npm ci",  # uses package-lock.json
     "yarn --frozen-lockfile",
     "yarn install --frozen-lockfile",
@@ -650,6 +649,12 @@ _SAFE_PATTERNS: tuple[str, ...] = (
     "yarn install --immutable",
     "pnpm install --frozen-lockfile",
 )
+
+# Editable installs are local-source installs, not network fetches, unless the
+# target is a URL/VCS reference (`pip install -e git+https://...`), which fetches
+# live at build time.
+_EDITABLE_INSTALL = re.compile(r"\bpip\s+install\s+(?:-e|--editable)(?:\s+|=)(?P<target>\S+)")
+_REMOTE_TARGET_PREFIXES = ("git+", "hg+", "svn+", "bzr+", "git@")
 
 # Compiler flags that make output depend on the build host (feature 038, #432).
 # `-O3` is deliberately absent: at a fixed toolchain it is deterministic, and the
@@ -724,12 +729,22 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
     return None, "safe"
 
 
+def _is_safe_editable_install(clean: str) -> bool:
+    """True for ``pip install -e`` only when its target is a local source, not a URL or VCS reference."""
+    match = _EDITABLE_INSTALL.search(clean)
+    if match is None:
+        return False
+    target = match.group("target").strip("'\"")
+    lowered = target.lower()
+    return "://" not in target and not lowered.startswith(_REMOTE_TARGET_PREFIXES)
+
+
 def _scan_command(clean: str, *, is_dockerfile: bool) -> tuple[str | None, _ScanKind]:
     """Classify one command, without its comment, for ``_scan_line``."""
     if not clean.strip():
         return None, "safe"
 
-    if any(s in clean for s in _SAFE_PATTERNS):
+    if any(s in clean for s in _SAFE_PATTERNS) or _is_safe_editable_install(clean):
         return None, "safe"
 
     if is_dockerfile:
