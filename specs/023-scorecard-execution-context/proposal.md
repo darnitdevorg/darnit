@@ -4,7 +4,14 @@
 
 **Created**: 2026-08-02
 
-**Status**: Proposal — Draft (pre-spec; graduates to `spec.md`/`plan.md` when scheduled)
+**Status**: Historical proposal; implementation uses the built-in MCP handler.
+
+> Implementation note: this proposal's custom Scorecard handler/backend seam is
+> not used. The current implementation shares calls through the built-in `mcp`
+> handler using its MCP-specific `cache_key` setting and
+> `ExecutionContext.get_or_run_tool()`. `cache_key` is validated as an MCP
+> handler setting rather than a common `HandlerInvocation` field. If no shared
+> execution context is available, MCP runs uncached.
 
 **Tracking issue**: [darnitdevorg/darnit#194](https://github.com/darnitdevorg/darnit/issues/194)
 

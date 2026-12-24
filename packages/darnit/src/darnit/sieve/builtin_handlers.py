@@ -21,6 +21,7 @@ never write; the remediation executor is the single writer):
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -541,8 +542,6 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     output_format = config.get("output_format", "text")
     if output_format == "json" and proc.stdout:
         try:
-            import json
-
             evidence["json"] = json.loads(proc.stdout)
         except (json.JSONDecodeError, ValueError):
             logger.debug("Failed to parse JSON output from command")
@@ -613,6 +612,7 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
             message='Cannot be previewed exactly: exec needs effects = "working_tree" and offline = true',
             evidence={"command": command, "previewable": False},
         )
+
     def leaving(escaping: list[str]) -> HandlerResult:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -1868,6 +1868,11 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         args: Dict of tool arguments; ``$OWNER``, ``$REPO``, ``$BRANCH``,
             and ``$PATH`` placeholders in string values are substituted
             from the ``HandlerContext``.
+        cache_key: Optional per-audit cache namespace. Identical calls
+            (server, tool, and substituted args) with the same namespace share
+            one MCP invocation.
+        optional: When true, MCP failures are reported as INCONCLUSIVE so an
+            optional evidence source cannot fail the control.
         expr: Optional CEL expression evaluated over ``{"result": <response>}``.
             When absent, PASS iff the tool returned successfully.
         timeout: Optional per-call timeout override in seconds. Defaults
@@ -1883,7 +1888,20 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     args = dict(config.get("args") or {})
     expr = config.get("expr")
     timeout = float(config.get("timeout", MCP_DEFAULT_TIMEOUT_SECONDS))
+    cache_namespace = config.get("cache_key")
+    optional_source = config.get("optional", False)
+    execution_context = context.execution_context
 
+    if cache_namespace is not None and (not isinstance(cache_namespace, str) or not cache_namespace.strip()):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="mcp handler 'cache_key' must be a non-empty string",
+        )
+    if not isinstance(optional_source, bool):
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="mcp handler 'optional' must be a boolean",
+        )
     if not isinstance(server_name, str) or not server_name:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -1898,8 +1916,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     pool = context.mcp_pool
     if pool is None:
         return HandlerResult(
-            status=HandlerResultStatus.ERROR,
-            message="mcp handler invoked without pool wiring (internal error)",
+            status=HandlerResultStatus.INCONCLUSIVE if optional_source else HandlerResultStatus.ERROR,
+            message=(
+                "Optional MCP evidence is unavailable: handler invoked without pool wiring"
+                if optional_source
+                else "mcp handler invoked without pool wiring (internal error)"
+            ),
         )
 
     if unknown := _unknown_repository(
@@ -1909,6 +1931,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
         f"MCP tool {server_name}/{tool_name}",
         {"server": server_name, "tool": tool_name},
     ):
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {unknown.message}",
+                evidence=unknown.evidence,
+            )
         return unknown
 
     server_config = _lookup_mcp_server(context, server_name)
@@ -1928,16 +1956,39 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
     )
 
     call_start = _time.time()
-    error_info: tuple[HandlerResultStatus, str] | None = None
+    error_info: tuple[HandlerResultStatus, str, str] | None = None
     raw_response: dict[str, Any] | None = None
     trust_label: str
 
     try:
-        raw_response = pool.call_tool(server_name, tool_name, substituted_args, timeout)
+
+        def run_tool() -> dict[str, Any]:
+            return pool.call_tool(server_name, tool_name, substituted_args, timeout)
+
+        if cache_namespace is None or execution_context is None:
+            raw_response = run_tool()
+        else:
+            tool_cache_key = json.dumps(
+                {
+                    "namespace": cache_namespace,
+                    "server": server_name,
+                    "tool": tool_name,
+                    "args": substituted_args,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=True,
+            )
+            raw_response = execution_context.get_or_run_tool(tool_cache_key, run_tool)
     except UnknownMcpServer as err:
         # A control names a server the operator never configured. Not
         # strictly environmental, but the operator fix is the same shape as
         # a missing binary: make the server available.
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {err}",
+            )
         error_info = (HandlerResultStatus.ERROR, str(err), "not_found")
     except McpServerBinaryMissing as err:
         # optional=true (default) -> INCONCLUSIVE; optional=false -> ERROR.
@@ -2012,6 +2063,12 @@ def mcp_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResul
             "elapsed_ms": elapsed_ms,
         }
         evidence: dict[str, Any] = {"mcp_calls": [invocation_record]}
+        if optional_source:
+            return HandlerResult(
+                status=HandlerResultStatus.INCONCLUSIVE,
+                message=f"Optional MCP evidence unavailable: {message}",
+                evidence=evidence,
+            )
         return HandlerResult(
             status=status,
             message=message,
@@ -2251,7 +2308,7 @@ def register_builtin_handlers() -> None:
         handler_fn=mcp_handler,
         description="Call a tool on an external MCP server; evaluate CEL over result.*",
         ceiling={"pass", "fail"},
-        settings={"server", "tool", "args", "timeout"},
+        settings={"server", "tool", "args", "timeout", "optional", "cache_key"},
         expression_names={"result"},
     )
 
