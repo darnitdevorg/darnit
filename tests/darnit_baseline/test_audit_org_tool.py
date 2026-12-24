@@ -71,6 +71,23 @@ class TestAuditOrgTool:
         mock_audit.assert_called_once_with("my-org", "my-repo", 1, None, framework_name="openssf-baseline")
         assert "my-repo" in result
 
+    @patch("darnit.tools.audit_org.enumerate_org_repos")
+    @patch("darnit.tools.audit_org._audit_single_repo")
+    def test_audits_named_repo_without_org_enumeration(self, mock_audit, mock_enum):
+        """audit_org audits the named repo directly and never enumerates the org."""
+        mock_audit.return_value = {
+            "repo": "my-repo",
+            "status": "OK",
+            "error": None,
+            "results": [],
+            "summary": {},
+        }
+        audit_org(owner="big-org", repo="my-repo")
+        mock_enum.assert_not_called()
+        mock_audit.assert_called_once_with(
+            "big-org", "my-repo", 3, None, framework_name="openssf-baseline"
+        )
+
     @patch("darnit.tools.audit_org._audit_single_repo")
     def test_normalizes_string_tags(self, mock_audit):
         """String tags are normalized to list."""

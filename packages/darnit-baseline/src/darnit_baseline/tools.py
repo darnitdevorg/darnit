@@ -1876,7 +1876,9 @@ def audit_org(
     directory and running the OpenSSF Baseline audit pipeline.
 
     Use ``list_org_repos`` first to discover available repos, then call
-    this tool for each repo individually.
+    this tool for each repo individually. This tool audits the single named
+    ``repo`` directly and does not enumerate the org, so a ``truncated``
+    listing from ``list_org_repos`` does not affect it.
 
     Requires the ``gh`` CLI to be installed and authenticated.
 
