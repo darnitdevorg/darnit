@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Conflicting context-detection signals no longer receive an agreement boost: agreement is measured against the other signals, not including the primary signal's agreement with itself, so one matching primary no longer scores 0.5 and inflates confidence over auto-accept thresholds.
 - `file_exists` with `max_depth` tries every entry at the repository root before any subdirectory, then searches subdirectories shallowest first, so a root `pyproject.toml` is reported instead of a nested `package.json` listed earlier (OSPS-QA-02.01, OSPS-BR-05.01) (fixes #1056).
 - `remediate_audit_findings` rejects unknown remediation category names with an error listing the valid categories instead of silently ignoring them and reporting all controls passing; an empty filtered scope reports that no controls matched the requested scope, and an audit that returns no results reports that no controls were verified as passing (fixes #1193).
 - `darnit harness --output PATH` now exits 2 (setup error) before the audit runs when the parent directory of PATH does not exist or PATH is itself a directory, and exits 3 (internal error) when the report cannot be written. Before, the audit ran to the end, the report was lost, and the command ended with a traceback and exit 1, which CI reads as "audit found failures" (fixes #1337 [darnitdevorg/darnit#1337](https://github.com/darnitdevorg/darnit/issues/1337)).

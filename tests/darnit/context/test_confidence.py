@@ -95,8 +95,34 @@ class TestCalculateConfidenceMultipleSignals:
         s4 = ContextSignal(source=SignalSource.PATTERN_MATCH, value="GPL-3.0", raw_confidence=0.8)
 
         result = calculate_confidence([s1, s2, s3, s4])
-        # agreement = 1 match out of 4 = 0.25 (< 0.3) -> triggers -15% conflict penalty
-        assert result.agreement_factor == 0.25
+        # The primary signal is not counted as agreeing with itself:
+        # 0 matches out of 3 other signals = 0.0 (< 0.3) -> -15% conflict penalty
+        assert result.agreement_factor == 0.0
+        assert "-15% conflict penalty" in result.reasoning
+        assert "agreement boost" not in result.reasoning
+
+    def test_disjoint_list_signals_are_penalized_not_boosted(self) -> None:
+        s1 = ContextSignal(source=SignalSource.EXPLICIT_FILE, value=["@alice"], raw_confidence=0.95)
+        s2 = ContextSignal(source=SignalSource.EXPLICIT_FILE, value=["@bob"], raw_confidence=0.85)
+
+        result = calculate_confidence([s1, s2])
+
+        assert result.value == ["@alice"]
+        assert result.agreement_factor == 0.0
+        assert result.confidence < s1.raw_confidence
+        assert "agreement boost" not in result.reasoning
+        assert "-15% conflict penalty" in result.reasoning
+
+    def test_disjoint_scalar_signals_are_penalized_not_boosted(self) -> None:
+        s1 = ContextSignal(source=SignalSource.EXPLICIT_FILE, value="github", raw_confidence=0.95)
+        s2 = ContextSignal(source=SignalSource.PATTERN_MATCH, value="gitlab", raw_confidence=0.5)
+
+        result = calculate_confidence([s1, s2])
+
+        assert result.value == "github"
+        assert result.agreement_factor == 0.0
+        assert result.confidence < s1.raw_confidence
+        assert "agreement boost" not in result.reasoning
         assert "-15% conflict penalty" in result.reasoning
 
     def test_moderate_agreement_boost(self) -> None:

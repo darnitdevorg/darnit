@@ -120,8 +120,14 @@ def calculate_confidence(signals: list[ContextSignal]) -> CombinedConfidence:
     primary_signal = sorted_signals[0]
     primary_value = primary_signal.value
 
-    # Calculate agreement factor
-    agreement_factor = _calculate_agreement(signals, primary_value)
+    # Calculate agreement factor against the OTHER signals. Including the
+    # primary signal would count it as agreeing with itself, so two completely
+    # conflicting signals scored 0.5 (a boost) instead of 0 (a conflict).
+    other_signals = sorted_signals[1:]
+    if isinstance(primary_value, list):
+        agreement_factor = _list_agreement(other_signals, primary_value)
+    else:
+        agreement_factor = _scalar_agreement(other_signals, primary_value)
 
     # Calculate weighted confidence
     total_weighted_confidence = 0.0
