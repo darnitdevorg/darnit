@@ -700,19 +700,22 @@ def _evaluate_boolean_cel_expr(
     return cel_result.value, None
 
 
+
 def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Call the platform API through ``gh api`` and decide from the HTTP status.
 
     Feature 041. ``gh api`` exits 1 for 401, 403, 404, and 429 alike, so an
     ``exec`` step cannot tell "does not exist" from "not permitted to see".
-    Only statuses the step declares in ``fail_on_status`` prove failure;
-    every other non-2xx answer is a broken measurement (ERROR).
+    Only statuses the step declares in ``fail_on_status`` prove failure.
+    Statuses declared in ``inconclusive_on_status`` produce INCONCLUSIVE.
+    Every other non-2xx answer is a broken measurement (ERROR).
 
     Config fields:
         endpoint: str - API path (supports $OWNER, $REPO, $BRANCH)
         expr: str - CEL over ``response.status_code`` and ``response.body``
             on a 2xx answer: true -> PASS, false -> FAIL (no expr: PASS)
         fail_on_status: list[int] - Step field. Statuses that prove failure.
+        inconclusive_on_status: list[int] - Step field. Statuses that produce an inconclusive result.
         evidence_fields: list[str] - Feature 044. Top-level ``response.body``
             keys kept in evidence; every other key is dropped (``expr``
             still sees the full response). Required on personal records.
@@ -733,20 +736,29 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
             message="No endpoint specified for gh_api handler",
             error_class="evaluation",
         )
+
     # The 404 that "/repos//name" would get must not be reported as a
-    # platform answer, and never as a declared failure.
+    # platform answer, and never as a declared failure or inconclusive result.
     if unknown := _unknown_repository(
         [endpoint], context, "gh_api", f"Platform API call {endpoint}", {"endpoint": endpoint}
     ):
         return unknown
-    for var, val in (("$OWNER", context.owner), ("$REPO", context.repo), ("$BRANCH", context.default_branch)):
+
+    for var, val in (
+        ("$OWNER", context.owner),
+        ("$REPO", context.repo),
+        ("$BRANCH", context.default_branch),
+    ):
         endpoint = endpoint.replace(var, val or "")
 
     body, status, error = gh_api_with_status(endpoint)
     response: dict[str, Any] = {"status_code": status, "body": body}
     evidence: dict[str, Any] = {
         "endpoint": endpoint,
-        "response": {"status_code": status, "body": _evidence_body(body, config.get("evidence_fields"))},
+        "response": {
+            "status_code": status,
+            "body": _evidence_body(body, config.get("evidence_fields")),
+        },
     }
 
     if 200 <= status < 300:
@@ -772,6 +784,7 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 confidence=1.0,
                 evidence=evidence,
             )
+
         evidence["expr"] = expr
         verdict, expr_error = _evaluate_boolean_cel_expr(expr, {"response": response})
         if expr_error is not None:
@@ -784,6 +797,7 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 evidence=evidence,
                 error_class="evaluation",
             )
+
         if verdict:
             return HandlerResult(
                 status=HandlerResultStatus.PASS,
@@ -791,6 +805,7 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
                 confidence=1.0,
                 evidence=evidence,
             )
+
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
             message=f"Platform API response for {endpoint} does not satisfy expr",
@@ -801,12 +816,29 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
     error_class = gh_api_error_class(status, error)
     if error:
         evidence["error"] = error[:500]
+
+    # Explicit failure declarations take precedence over inconclusive ones.
     fail_on_status = config.get("fail_on_status") or []
     if status > 0 and status in fail_on_status and error_class != "rate_limit":
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
             message=f"Platform API answered HTTP {status} for {endpoint}, which proves failure for this control",
             confidence=1.0,
+            evidence=evidence,
+        )
+
+    inconclusive_on_status = config.get("inconclusive_on_status") or []
+    if (
+        status > 0
+        and status in inconclusive_on_status
+        and error_class not in ("rate_limit", "auth")
+    ):
+        return HandlerResult(
+            status=HandlerResultStatus.INCONCLUSIVE,
+            message=(
+                f"Platform API answered HTTP {status} for {endpoint}; "
+                "the declared status is inconclusive for this control"
+            ),
             evidence=evidence,
         )
 

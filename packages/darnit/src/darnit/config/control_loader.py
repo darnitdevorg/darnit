@@ -623,7 +623,6 @@ def validate_step_authority(
                     f"outcome {outcome!r} is outside the {inv.handler!r} ceiling {sorted(ceiling)} "
                     "and the step records no promotion for it"
                 )
-
         if getattr(inv, "fail_on_miss", False):
             if inv.handler not in ("regex", "pattern"):
                 reject(f"fail_on_miss is only for pattern steps, not {inv.handler!r}")
@@ -635,6 +634,10 @@ def validate_step_authority(
                 reject(f"fail_on_status is only for gh_api steps, not {inv.handler!r}")
             if "fail" not in effective_outcomes(info, inv):
                 reject("fail_on_status requires outcome 'fail' in the step's effective set")
+
+        if getattr(inv, "inconclusive_on_status", None) is not None:
+            if inv.handler != "gh_api":
+                reject(f"inconclusive_on_status is only for gh_api steps, not {inv.handler!r}")
 
         expr = (getattr(inv, "model_extra", None) or {}).get("expr")
         if expr is not None:
@@ -648,7 +651,6 @@ def validate_step_authority(
             _validate_auth_fields(inv.model_extra or {}, reject)
         if inv.handler == "exec":
             _validate_exec_personal_record(inv.model_extra or {}, reject)
-
 
 def _validate_expr_decides(handler: str, expr: Any, provided: frozenset[str], reject: Callable[[str], None]) -> None:
     """``expr_decides`` needs an expression the orchestrator evaluates (feature 044, FR-015, framework-design 3.7)."""

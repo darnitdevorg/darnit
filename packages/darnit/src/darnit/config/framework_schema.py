@@ -196,6 +196,7 @@ class HandlerInvocation(BaseModel):
     existence: bool = False
     fail_on_miss: bool = False
     fail_on_status: list[int] | None = None
+    inconclusive_on_status: list[int] | None = None
     promotion: Promotion | None = None
 
     # Feature 044 (FR-015, framework-design 3.7): on a handler PASS the

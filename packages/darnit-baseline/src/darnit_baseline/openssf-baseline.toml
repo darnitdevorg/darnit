@@ -1803,6 +1803,7 @@ help_md = """Include OSI-approved license with releases.
 [[controls."OSPS-LE-02.02".passes]]
 handler = "gh_api"
 endpoint = "/repos/$OWNER/$REPO/license"
+inconclusive_on_status = [404]
 expr = 'type(response.body.license) == map && type(response.body.license.spdx_id) == string && response.body.license.spdx_id.matches("^(MIT|Apache-2\\.0|GPL-[23]\\.0|LGPL-[23]\\.[01]|BSD-[23]-Clause|MPL-2\\.0|ISC|Unlicense|0BSD|AGPL-3\\.0|EPL-[12]\\.0|CC0-1\\.0)$")'
 concludes = ["pass"]
 
@@ -1923,12 +1924,14 @@ help_md = """Include license file in release artifacts.
 [[controls."OSPS-LE-03.02".passes]]
 handler = "gh_api"
 endpoint = "/repos/$OWNER/$REPO/license"
+inconclusive_on_status = [404]
 expr = 'type(response.body.license) == map && type(response.body.license.spdx_id) == string && response.body.license.spdx_id != "" && response.body.license.spdx_id != "NOASSERTION"'
 concludes = ["pass"]
 
 [[controls."OSPS-LE-03.02".passes]]
 handler = "gh_api"
 endpoint = "/repos/$OWNER/$REPO/releases/latest"
+inconclusive_on_status = [404]
 expr = 'response.body.assets.exists(a, a.name.matches("(?i)^(license|copying|notice)"))'
 concludes = ["pass"]
 
