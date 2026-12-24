@@ -1021,6 +1021,7 @@ project_reference = "security.policy"
 | `template` | `str` | Template name from `[templates]` section |
 | `content` | `str` | Inline content (alternative to template) |
 | `overwrite` | `bool` | Overwrite existing files (default: false) |
+| `skip_if_exists` | `list[str]` | Optional repository-relative file paths or globs; when `path` does not exist and `overwrite` is false, if any matching repository-contained file exists (case-exact, excluding directories and outside symlinks), skip creation (`action = "none"`, `reason = "already_exists"`) |
 | `llm_enhance` | `str` | Optional prompt for AI-assisted customization of the created file |
 | `project_reference` | `str` | Optional dotted project field (`<section.field>`) that describes the created file, recorded after the file is created |
 
@@ -2823,6 +2824,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-10 | `file_create` step setting `skip_if_exists` (repository-contained, case-exact file check): suppresses duplicate file creation with `action = "none"` and `reason = "already_exists"` when an alternate dedicated document exists (preserving `skipped_outside_repository` reporting and failing explicitly on invalid patterns or path traversal), and `llm_enhance` propagates only when a step writes a file (Section 4.3; #702) |
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |

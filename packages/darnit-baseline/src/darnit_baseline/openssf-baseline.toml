@@ -1437,6 +1437,7 @@ handler = "file_create"
 path = "docs/DEPENDENCIES.md"
 template = "dependency_management_template"
 overwrite = false
+skip_if_exists = ["DEPENDENCIES.*", "docs/dependencies.*", "docs/DEPENDENCIES.*", "docs/dependency-policy.*"]
 
 [[controls."OSPS-DO-06.01".remediation.handlers]]
 handler = "manual"
@@ -3364,6 +3365,7 @@ handler = "file_create"
 path = "docs/TESTING.md"
 template = "testing_python"
 overwrite = false
+skip_if_exists = ["docs/testing.*", "docs/TESTING.*"]
 when = { detected_ecosystem = "python" }
 
 [[controls."OSPS-QA-06.02".remediation.handlers]]
@@ -3371,6 +3373,7 @@ handler = "file_create"
 path = "docs/TESTING.md"
 template = "testing_node"
 overwrite = false
+skip_if_exists = ["docs/testing.*", "docs/TESTING.*"]
 when = { detected_ecosystem = "node" }
 
 [[controls."OSPS-QA-06.02".remediation.handlers]]
@@ -3378,6 +3381,7 @@ handler = "file_create"
 path = "docs/TESTING.md"
 template = "testing_rust"
 overwrite = false
+skip_if_exists = ["docs/testing.*", "docs/TESTING.*"]
 when = { detected_ecosystem = "rust" }
 
 [[controls."OSPS-QA-06.02".remediation.handlers]]
@@ -3385,6 +3389,7 @@ handler = "file_create"
 path = "docs/TESTING.md"
 template = "testing_go"
 overwrite = false
+skip_if_exists = ["docs/testing.*", "docs/TESTING.*"]
 when = { detected_ecosystem = "go" }
 
 # Default fallback: generic testing instructions when ecosystem is unknown
@@ -3393,6 +3398,7 @@ handler = "file_create"
 path = "docs/TESTING.md"
 template = "testing_instructions"
 overwrite = false
+skip_if_exists = ["docs/testing.*", "docs/TESTING.*"]
 
 [controls."OSPS-QA-06.03"]
 name = "TestRequirements"
@@ -3962,6 +3968,7 @@ path = "SUPPORT.md"
 project_reference = "documentation.support"
 template = "support_template"
 overwrite = false
+skip_if_exists = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "docs/support.*"]
 
 [controls."OSPS-DO-03.02"]
 name = "VerifyReleaseAuthor"
@@ -4022,6 +4029,7 @@ handler = "file_create"
 path = "docs/RELEASE-VERIFICATION.md"
 template = "release_verification_template"
 overwrite = false
+skip_if_exists = ["docs/releases.*", "docs/RELEASE-VERIFICATION.*"]
 
 [controls."OSPS-DO-04.01"]
 name = "SupportScopeStatement"
@@ -4079,6 +4087,7 @@ path = "SUPPORT.md"
 project_reference = "documentation.support"
 template = "support_scope_template"
 overwrite = false
+skip_if_exists = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "docs/support.*"]
 
 [[controls."OSPS-DO-04.01".remediation.handlers]]
 handler = "manual"
@@ -4145,6 +4154,7 @@ path = "SUPPORT.md"
 project_reference = "documentation.support"
 template = "end_of_support_template"
 overwrite = false
+skip_if_exists = ["SUPPORT.*", ".github/SUPPORT.*", "docs/SUPPORT.*", "docs/support.*"]
 
 [[controls."OSPS-DO-05.01".remediation.handlers]]
 handler = "manual"
@@ -4307,6 +4317,7 @@ path = "ARCHITECTURE.md"
 project_reference = "documentation.architecture"
 template = "architecture_template"
 overwrite = false
+skip_if_exists = ["ARCHITECTURE.*", "docs/ARCHITECTURE.*", "docs/architecture.*", "docs/design.*", "docs/DESIGN.*", "DESIGN.*"]
 llm_enhance = "Customize this architecture document: analyze the project source code to identify real components, modules, and services; describe actual data flows based on the codebase; and identify real actors (users, admins, external systems) that interact with the software."
 
 [controls."OSPS-SA-02.01"]
