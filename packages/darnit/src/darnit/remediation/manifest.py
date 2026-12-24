@@ -15,7 +15,6 @@ import json
 import os
 import re
 import secrets
-import tempfile
 import threading
 import time
 from datetime import UTC, datetime
@@ -24,6 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.core.logging import get_logger
 from darnit.remediation.plan import normalize_repo_path
 from darnit.stores.defaults.platform_paths import user_data_root
@@ -141,17 +141,8 @@ def _timestamp(moment: datetime) -> str:
 def _write(path: Path, run: RunManifest, checkout: str | Path | None) -> None:
     if _inside(path, checkout):
         raise ValueError(f"refusing to store a remediation run at {path}: it is inside the audited repository")
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".run-", suffix=".json")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(run.model_dump(mode="json"), handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    text = json.dumps(run.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+    atomic_write_bytes(path, text.encode("utf-8"), mode=0o600, dir_mode=0o700, prefix=".run-")
 
 
 def _read(path: Path) -> RunManifest | None:
