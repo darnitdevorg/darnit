@@ -59,7 +59,10 @@ def _candidate(key: str, value: object, method: str = "MAINTAINERS.md") -> Resol
 
 
 def _payload(pending: list[ContextPromptRequest]) -> dict:
-    with patch("darnit.config.context_storage.get_pending_context", return_value=pending):
+    with (
+        patch("darnit_baseline.tools._validate_tool_path", return_value=(Path("/tmp/repo"), None)),
+        patch("darnit.config.context_storage.get_pending_context", return_value=pending),
+    ):
         result = get_pending_data(local_path="/tmp/repo", owner="example-org", repo="repo", limit=0)
     return _parse(result)
 

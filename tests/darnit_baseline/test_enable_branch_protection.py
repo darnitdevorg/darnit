@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,8 @@ def simulated_gh():
 
 
 def _run(local_path: Path, **kwargs) -> tuple[str, dict]:
+    if not (local_path / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(local_path)], check=True)
     output = enable_branch_protection(owner="o", repo="r", local_path=str(local_path), **kwargs)
     blocks = re.findall(r"```json\n(.*?)\n```", output, re.DOTALL)
     assert blocks, output

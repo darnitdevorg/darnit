@@ -20,12 +20,23 @@ from darnit.config.context_schema import (
     ResolvedValue,
     Standing,
 )
+from darnit_baseline import tools
 from darnit_baseline.tools import (
     _LLM_DIRECTIVE_PREFIX,
     _build_context_question,
     _context_key_order,
     get_pending_data,
 )
+
+
+@pytest.fixture(autouse=True)
+def _accept_mock_repository_path(monkeypatch) -> None:
+    """This module tests pending-data formatting, not repository validation."""
+    monkeypatch.setattr(
+        tools,
+        "_validate_tool_path",
+        lambda local_path, *, require_git=True: (tools.Path(local_path).resolve(), None),
+    )
 
 
 def _detected(key: str, value: object) -> ResolvedValue:
