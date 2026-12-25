@@ -10,6 +10,7 @@ only for that fixture.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -201,6 +202,26 @@ def test_platform_recordings_are_served_offline(framework: Framework, corpus: Pa
     assert results[("public", "SYN-04")].concluded_by == "exec"
     assert results[("unrecorded", "SYN-03")].status == "ERROR"
     assert results[("unrecorded", "SYN-04")].status != "PASS"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX sh wrapper test")
+def test_gh_stub_works_when_python_path_has_spaces(
+    framework: Framework, corpus: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spaced_dir = tmp_path / "dir with space"
+    spaced_dir.mkdir()
+    spaced_python = spaced_dir / "python"
+    spaced_python.symlink_to(sys.executable)
+    monkeypatch.setattr(sys, "executable", str(spaced_python))
+
+    recorded = '[fixture.platform."/repos/$OWNER/$REPO"]\nstatus = 200\nbody = { private = false }\n\n' + _label(
+        "SYN-04", "PASS"
+    )
+    _fixture(corpus, "public", recorded)
+
+    results = {(c.fixture, c.control_id): c for c in run_corpus(framework, corpus).controls}
+    assert results[("public", "SYN-04")].status == "PASS"
+    assert results[("public", "SYN-04")].concluded_by == "exec"
 
 
 def test_stand_in_tools_are_first_on_path(framework: Framework, corpus: Path) -> None:
