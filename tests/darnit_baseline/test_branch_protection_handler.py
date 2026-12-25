@@ -179,6 +179,7 @@ def _ruleset_detail(rule_type: str, review_count: int = 1) -> dict[str, Any]:
         "id": 1,
         "name": "Protect main",
         "enforcement": "active",
+        "bypass_actors": [],
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "rules": [
             {"type": rule_type, "parameters": {"required_approving_review_count": review_count}}
@@ -207,6 +208,118 @@ class TestRulesetPass:
         assert ev["matched_ruleset"] == {"id": 1, "name": "Protect main"}
         assert ev["classic_status"] == 404
         assert ev["rulesets_status"] == 200
+
+    def test_always_bypass_actor_prevents_pull_request_pass(self, monkeypatch, ctx):
+        detail = _ruleset_detail("pull_request")
+        detail["bypass_actors"] = [
+            {"actor_id": 2, "actor_type": "Team", "bypass_mode": "always"}
+        ]
+        seq = _GhResponseSequencer(
+            [
+                ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+                (
+                    "/rulesets",
+                    [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}],
+                    200,
+                    "",
+                ),
+                ("/rulesets/1", detail, 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+
+        assert result.status == HandlerResultStatus.FAIL
+        assert "always bypass" in result.evidence["considered_rulesets"][0]["reason"]
+
+    def test_pull_request_only_bypass_preserves_pull_request_requirement(self, monkeypatch, ctx):
+        detail = _ruleset_detail("pull_request")
+        detail["bypass_actors"] = [{"actor_id": 2, "actor_type": "Team", "bypass_mode": "pull_request"}]
+        seq = _GhResponseSequencer(
+            [
+                ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+                (
+                    "/rulesets",
+                    [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}],
+                    200,
+                    "",
+                ),
+                ("/rulesets/1", detail, 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_pull_request_only_bypass_invalidates_approval_requirement(self, monkeypatch, ctx):
+        detail = _ruleset_detail("pull_request")
+        detail["bypass_actors"] = [{"actor_id": 2, "actor_type": "Team", "bypass_mode": "pull_request"}]
+        seq = _GhResponseSequencer(
+            [
+                ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+                (
+                    "/rulesets",
+                    [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}],
+                    200,
+                    "",
+                ),
+                ("/rulesets/1", detail, 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": "require_approvals"}, ctx)
+
+        assert result.status == HandlerResultStatus.FAIL
+        assert "when merging a pull request" in result.evidence["considered_rulesets"][0]["reason"]
+
+    def test_pull_request_only_bypass_invalidates_status_checks(self, monkeypatch, ctx):
+        detail = _ruleset_detail("required_status_checks")
+        detail["bypass_actors"] = [{"actor_id": 2, "actor_type": "Team", "bypass_mode": "pull_request"}]
+        seq = _GhResponseSequencer(
+            [
+                ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+                (
+                    "/rulesets",
+                    [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}],
+                    200,
+                    "",
+                ),
+                ("/rulesets/1", detail, 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": "require_status_checks"}, ctx)
+
+        assert result.status == HandlerResultStatus.FAIL
+        assert "when merging a pull request" in result.evidence["considered_rulesets"][0]["reason"]
+
+    def test_missing_bypass_actor_visibility_is_not_a_pass(self, monkeypatch, ctx):
+        detail = _ruleset_detail("pull_request")
+        del detail["bypass_actors"]
+        seq = _GhResponseSequencer(
+            [
+                ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+                (
+                    "/rulesets",
+                    [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}],
+                    200,
+                    "",
+                ),
+                ("/rulesets/1", detail, 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert "bypass_actors" in result.message
 
     def test_ruleset_deletion_pass(self, monkeypatch, ctx):
         seq = _GhResponseSequencer([
@@ -275,9 +388,19 @@ class TestRulesetPass:
         assert "considered_rulesets" not in result.evidence
 
     def test_pass_via_classic_skips_rulesets(self, monkeypatch, ctx):
-        seq = _GhResponseSequencer([
-            ("/branches/main/protection", {"required_pull_request_reviews": {"required_approving_review_count": 1}}, 200, ""),
-        ])
+        seq = _GhResponseSequencer(
+            [
+                (
+                    "/branches/main/protection",
+                    {
+                        "required_pull_request_reviews": {"required_approving_review_count": 1},
+                        "enforce_admins": {"enabled": True},
+                    },
+                    200,
+                    "",
+                ),
+            ]
+        )
         _install(monkeypatch, seq)
         result = github_branch_protection_handler(
             {"requirement": "require_pull_request"}, ctx
@@ -287,6 +410,53 @@ class TestRulesetPass:
         assert "rulesets_status" not in result.evidence  # never consulted
         # And confirm we made exactly one call.
         assert len(seq.calls) == 1
+
+    @pytest.mark.parametrize("requirement", ["require_pull_request", "require_approvals"])
+    def test_classic_bypass_allowance_prevents_pass(self, monkeypatch, ctx, requirement):
+        seq = _GhResponseSequencer(
+            [
+                (
+                    "/branches/main/protection",
+                    {
+                        "required_pull_request_reviews": {
+                            "required_approving_review_count": 1,
+                            "bypass_pull_request_allowances": {"teams": [{"slug": "developers"}]},
+                        },
+                        "enforce_admins": {"enabled": True},
+                    },
+                    200,
+                    "",
+                ),
+                ("/rulesets", [], 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": requirement}, ctx)
+
+        assert result.status == HandlerResultStatus.FAIL
+
+    @pytest.mark.parametrize("requirement", ["require_pull_request", "require_approvals"])
+    def test_classic_admin_bypass_prevents_pass(self, monkeypatch, ctx, requirement):
+        seq = _GhResponseSequencer(
+            [
+                (
+                    "/branches/main/protection",
+                    {
+                        "required_pull_request_reviews": {"required_approving_review_count": 1},
+                        "enforce_admins": {"enabled": False},
+                    },
+                    200,
+                    "",
+                ),
+                ("/rulesets", [], 200, ""),
+            ]
+        )
+        _install(monkeypatch, seq)
+
+        result = github_branch_protection_handler({"requirement": requirement}, ctx)
+
+        assert result.status == HandlerResultStatus.FAIL
 
 
 class TestRefMatchingViaHandler:
@@ -530,7 +700,15 @@ class TestFailPaths:
     def test_both_surfaces_confirm_uses_classic_first(self, monkeypatch, ctx):
         """Classic 200 with signal short-circuits; rulesets endpoint is never called."""
         seq = _GhResponseSequencer([
-            ("/branches/main/protection", {"required_pull_request_reviews": {"required_approving_review_count": 1}}, 200, ""),
+            (
+                "/branches/main/protection",
+                {
+                    "required_pull_request_reviews": {"required_approving_review_count": 1},
+                    "enforce_admins": {"enabled": True},
+                },
+                200,
+                "",
+            ),
         ])
         _install(monkeypatch, seq)
         result = github_branch_protection_handler(
@@ -562,7 +740,14 @@ class TestFailPaths:
         seq = _GhResponseSequencer([
             (
                 "/branches/main/protection",
-                {"required_status_checks": {"strict": False, "contexts": [], "checks": [{"context": "ci/test", "app_id": 15368}]}},
+                {
+                    "required_status_checks": {
+                        "strict": False,
+                        "contexts": [],
+                        "checks": [{"context": "ci/test", "app_id": 15368}],
+                    },
+                    "enforce_admins": {"enabled": True},
+                },
                 200,
                 "",
             ),

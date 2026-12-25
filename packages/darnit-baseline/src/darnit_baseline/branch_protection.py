@@ -132,6 +132,7 @@ class _RulesetDetail(TypedDict, total=False):
     enforcement: Literal["active", "evaluate", "disabled"]
     conditions: _RulesetConditions
     rules: list[_RulesetRule]
+    bypass_actors: list[dict[str, Any]]
 
 
 class _RulesetSummary(TypedDict, total=False):
@@ -257,8 +258,15 @@ def _classic_carries_signal(
     body: dict[str, Any], requirement: ProtectionRequirement, minimum: int
 ) -> bool:
     """Return True iff the classic branch-protection response body carries the required signal."""
+    enforce_admins = body.get("enforce_admins")
+    if not isinstance(enforce_admins, dict) or enforce_admins.get("enabled") is not True:
+        return False
     if requirement is ProtectionRequirement.REQUIRE_PULL_REQUEST:
-        return body.get("required_pull_request_reviews") is not None
+        reviews = body.get("required_pull_request_reviews")
+        if not isinstance(reviews, dict):
+            return False
+        bypass_allowances = reviews.get("bypass_pull_request_allowances") or {}
+        return isinstance(bypass_allowances, dict) and not any(bypass_allowances.values())
     if requirement is ProtectionRequirement.PREVENT_DELETION:
         allow_deletions = body.get("allow_deletions") or {}
         return allow_deletions.get("enabled") is False
@@ -268,12 +276,38 @@ def _classic_carries_signal(
         return bool(checks.get("contexts") or checks.get("checks"))
     if requirement is ProtectionRequirement.REQUIRE_APPROVALS:
         reviews = body.get("required_pull_request_reviews") or {}
+        if not isinstance(reviews, dict):
+            return False
+        bypass_allowances = reviews.get("bypass_pull_request_allowances") or {}
+        if not isinstance(bypass_allowances, dict) or any(bypass_allowances.values()):
+            return False
         count = reviews.get("required_approving_review_count", 0)
         try:
             return int(count) >= minimum
         except (TypeError, ValueError):
             return False
     return False
+
+
+def _ruleset_bypass_satisfies(
+    bypass_actors: list[dict[str, Any]], requirement: ProtectionRequirement
+) -> tuple[bool, str]:
+    """Return whether a ruleset's bypass actors preserve the requested protection."""
+    for actor in bypass_actors:
+        if not isinstance(actor, dict):
+            return False, "bypass_actors contains an invalid actor"
+        bypass_mode = actor.get("bypass_mode")
+        if bypass_mode == "always":
+            return False, "a bypass actor can always bypass the ruleset"
+        if bypass_mode == "pull_request":
+            if requirement in (
+                ProtectionRequirement.PREVENT_DELETION,
+                ProtectionRequirement.REQUIRE_PULL_REQUEST,
+            ):
+                continue
+            return False, "a bypass actor can bypass the ruleset when merging a pull request"
+        return False, f"bypass actor has unknown mode {bypass_mode!r}"
+    return True, ""
 
 
 @dataclass
@@ -394,33 +428,57 @@ def _query_rulesets(
             )
             continue
         first_reason = ""
-        satisfied = False
+        satisfies_rule = False
         for rule in rules:
             ok, reason = _ruleset_satisfies(rule, requirement, minimum)
             if ok:
-                satisfied = True
+                satisfies_rule = True
                 break
             # A rule of the right type explains the miss better than an unrelated rule listed before it.
             if not first_reason or not reason.startswith("rule type is "):
                 first_reason = reason
-        if satisfied:
-            return _RulesetsResult(
-                source=VerdictSource.RULESET,
-                status=200,
-                matched={
+        if not satisfies_rule:
+            considered_all.append(
+                {
                     "id": detail.get("id", ruleset_id),
                     "name": detail.get("name", summary.get("name", "?")),
-                },
+                    "reason": first_reason or "no matching rule type",
+                }
+            )
+            continue
+        bypass_actors = detail.get("bypass_actors")
+        if not isinstance(bypass_actors, list):
+            return _RulesetsResult(
+                source=VerdictSource.PARTIAL_FETCH,
+                status=200,
+                matched=None,
                 considered=[],
                 truncated=0,
-                error="",
+                error=(
+                    f"ruleset {ruleset_id} response omits a readable bypass_actors list; "
+                    "cannot verify whether actors can bypass its rules"
+                ),
             )
-        considered_all.append(
-            {
+        bypass_ok, bypass_reason = _ruleset_bypass_satisfies(bypass_actors, requirement)
+        if not bypass_ok:
+            considered_all.append(
+                {
+                    "id": detail.get("id", ruleset_id),
+                    "name": detail.get("name", summary.get("name", "?")),
+                    "reason": bypass_reason,
+                }
+            )
+            continue
+        return _RulesetsResult(
+            source=VerdictSource.RULESET,
+            status=200,
+            matched={
                 "id": detail.get("id", ruleset_id),
                 "name": detail.get("name", summary.get("name", "?")),
-                "reason": first_reason or "no matching rule type",
-            }
+            },
+            considered=[],
+            truncated=0,
+            error="",
         )
 
     truncated = max(0, len(considered_all) - MAX_CONSIDERED_RULESETS)
@@ -584,7 +642,11 @@ def github_branch_protection_handler(
             "classic_status": classic.status,
             "rulesets_status": rulesets.status,
         },
-        error_class=gh_api_error_class(rulesets.status, rulesets.error),
+        error_class=(
+            "unavailable"
+            if rulesets.source is VerdictSource.PARTIAL_FETCH and rulesets.status == 200
+            else gh_api_error_class(rulesets.status, rulesets.error)
+        ),
     )
 
 

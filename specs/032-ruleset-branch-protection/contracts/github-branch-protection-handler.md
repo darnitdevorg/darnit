@@ -39,9 +39,15 @@ timeout = 30
 
 | Situation | Control status | Evidence `source` |
 |-----------|----------------|-------------------|
-| Classic surface 200 AND carries the required signal | PASS | `classic` |
-| Classic 404 AND rulesets list 200 AND at least one active ruleset targets branch AND satisfies requirement | PASS | `ruleset` |
-| Classic 200 without required signal AND rulesets list 200 AND at least one active ruleset targets branch AND satisfies requirement | PASS | `ruleset` |
+| Classic surface 200, required signal is present, and `enforce_admins.enabled` is `true` | PASS | `classic` |
+| Classic protection has the required signal but admins are not enforced | Consult rulesets; classic does not satisfy the requirement | (n/a) |
+| Classic pull-request reviews allow any bypass actor | Consult rulesets; classic does not satisfy pull-request or approval requirements | (n/a) |
+| Classic 404 AND rulesets list 200 AND at least one active ruleset targets branch, satisfies requirement, and has no disqualifying bypass actor | PASS | `ruleset` |
+| Classic 200 without required signal AND rulesets list 200 AND at least one active ruleset targets branch, satisfies requirement, and has no disqualifying bypass actor | PASS | `ruleset` |
+| A matching ruleset has an `always` bypass actor | That ruleset does not satisfy any requirement | `neither-surface-provided-protection` |
+| A matching ruleset has a `pull_request` bypass actor and the requirement is pull-request reviews, approvals, or status checks | That ruleset does not satisfy the requirement | `neither-surface-provided-protection` |
+| A matching ruleset has a `pull_request` bypass actor and the requirement is requiring a pull request or preventing deletion | The bypass does not allow a direct push or deletion; the ruleset may satisfy the requirement | `ruleset` |
+| A matching ruleset's `bypass_actors` list is not visible | INCONCLUSIVE (ERROR; bypass behavior cannot be verified) | `partial-fetch` |
 | Classic 404 AND rulesets list 200 empty | FAIL | `neither-surface-provided-protection` |
 | Classic 404 AND rulesets list 200 non-empty AND no active ruleset targets branch | FAIL | `neither-surface-provided-protection` |
 | Classic 200 without required signal AND rulesets list 200 AND no active ruleset satisfies requirement | FAIL | `neither-surface-provided-protection` |
@@ -79,6 +85,8 @@ Population rules (locked by data-model.md):
 - `rulesets_status` present iff the handler reached the rulesets endpoint (any source except `classic`).
 - `matched_ruleset` present iff `source == "ruleset"`.
 - `considered_rulesets` present iff `source == "neither-surface-provided-protection"` AND at least one active ruleset targeted the branch. Capped at 20 entries; `considered_rulesets_truncated` records the count of elided entries.
+
+Ruleset bypass actors are read from the ruleset detail response. Missing or unreadable `bypass_actors` on a ruleset that otherwise satisfies the requested requirement is an incomplete measurement and MUST NOT produce PASS. For classic protection, admins must be enforced; a non-empty `required_pull_request_reviews.bypass_pull_request_allowances` list prevents classic protection from satisfying pull-request and approval requirements.
 
 ## Failure-mode table
 
