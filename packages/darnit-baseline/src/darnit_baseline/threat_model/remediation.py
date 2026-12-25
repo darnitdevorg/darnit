@@ -12,9 +12,11 @@ executor writes them and records them in the run manifest.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import posixpath
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,7 +32,7 @@ from darnit.sieve.handler_registry import (
 from .discovery_models import CandidateFinding, FileScanStats, FindingGroup
 from .grouping import group_by_cli_family, group_by_query_id
 from .ranking import apply_cap, assign_stride_for_cli_families
-from .renderers.common import GeneratorOptions, severity_band
+from .renderers.common import GeneratorOptions, query_id_to_slug, severity_band
 from .renderers.data_flow import render_data_flow
 from .renderers.group_file import render_group_file
 from .renderers.raw_json import render_raw_json
@@ -376,6 +378,66 @@ def planned_file_change(
     return FileChange(path=relative, action="modify", content=content, before_digest=content_digest(current))
 
 
+_SLUG = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _committed_page_slugs(local_path: str, output_dir: str) -> set[str]:
+    """Slugs of the pages the last committed run wrote, from the ``raw-findings.json`` at HEAD.
+
+    Empty when there is none or it cannot be read. The file is repository
+    content, so a query ID that does not give a plain file name is dropped.
+    """
+    from darnit.remediation import git_state
+
+    try:
+        if not git_state.is_work_tree(local_path):
+            return set()
+        shown = git_state.run_git(local_path, "show", f"HEAD:./{posixpath.join(output_dir, 'raw-findings.json')}")
+        findings = json.loads(shown.stdout)["findings"] if shown.returncode == 0 else []
+        slugs = {query_id_to_slug(finding["query_id"]) for finding in findings}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
+        logger.warning("Committed raw-findings.json is unreadable; no findings page is removed: %s", e)
+        return set()
+    return {slug for slug in slugs if _SLUG.fullmatch(slug)}
+
+
+def _stale_page_changes(local_path: str, tree_path: str, output_dir: str, current: set[str]) -> list[FileChange]:
+    """One ``FileChange`` per page in ``findings/`` that no ``current`` slug writes.
+
+    A page the last committed run wrote is planned for deletion when git
+    tracks it; the executor still keeps it when it has uncommitted changes. A
+    page darnit did not write is kept (``not_generated``).
+    """
+    directory = posixpath.join(output_dir, "findings")
+    try:
+        names = sorted(os.listdir(os.path.join(tree_path, directory)))
+    except OSError:
+        return []
+    generated = _committed_page_slugs(local_path, output_dir)
+    changes: list[FileChange] = []
+    for name in names:
+        slug, extension = os.path.splitext(name)
+        relative = posixpath.join(directory, name)
+        full_path = os.path.join(tree_path, relative)
+        if extension != ".md" or slug in current or not os.path.isfile(full_path) or "\\" in name:
+            continue
+        if slug not in generated:
+            changes.append(FileChange(path=relative, action="none", reason="not_generated"))
+            continue
+        kept = FileChange(path=relative, action="none", reason="already_exists")
+        if os.path.islink(full_path) or not _tracked(local_path, relative):
+            changes.append(kept)
+            continue
+        try:
+            with open(full_path, "rb") as f:
+                before = content_digest(f.read())
+        except OSError:
+            changes.append(kept)
+            continue
+        changes.append(FileChange(path=relative, action="delete", before_digest=before))
+    return changes
+
+
 def _changes_evidence(changes: list[FileChange]) -> dict[str, Any]:
     return {
         "file_changes": [c.model_dump(mode="json") for c in changes],
@@ -416,7 +478,8 @@ def generate_threat_model_handler(
 
     Config fields:
         path: str - Output file path relative to repository root
-        overwrite: bool - Replace existing files git tracks (default: false)
+        overwrite: bool - Replace existing files git tracks, and delete the
+            findings pages of classes no longer found (default: false)
         min_score_for_consultation: float - Findings whose score
             (severity * confidence) is below this are not listed for model
             review (default: 2.0, the floor of the MEDIUM
@@ -642,6 +705,9 @@ def generate_threat_model_handler(
     changes = [
         planned_file_change(checkout_path, rel, text, overwrite, read_path=tree_path) for rel, text in contents.items()
     ]
+
+    if overwrite and _contained(root, posixpath.join(output_dir, "findings")):
+        changes += _stale_page_changes(checkout_path, tree_path, output_dir, {group.slug for group in groups})
 
     # The generator only sets stale flags in the reviewers' sidecar; it is
     # replaced only on the same terms as any other existing file.

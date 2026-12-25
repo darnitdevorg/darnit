@@ -86,6 +86,11 @@ def has_uncommitted_changes(repo: str | Path, path: str) -> bool:
     return bool(out.strip("\0"))
 
 
+def is_tracked(repo: str | Path, path: str) -> bool:
+    """True when ``path`` is in the index."""
+    return bool(_checked(repo, "--literal-pathspecs", "ls-files", "-z", "--", path).strip("\0"))
+
+
 def is_ignored(repo: str | Path, path: str) -> bool:
     """True when the repository's ignore rules exclude the untracked ``path``."""
     result = run_git(repo, "check-ignore", "-q", "--", path)
@@ -310,6 +315,7 @@ __all__ = [
     "has_uncommitted_changes",
     "holds_commit",
     "is_ignored",
+    "is_tracked",
     "is_work_tree",
     "merge_base",
     "operation_in_progress",

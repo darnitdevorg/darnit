@@ -2029,7 +2029,7 @@ def _file_lines(changes: list[FileChange], *, preview: bool) -> list[str]:
         if change.action == "none":
             lines.append(f"- `{change.path}`: not written ({change.not_written_because()})")
             continue
-        verb = {"create": "created", "modify": "modified"}[change.action]
+        verb = {"create": "created", "modify": "modified", "delete": "deleted"}[change.action]
         lines.append(f"- `{change.path}`: {'would be ' + verb if preview else verb}")
         if change.ignored:
             lines.append("  - ignored by the repository's ignore rules; it is never committed")

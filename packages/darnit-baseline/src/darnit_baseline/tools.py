@@ -1191,25 +1191,27 @@ def _write_threat_model_files(
 
     Each file is a ``file_create`` step, so the executor applies its checks
     (containment, uncommitted user changes, ignore rules) and records what it
-    writes in the run manifest for the git tools.
+    writes in the run manifest for the git tools. Planned deletions follow,
+    through the same executor, only when every file was written without error.
     """
     from darnit.config.framework_schema import HandlerInvocation, RemediationConfig
     from darnit.remediation import manifest
-    from darnit.remediation.executor import RemediationExecutor
+    from darnit.remediation.executor import RemediationExecutor, WriteRefused
 
-    left = [c for c in changes if not c.changes]
+    left = [c for c in changes if not c.changes and c.reason != "not_generated"]
+    kept = [f"{c.path} (not a page darnit generated)" for c in changes if c.reason == "not_generated"]
+    deletions = [c for c in changes if c.action == "delete"]
     steps = [
         HandlerInvocation(handler="file_create", path=c.path, content=c.content, overwrite=c.action == "modify")
         for c in changes
-        if c.changes
+        if c.action in ("create", "modify")
     ]
     written: list[str] = []
+    deleted: list[str] = []
     errors: list[str] = []
     run_id: str | None = None
+    executor = RemediationExecutor(local_path=str(repo_path), owner=owner, repo=repo, run_id=manifest.new_run_id())
     if steps:
-        executor = RemediationExecutor(
-            local_path=str(repo_path), owner=owner, repo=repo, run_id=manifest.new_run_id()
-        )
         result = executor.execute("OSPS-SA-03.02", RemediationConfig(handlers=steps), dry_run=False)
         written = [c.path for c in result.file_changes if c.changes]
         left += [c for c in result.file_changes if not c.changes]
@@ -1219,7 +1221,21 @@ def _write_threat_model_files(
             if entry.get("status") == "error"
         ]
         run_id = result.run_id or (executor.run_id if written else None)
-    if written:
+    for change in deletions:
+        if errors:
+            kept.append(f"{change.path} (its finding class is gone, but the threat model was not fully written)")
+            continue
+        try:
+            applied = executor.delete_file(change)
+        except (WriteRefused, OSError, ValueError, LookupError) as e:
+            kept.append(f"{change.path} (its finding class is gone, but it was not deleted: {e})")
+            continue
+        if applied.changes:
+            deleted.append(applied.path)
+            run_id = executor.run_id
+        else:
+            kept.append(f"{change.path} (its finding class is gone, but it has uncommitted changes)")
+    if written or deleted:
         try:
             from darnit.tools.audit import invalidate_full_audit_cache
 
@@ -1232,6 +1248,9 @@ def _write_threat_model_files(
     lines = [headline]
     if written:
         lines.append(f"Wrote {len(written)} file(s) in {repo_path}: {', '.join(written)}")
+    if deleted:
+        lines.append(f"Deleted {len(deleted)} page(s) of findings that no longer exist: {', '.join(deleted)}")
+    if written or deleted:
         lines.append(f"Run id: {run_id} (commit_remediation_changes commits exactly these files)")
     else:
         lines.append("Nothing was written.")
@@ -1240,6 +1259,7 @@ def _write_threat_model_files(
             f"Not written: {change.path} ({change.reason}; an existing file is replaced only when "
             "git tracks it and it has no uncommitted changes)"
         )
+    lines += [f"Kept: {page}" for page in kept]
     for error in errors:
         lines.append(f"Error: {error}")
     return "\n".join(lines)
@@ -1271,7 +1291,9 @@ def generate_threat_model(
             files are written through the remediation executor and recorded
             in a remediation run, so commit_remediation_changes can commit
             them. A missing file is created; an existing file is replaced
-            only when git tracks it and it has no uncommitted changes.
+            only when git tracks it and it has no uncommitted changes. In
+            the multi-file layout, the findings page of a class that is no
+            longer found is deleted on the same terms.
         detail_level: Detail level for Markdown output - "summary" or "detailed"
             (default). Only affects Markdown; SARIF/JSON always include full detail.
 

@@ -665,10 +665,15 @@ class RemediationExecutor:
         return False
 
     def _simulate_write_to_scratch(self, change: FileChange) -> None:
-        if self.scratch_path and change.changes and change.content is not None:
+        if self.scratch_path and change.changes:
             root = os.path.realpath(self.scratch_path)
             full_path = os.path.join(root, change.path)
-            if within_repository(root, full_path):
+            if not within_repository(root, full_path):
+                return
+            if change.action == "delete":
+                if os.path.lexists(full_path):
+                    os.unlink(full_path)
+            elif change.content is not None:
                 os.makedirs(os.path.dirname(full_path), exist_ok=True)
                 _write_bytes_atomic(full_path, change.content.encode("utf-8"))
 
@@ -829,8 +834,8 @@ class RemediationExecutor:
             raise WriteRefused(f"{path}: {e}") from e
         return not self._written_this_run(path), False
 
-    def _recorded_files(self) -> dict[str, str]:
-        """Path to recorded content digest of every file this run wrote, from one read of the run manifest."""
+    def _recorded_files(self) -> dict[str, str | None]:
+        """Path to recorded content digest (None: deleted) of every file this run wrote, from one manifest read."""
         if self.run_id is None:
             return {}
         repository = manifest.repository_identity(self.local_path, self.owner, self.repo, host=self.host)
@@ -838,11 +843,15 @@ class RemediationExecutor:
         return {f.path: f.after_digest for f in run.files} if run else {}
 
     def _written_this_run(self, path: str) -> bool:
-        recorded = self._recorded_files().get(path)
-        if recorded is None:
+        files = self._recorded_files()
+        if path not in files:
             return False
+        recorded = files[path]
+        full_path = os.path.join(self.local_path, path)
+        if recorded is None:
+            return not os.path.lexists(full_path)
         try:
-            with open(os.path.join(self.local_path, path), "rb") as f:
+            with open(full_path, "rb") as f:
                 return content_digest(f.read()) == recorded
         except OSError:
             return False
@@ -855,16 +864,30 @@ class RemediationExecutor:
         ignores comes back with ``ignored = True``.
 
         Raises:
-            WriteRefused: the target resolves outside the repository, or its
-                git state cannot be read.
+            WriteRefused: the target resolves outside the repository, its git
+                state cannot be read, or it is a deletion git could not undo.
         """
         if not change.changes:
             return change
+        if change.action == "delete":
+            self._refuse_link_deletion(change)
         change = self._real_change(change)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
             return FileChange(path=change.path, action="none", reason="user_changes_present")
+        if change.action == "delete":
+            self._refuse_unrecoverable_deletion(change, ignored)
         return change.model_copy(update={"ignored": True}) if ignored else change
+
+    def _refuse_link_deletion(self, change: FileChange) -> None:
+        """A deletion names a file: following a link would remove the file it points to."""
+        if os.path.islink(os.path.join(self.local_path, change.path)):
+            raise WriteRefused(f"{change.path} is a symbolic link; it is not deleted")
+
+    def _refuse_unrecoverable_deletion(self, change: FileChange, ignored: bool) -> None:
+        """Only a file whose content git holds is deleted; :meth:`_vcs_state` already ruled out uncommitted changes."""
+        if not self._in_git or ignored:
+            raise WriteRefused(f"{change.path} is not tracked by git; it is not deleted")
 
     def _real_change(self, change: FileChange) -> FileChange:
         """``change`` at the repository path its target resolves to, through symbolic links (#1286).
@@ -917,7 +940,9 @@ class RemediationExecutor:
         is not written and comes back as ``action = "none"``, reason
         ``user_changes_present`` (FR-011); a target the repository ignores is
         written and comes back with ``ignored = True``, so it is never staged
-        (FR-014).
+        (FR-014). A deletion removes only a file git tracks, never through a
+        symbolic link, and is recorded with no digest so the git tools stage
+        the removal.
 
         Raises:
             WriteRefused: the target is outside the repository, its git state
@@ -931,15 +956,18 @@ class RemediationExecutor:
         if not within_repository(root, full_path):
             raise WriteRefused(f"{change.path} resolves outside the repository")
         planned_path, exists = change.path, os.path.lexists(full_path)
+        if change.action == "delete":
+            self._refuse_link_deletion(change)
         change = self._real_change(change)
-        assert change.content is not None
         full_path = os.path.join(root, change.path)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
             return FileChange(path=change.path, action="none", reason="user_changes_present")
         if change.action == "create" and exists:
             raise WriteRefused(f"{planned_path} exists; it was planned as a new file")
-        if change.action == "modify":
+        if change.action == "delete":
+            self._refuse_unrecoverable_deletion(change, ignored)
+        if change.action in ("modify", "delete"):
             try:
                 with open(full_path, "rb") as f:
                     current = f.read()
@@ -949,13 +977,27 @@ class RemediationExecutor:
                 raise WriteRefused(f"{change.path} changed since it was planned")
 
         repository, run_id = self._ensure_run()
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        _write_bytes_atomic(full_path, change.content.encode("utf-8"))
-        manifest.record_file(repository, run_id, change.path, change.after_digest or "", checkout=self.local_path)
+        if change.action == "delete":
+            os.unlink(full_path)
+        else:
+            assert change.content is not None
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            _write_bytes_atomic(full_path, change.content.encode("utf-8"))
+        manifest.record_file(repository, run_id, change.path, change.after_digest, checkout=self.local_path)
         from darnit.core.utils import clear_dir_entries_cache
 
         clear_dir_entries_cache()
         return change.model_copy(update={"ignored": True}) if ignored else change
+
+    def delete_file(self, change: FileChange) -> FileChange:
+        """Apply one planned deletion through the single writer, as :meth:`_write` applies a handler's.
+
+        Raises:
+            WriteRefused: ``change`` is not a deletion, or :meth:`_write` refuses it.
+        """
+        if change.action != "delete":
+            raise WriteRefused(f"{change.path} was not planned as a deletion")
+        return self._write(change)
 
     def amend_created(self, created: FileChange, content: str) -> FileChange:
         """Replace the content of a file this run created, through the single writer (framework-design 4.3).
