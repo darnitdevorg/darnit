@@ -647,6 +647,61 @@ class TestUseLocatorAndOnPass:
         on_pass = _auto_derive_on_pass(control)
         assert on_pass is None  # Don't override explicit on_pass
 
+    @pytest.mark.unit
+    def test_effective_derived_on_pass_is_proposed_not_written(self, tmp_path):
+        """A derived on_pass reached through effective loading is reported, never written."""
+        from darnit.config.control_loader import load_controls_from_effective
+        from darnit.config.framework_schema import (
+            ControlConfig,
+            FrameworkConfig,
+            FrameworkMetadata,
+            HandlerInvocation,
+            LocatorConfig,
+        )
+        from darnit.config.merger import merge_configs
+        from darnit.sieve.models import CheckContext
+
+        (tmp_path / "README.md").write_text("# widget\n", encoding="utf-8")
+        before = {str(p.relative_to(tmp_path)): p.read_bytes() for p in sorted(tmp_path.rglob("*")) if p.is_file()}
+
+        framework = FrameworkConfig(
+            metadata=FrameworkMetadata(name="test-framework", display_name="Test Framework", version="1.0.0"),
+            controls={
+                "TEST-README-01": ControlConfig(
+                    name="ReadmeExists",
+                    level=1,
+                    domain="DO",
+                    description="A README exists",
+                    passes=[HandlerInvocation(handler="file_exists", use_locator=True, existence=True)],
+                    locator=LocatorConfig(
+                        project_path="documentation.readme",
+                        discover=["README.md"],
+                    ),
+                )
+            },
+        )
+
+        specs = load_controls_from_effective(merge_configs(framework))
+        assert len(specs) == 1
+        spec = specs[0]
+        assert "on_pass" in spec.metadata
+
+        context = CheckContext(
+            owner="example-org",
+            repo="widget",
+            local_path=str(tmp_path),
+            default_branch="main",
+            control_id="TEST-README-01",
+            project_context={},
+        )
+        result = SieveOrchestrator().verify(spec, context)
+
+        assert result.status == "PASS"
+        assert result.evidence["proposed_project_update"] == {"documentation.readme": "README.md"}
+        after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in sorted(tmp_path.rglob("*")) if p.is_file()}
+        assert after == before
+        assert not (tmp_path / ".project").exists()
+
 
 # =============================================================================
 # 10.9: Template variable tests
