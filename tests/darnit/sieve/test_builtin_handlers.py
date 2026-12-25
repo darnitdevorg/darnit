@@ -5,7 +5,7 @@ HandlerContext objects and tmp_path fixtures. These are the handlers
 that implementation authors study as examples — they should have solid
 unit test coverage.
 """
-
+import sys
 import os
 import subprocess
 from pathlib import Path
@@ -296,7 +296,7 @@ class TestFileExistsHandlerDepthLimited:
 
         pass_res = file_exists_handler({"files": ["MANIFEST.toml"], "max_depth": 2}, ctx)
         assert pass_res.status == HandlerResultStatus.PASS
-        assert pass_res.evidence["relative_path"] == os.path.join("deep", "dir", "MANIFEST.toml")
+        assert pass_res.evidence["relative_path"] == "deep/dir/MANIFEST.toml"
 
     def test_max_depth_broken_symlink_not_found(self, tmp_path, ctx):
         """Broken symlinks matching pattern are not counted as found (issue #645)."""
@@ -462,7 +462,7 @@ class TestExecHandler:
     def test_stdout_truncated_in_evidence(self, ctx):
         """Long stdout is truncated to 2000 chars in evidence."""
         result = exec_handler(
-            {"command": ["python3", "-c", "print('x' * 5000)"]},
+            {"command": [sys.executable, "-c", "print('x' * 5000)"]},
             ctx,
         )
         assert result.status == HandlerResultStatus.PASS
