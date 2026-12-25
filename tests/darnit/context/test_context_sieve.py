@@ -241,6 +241,55 @@ class TestContextSieve:
         assert len(result.value) >= 2
 
     @pytest.mark.unit
+    def test_parse_codeowners_ignores_inline_comment_handles(self):
+        """Handles inside inline comments are not parsed as owners (#1421)."""
+        sieve = ContextSieve()
+        content = (
+            "# Full-line comment mentioning @ignored-full\n"
+            "   # Indented comment mentioning @ignored-indented\n"
+            "* @alice # formerly @bob\n"
+            "*.js    @js-owner #This is an inline comment mentioning @other.\n"
+            "/docs/ @org/docs-team # replaced @org/old-team\n"
+            "/only-comment/ # @ghost\n"
+            "/glued/ @carol#note @dave\n"
+            r"\#escaped.md @erin # formerly @frank" + "\n"
+            "/plain/ @grace # plain comment with no handle\n"
+        )
+        assert sieve._parse_codeowners(content) == [
+            "@alice",
+            "@carol",
+            "@erin",
+            "@grace",
+            "@js-owner",
+            "@org/docs-team",
+        ]
+
+    @pytest.mark.unit
+    def test_detect_maintainers_from_codeowners_ignores_inline_comment_handles(
+        self, temp_repo
+    ):
+        """detect('maintainers', ...) excludes @handles in CODEOWNERS inline comments (#1421)."""
+        github_dir = Path(temp_repo) / ".github"
+        github_dir.mkdir()
+        (github_dir / "CODEOWNERS").write_text(
+            "# Maintainers: @comment-only\n"
+            "* @alice # formerly @bob\n"
+        )
+
+        sieve = ContextSieve()
+        result = sieve.detect("maintainers", temp_repo, "owner", "repo")
+
+        assert result.key == "maintainers"
+        assert result.is_usable
+        codeowners_signals = [
+            s for s in result.signals if s.evidence.get("file") == ".github/CODEOWNERS"
+        ]
+        assert len(codeowners_signals) == 1
+        assert codeowners_signals[0].value == ["@alice"]
+        assert "@bob" not in result.value
+        assert "@comment-only" not in result.value
+
+    @pytest.mark.unit
     def test_detect_maintainers_from_package_json(self, temp_repo):
         """Detects maintainers from package.json."""
         (Path(temp_repo) / "package.json").write_text("""{
