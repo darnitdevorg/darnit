@@ -109,6 +109,26 @@ def test_audit_of_a_framework_left_out_is_refused(tmp_path: Path, repo: Path) ->
 
 
 @pytest.mark.integration
+def test_plan_of_a_framework_left_out_is_refused(tmp_path: Path, repo: Path) -> None:
+    config = _operator_config(tmp_path, ["hello"])
+
+    report, output = _run_cli(
+        tmp_path,
+        "plan",
+        str(repo),
+        "--framework",
+        "testchecks-steps",
+        "--operator-config",
+        str(config),
+    )
+
+    assert report["exit"] == 1
+    assert "not in the operator configuration's plugins.allowed list (hello)" in output
+    assert "TCS-DOC-01" not in output
+    assert "darnit_testchecks" not in report["modules"], output
+
+
+@pytest.mark.integration
 def test_allowed_plugin_still_registers_its_step_types(tmp_path: Path, repo: Path) -> None:
     config = _operator_config(tmp_path, ["testchecks-steps"])
 
