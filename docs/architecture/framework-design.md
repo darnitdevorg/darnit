@@ -933,6 +933,8 @@ Every remediation runs in one of two modes. The executor passes the mode to each
 - `evidence["file_changes"]`: a list of `FileChange`;
 - `evidence["change_sets"]`: a list of `ChangeSet` (`platform_setting` only, 4.5).
 
+**Blocking planning errors.** In apply mode, a plan-mode handler result with status `ERROR` blocks the entire remediation before approval checks or any apply-mode handler invocation. The failure result preserves the planning details and plan, reports no applied file changes, and performs no file, platform, or manifest writes. `WARN` and `INCONCLUSIVE` results alone do not block apply.
+
 `FileChange` (models in `specs/043-remediation-safety/data-model.md`):
 
 | Field | Type | Description |
@@ -980,6 +982,17 @@ Templates and `when` clauses are evaluated in plan mode exactly as in apply mode
 - **WHEN** a remediation runs with `HandlerContext.mode = "plan"`
 - **THEN** no file in the repository, no platform setting, and no run manifest MUST change
 - **AND** every handler that registered `supports_plan=True`, including `yaml_inject`, MUST return its planned changes without writing
+
+#### Scenario: A planning error blocks the entire apply
+- **WHEN** any handler returns `ERROR` in plan mode
+- **THEN** the executor MUST return failure without invoking any handler in apply mode
+- **AND** the failure result MUST preserve the planning details and plan, and report no applied file changes
+- **AND** no repository file, platform setting, or run manifest MUST change
+- **AND** approval MUST NOT override the planning error
+
+#### Scenario: A warning does not block apply
+- **WHEN** a plan-mode handler returns `WARN` or `INCONCLUSIVE` and another handler has a valid plan
+- **THEN** the executor MUST continue applying the valid plan
 
 #### Scenario: Target file already present
 - **WHEN** a `file_create` step targets a file that exists and `overwrite` is false
