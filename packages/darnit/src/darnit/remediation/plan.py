@@ -26,8 +26,10 @@ _FORBID = ConfigDict(extra="forbid")
 
 DIGEST_PREFIX = "sha256:"
 
-FileChangeAction = Literal["create", "modify", "none"]
-FileChangeReason = Literal["already_exists", "user_changes_present", "when_not_met", "created_by_other_control"]
+FileChangeAction = Literal["create", "modify", "delete", "none"]
+FileChangeReason = Literal[
+    "already_exists", "user_changes_present", "when_not_met", "created_by_other_control", "not_generated"
+]
 OutcomeKind = Literal[
     "fixed",
     "changed_not_passing",
@@ -92,7 +94,7 @@ def not_written_because(reason: str | None, created_by: str | None = None) -> st
 
 
 class FileChange(BaseModel):
-    """One file a remediation step would create or modify, or leaves alone with a reason."""
+    """One file a remediation step would create, modify or delete, or leaves alone with a reason."""
 
     model_config = _FORBID
 
@@ -131,6 +133,12 @@ class FileChange(BaseModel):
             raise ValueError(f"a FileChange with action {self.action!r} has no reason")
         if self.created_by is not None:
             raise ValueError(f"a FileChange with action {self.action!r} has no created_by")
+        if self.action == "delete":
+            if self.content is not None or self.after_digest is not None:
+                raise ValueError("a deleted file has no resulting content")
+            if self.before_digest is None:
+                raise ValueError("a deleted file needs the before_digest it was planned against")
+            return self
         if self.content is None:
             raise ValueError(f"a FileChange with action {self.action!r} needs its resulting content")
         if self.action == "create" and self.before_digest is not None:

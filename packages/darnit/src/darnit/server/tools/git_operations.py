@@ -31,6 +31,7 @@ from darnit.remediation.git_state import (
     has_uncommitted_changes,
     holds_commit,
     is_ignored,
+    is_tracked,
     is_work_tree,
     merge_base,
     resolve_base,
@@ -231,8 +232,9 @@ def commit_remediation_changes_impl(
     """Commit the files a remediation run wrote, and nothing else.
 
     Stages, with explicit pathspecs, only the run manifest's files whose
-    current content digest equals the digest remediation wrote; a file
-    changed or deleted since is a conflict and nothing is committed. Ignored
+    current content digest equals the digest remediation wrote, and the
+    removal of files it deleted; a file changed, deleted or recreated since is
+    a conflict and nothing is committed. Ignored
     files are never staged. Other staged or unstaged changes are left as they
     are. The message carries ``Darnit-Remediation-Run: <run_id>``; the commit
     (and, if none was recorded, the branch) is recorded in the manifest.
@@ -271,9 +273,18 @@ def commit_remediation_changes_impl(
         conflicts: list[str] = []
         ignored: list[str] = []
         to_commit: list[str] = []
+        already_staged: set[str] = set()  # deletions gone from the index too; ``git add`` rejects their paths
         for entry in run.files:
             if is_ignored(resolved_path, entry.path):
                 ignored.append(entry.path)
+                continue
+            if entry.after_digest is None:
+                if os.path.lexists(os.path.join(resolved_path, entry.path)):
+                    conflicts.append(f"{entry.path} (recreated since remediation deleted it)")
+                elif has_uncommitted_changes(resolved_path, entry.path):
+                    to_commit.append(entry.path)
+                    if not is_tracked(resolved_path, entry.path):
+                        already_staged.add(entry.path)
                 continue
             try:
                 with open(os.path.join(resolved_path, entry.path), "rb") as f:
@@ -303,9 +314,11 @@ Review these files, then re-run remediation or commit them yourself.
             return f"No remediation changes to commit for run {run.run_id}.{ignored_note}"
 
         prefix = show_prefix(resolved_path)
-        result = run_git(resolved_path, "--literal-pathspecs", "add", "--", *to_commit)
-        if result.returncode != 0:
-            return _error(f"staging remediation files: {result.stderr.strip()}")
+        to_stage = [path for path in to_commit if path not in already_staged]
+        if to_stage:
+            result = run_git(resolved_path, "--literal-pathspecs", "add", "--", *to_stage)
+            if result.returncode != 0:
+                return _error(f"staging remediation files: {result.stderr.strip()}")
 
         message = message or _describe(to_commit)
         full_message = f"{message}\n\nApplied via darnit compliance server.\n\n{TRAILER_KEY}: {run.run_id}\n"

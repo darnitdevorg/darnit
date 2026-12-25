@@ -374,7 +374,7 @@ def get_pass_candidates_impl(
         if run is None:
             note = f"run {run_id} not found for {identity.canonical}"
         else:
-            written = {f.path: f.after_digest for f in run.files}
+            written = {f.path: f.after_digest for f in run.files if f.after_digest is not None}
 
     def entry(result: dict[str, Any]) -> dict[str, Any]:
         candidate = result["candidate"]

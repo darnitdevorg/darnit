@@ -82,9 +82,23 @@ class TestFileChange:
         with pytest.raises(ValidationError):
             FileChange(path="SECURITY.md", action="create", content="x", reason="already_exists")
 
+    def test_delete_carries_only_the_state_it_was_planned_against(self) -> None:
+        change = FileChange(path="a.md", action="delete", before_digest=content_digest("x"))
+
+        assert change.changes
+        assert change.content is None and change.after_digest is None
+
+    @pytest.mark.parametrize(
+        "fields",
+        [{}, {"before_digest": "sha256:0", "content": "x"}, {"before_digest": "sha256:0", "reason": "already_exists"}],
+    )
+    def test_inconsistent_delete_is_rejected(self, fields: dict[str, str]) -> None:
+        with pytest.raises(ValidationError):
+            FileChange(path="a.md", action="delete", **fields)
+
     def test_unknown_action_is_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            FileChange(path="SECURITY.md", action="delete", content="x")
+            FileChange(path="SECURITY.md", action="rename", content="x")
 
     def test_mismatched_after_digest_is_rejected(self) -> None:
         with pytest.raises(ValidationError):

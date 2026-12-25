@@ -136,13 +136,24 @@ def _full_content(change: FileChange, note: str) -> list[str]:
     return [header] + [f"    {shown}" for line in resulting for shown in _shown("| ", line)]
 
 
+def _deleted_lines(change: FileChange, root: str | Path | None) -> list[str]:
+    current = _current_text(root, change)
+    if current is None:
+        return [f"  delete {_printable(change.path)} (the current file cannot be read)"]
+    removed = _lines(current)
+    header = f"  delete {_printable(change.path)} ({len(removed)} lines):"
+    return [header] + [f"    {shown}" for line in removed for shown in _shown("- ", line)]
+
+
 def _file_lines(change: FileChange, root: str | Path | None) -> list[str]:
-    """``change`` in full: a created file's content, or a modified file's diff against its current content.
+    """``change`` in full: a created or deleted file's content, or a modified file's diff against its current content.
 
     Line endings and separators are shown escaped (``\\r``, ``\\u2028``), and a
     missing final newline is marked, so a change only in whitespace or line
     endings is never an empty diff.
     """
+    if change.action == "delete":
+        return _deleted_lines(change, root)
     current = _current_text(root, change) if change.action == "modify" else None
     if current is None:
         note = "; the current file cannot be read, so the full resulting content follows" if change.action == "modify" else ""
@@ -171,7 +182,7 @@ def _file_lines(change: FileChange, root: str | Path | None) -> list[str]:
 def describe_plan_item(item: PlanItem, reasons: Sequence[str], root: str | Path | None = None) -> list[str]:
     """The lines a person reads before approving ``item`` individually (framework-design 15.3, 15.8).
 
-    Nothing is truncated: a created file is shown in full, a modified file as
+    Nothing is truncated: a created or deleted file is shown in full, a modified file as
     a unified diff against its current content under ``root`` (in full when
     that cannot be read), every character escaped to printable ASCII.
     """

@@ -1,7 +1,8 @@
 """Operator-side record of what one remediation run wrote (feature 043, research R7).
 
 A run manifest lists every file the executor wrote, with the digest of the
-content it wrote, and every platform change set it applied. The git tools
+content it wrote (none for a file it deleted), and every platform change set
+it applied. The git tools
 commit only those files, and only while their content still matches. The
 manifest lives under the darnit data root at
 ``remediation/<repository-identity>/<run_id>.json`` (mode 0600), never inside
@@ -43,7 +44,7 @@ class ManifestFile(BaseModel):
     model_config = _FORBID
 
     path: str
-    after_digest: str
+    after_digest: str | None  # None: the executor deleted the file
 
     @field_validator("path")
     @classmethod
@@ -192,9 +193,9 @@ def _update(repository: str, run_id: str, checkout: str | Path | None, change) -
 
 
 def record_file(
-    repository: str, run_id: str, path: str, after_digest: str, *, checkout: str | Path | None
+    repository: str, run_id: str, path: str, after_digest: str | None, *, checkout: str | Path | None
 ) -> RunManifest:
-    """Record that the executor wrote ``path`` with content ``after_digest``."""
+    """Record that the executor wrote ``path`` with content ``after_digest``, or deleted it (None)."""
     entry = ManifestFile(path=path, after_digest=after_digest)
 
     def change(run: RunManifest) -> None:
