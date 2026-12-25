@@ -1096,6 +1096,10 @@ docs_url = "https://keepachangelog.com/"
 name = "StandardizedDependencyTools"
 description = "Use standardized tooling for dependency ingestion"
 tags = { level = 2, domain = "BR", build = true, dependencies = true }
+# This requirement applies when a build pipeline ingests dependencies. Projects
+# with no dependency manager, including stdlib-only Python scripts, have none to
+# ingest.
+when = { package_manager_support = "supported" }
 
 # Deterministic: Check for standard dependency manifest files
 docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-br-0501"
@@ -2039,7 +2043,8 @@ description = "Project has dependency manifest files"
 tags = { level = 1, domain = "QA", quality = true, dependencies = true }
 # The requirement applies only when the project's package management system
 # supports a dependency list. Skipped (N/A) for script-only projects such as
-# shell tools; when darnit cannot tell, the key is absent and the control runs.
+# shell tools and stdlib-only Python; when darnit cannot tell, the key is absent
+# and the control runs.
 when = { package_manager_support = "supported" }
 
 docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-qa-0201"

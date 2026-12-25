@@ -11,9 +11,12 @@ run in the right environments.
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import subprocess
+import sys
+import tokenize
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -335,6 +338,147 @@ _PACKAGE_SCAN_MAX_DEPTH = 4
 _PACKAGE_SCAN_MAX_ENTRIES = 5000
 
 
+def _python_import_status(path: Path, root: Path, python_files: list[Path]) -> bool | None:
+    """Return True for external imports, False for known-local imports, or None if uncertain."""
+    try:
+        with tokenize.open(path) as source:
+            tree = ast.parse(source.read(), filename=str(path))
+    except (OSError, SyntaxError, UnicodeDecodeError, LookupError):
+        return None
+
+    local_roots = {root}
+    parent = path.parent
+    while parent != root:
+        local_roots.add(parent)
+        parent = parent.parent
+
+    def is_local(module: str) -> bool:
+        top_level = module.partition(".")[0]
+        for base in local_roots:
+            package = base / top_level
+            if (base / f"{top_level}.py").is_file() or (package / "__init__.py").is_file():
+                return True
+            if package.is_dir() and any(source.is_relative_to(package) for source in python_files):
+                return True
+        return False
+
+    def is_external(module: str) -> bool:
+        top_level = module.partition(".")[0]
+        return top_level not in sys.stdlib_module_names and not is_local(module)
+
+    importlib_aliases = {"importlib"}
+    builtins_aliases = {"builtins"}
+    import_module_aliases = {"import_module"}
+    import_aliases = {"__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "importlib":
+                    importlib_aliases.add(alias.asname or "importlib")
+                elif alias.name == "builtins":
+                    builtins_aliases.add(alias.asname or "builtins")
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "importlib":
+                import_module_aliases.update(
+                    alias.asname or alias.name for alias in node.names if alias.name == "import_module"
+                )
+            elif node.module == "builtins":
+                import_aliases.update(alias.asname or alias.name for alias in node.names if alias.name == "__import__")
+
+    dynamic_import_aliases = import_aliases | import_module_aliases
+    while True:
+        discovered_aliases: set[str] = set()
+        for node in ast.walk(tree):
+            assignment_value: ast.expr | None
+            if isinstance(node, ast.Assign):
+                assignment_value = node.value
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                assignment_value = node.value
+                targets = [node.target]
+            else:
+                continue
+            dynamic_reference = isinstance(assignment_value, ast.Name) and assignment_value.id in dynamic_import_aliases
+            dynamic_reference = dynamic_reference or (
+                isinstance(assignment_value, ast.Attribute)
+                and (
+                    (
+                        assignment_value.attr == "import_module"
+                        and isinstance(assignment_value.value, ast.Name)
+                        and assignment_value.value.id in importlib_aliases
+                    )
+                    or (
+                        assignment_value.attr == "__import__"
+                        and isinstance(assignment_value.value, ast.Name)
+                        and assignment_value.value.id in builtins_aliases
+                    )
+                )
+            )
+            if dynamic_reference:
+                discovered_aliases.update(
+                    name.id for target in targets for name in ast.walk(target) if isinstance(name, ast.Name)
+                )
+        new_aliases = discovered_aliases - dynamic_import_aliases
+        if not new_aliases:
+            break
+        dynamic_import_aliases.update(new_aliases)
+
+    uncertain = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(is_external(alias.name) for alias in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0 and node.module and is_external(node.module):
+                return True
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in {"eval", "exec"}:
+                uncertain = True
+                continue
+            dynamic_import = isinstance(node.func, ast.Name) and node.func.id in dynamic_import_aliases
+            dynamic_import = dynamic_import or (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"import_module", "__import__"}
+                and isinstance(node.func.value, ast.Name)
+                and (
+                    (node.func.attr == "import_module" and node.func.value.id in importlib_aliases)
+                    or (node.func.attr == "__import__" and node.func.value.id in builtins_aliases)
+                )
+            )
+            if isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) > 1:
+                target, name = node.args[:2]
+                if (
+                    isinstance(name, ast.Constant)
+                    and isinstance(name.value, str)
+                    and (
+                        (
+                            name.value == "import_module"
+                            and isinstance(target, ast.Name)
+                            and target.id in importlib_aliases
+                        )
+                        or (
+                            name.value == "__import__"
+                            and isinstance(target, ast.Name)
+                            and target.id in builtins_aliases
+                        )
+                    )
+                ):
+                    uncertain = True
+            if not dynamic_import:
+                continue
+
+            module = node.args[0] if node.args else None
+            if not isinstance(module, ast.Constant) or not isinstance(module.value, str):
+                uncertain = True
+                continue
+            if module.value.startswith("."):
+                continue
+            if is_external(module.value):
+                return True
+
+    return None if uncertain else False
+
+
 def _is_non_code_file(name: str, suffix: str) -> bool:
     """True for documentation, licenses, configuration and images."""
     return suffix in _NON_CODE_EXTENSIONS or name.lower() in _NON_CODE_NAMES
@@ -344,21 +488,21 @@ def detect_package_manager_support(local_path: str) -> str | None:
     """Detect whether the project is written in something a package manager covers.
 
     Returns:
-        ``"supported"`` if a package manifest or package-managed source file is
-        present; ``"unsupported"`` if the scan was complete and every file is a
-        shell script or a known non-code file (and at least one is a script);
-        ``None`` if uncertain (no scripts, a file nobody classified, or a scan
-        that stopped at its entry or depth limit).  Only ``"unsupported"`` can
-        make a control not applicable.
+        ``"supported"`` if a package manifest, an external Python import, or
+        other package-managed source file is present; ``"unsupported"`` if the
+        scan was complete and every source file is a shell script or uses only
+        the standard library and project-local Python modules; ``None`` if
+        uncertain. Only ``"unsupported"`` can make a control not applicable.
     """
     root = Path(local_path)
     if not root.is_dir():
         return None
 
-    seen_script = False
+    seen_script_or_stdlib_python = False
     seen_unclassified = False
     depth_limited = False
     entries = 0
+    python_files: list[Path] = []
 
     for current, dirnames, filenames in os.walk(root):
         depth = len(Path(current).relative_to(root).parts)
@@ -377,14 +521,25 @@ def detect_package_manager_support(local_path: str) -> str | None:
             if name in _PACKAGE_MANIFEST_NAMES:
                 return "supported"
             suffix = Path(name).suffix.lower()
-            if suffix in _PACKAGE_MANAGED_EXTENSIONS:
+            if suffix == ".py":
+                python_files.append(Path(current) / name)
+            elif suffix in _PACKAGE_MANAGED_EXTENSIONS:
                 return "supported"
-            if suffix in _SCRIPT_EXTENSIONS:
-                seen_script = True
+            elif suffix in _SCRIPT_EXTENSIONS:
+                seen_script_or_stdlib_python = True
             elif not _is_non_code_file(name, suffix):
                 seen_unclassified = True
 
-    if seen_script and not seen_unclassified and not depth_limited:
+    for source in python_files:
+        import_status = _python_import_status(source, root, python_files)
+        if import_status is True:
+            return "supported"
+        if import_status is False:
+            seen_script_or_stdlib_python = True
+        else:
+            seen_unclassified = True
+
+    if seen_script_or_stdlib_python and not seen_unclassified and not depth_limited:
         return "unsupported"
     return None
 
