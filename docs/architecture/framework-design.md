@@ -439,6 +439,8 @@ files = ["SECURITY.md", ".github/SECURITY.md"]
 1. If any file in `files` matches → PASS
 2. If no file matches → FAIL
 
+With `max_depth > 0`, every entry is tried at the repository root first, in list order; subdirectories are then searched shallowest first, trying each non-glob entry in list order. The first match is the reported evidence, so a root file always wins over a nested one.
+
 File paths in `files` are resolved case-exactly on every filesystem; candidate paths that do not match the on-disk directory entry case verbatim are not matched.
 
 **Ceiling**: `{fail}`; `{pass, fail}` with `existence = true` (section 3.0.1). A file being present says nothing about its content, so a presence step concludes PASS only for a control whose requirement is literally that the file exists.
@@ -994,6 +996,11 @@ Templates and `when` clauses are evaluated in plan mode exactly as in apply mode
 - **WHEN** the `generate_threat_model` remediation is previewed and then applied on the same UTC date with no intervening change
 - **THEN** its `PlanItem` MUST have `previewable = True`
 - **AND** the files the apply writes MUST equal the files the preview listed
+
+#### Scenario: Changed previewable plan is refused at apply
+- **WHEN** an apply follows a preview and a previewable item's fresh plan differs from the previewed one
+- **THEN** the executor MUST refuse the item and write nothing for that control
+- **AND** the control's outcome MUST be `unchanged` with reason `stale_preview`
 
 #### Scenario: Target file has uncommitted user changes
 - **WHEN** a planned `FileChange` targets a path with uncommitted user changes
@@ -1667,6 +1674,35 @@ TOML can then reference handlers by short name:
 [mcp.tools.my_audit]
 handler = "my_audit"  # Short name instead of "my_plugin.tools:my_audit"
 ```
+
+### 6.4.1 Custom SARIF Formatting
+
+`format_sarif()` is an optional method on `ComplianceImplementation` (not one of the five required members of Section 6.3). An implementation that provides a richer framework-specific SARIF 2.1.0 serializer MAY define:
+
+```python
+def format_sarif(
+    self,
+    owner: str,
+    repo: str,
+    local_path: str,
+    level: int,
+    default_branch: str,
+    results: list[dict[str, Any]],
+    summary: dict[str, int],
+    compliance: dict[int, bool],
+) -> dict[str, Any]:
+    ...
+```
+
+When `format_results_sarif()` formats SARIF output for a framework whose implementation defines `format_sarif()`, it delegates document construction to that method. Otherwise, `format_results_sarif()` builds a generic SARIF 2.1.0 document from the loaded TOML control definitions (`name`, `description`, `docs_url`), omitting `locations` on a result unless the result's evidence names a repository file. When called from a `deterministic-test` surface such as `darnit audit`, `format_results_sarif()` omits any `compliance` claim and marks `runs[0].properties.run_mode = "deterministic-test"`.
+
+#### Scenario: Implementation defines format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework whose implementation provides `format_sarif()`
+- **THEN** the framework SHALL call `impl.format_sarif(...)` with the audit results and return its SARIF 2.1.0 document
+
+#### Scenario: Implementation omits format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework without `format_sarif()`
+- **THEN** it SHALL emit a SARIF 2.1.0 document from TOML metadata and omit `locations` for results that have no real file in evidence
 
 ### 6.5 Function Reference Security
 
@@ -2433,14 +2469,16 @@ A person approves by digest: an apply call carries the approved digests (`approv
 
 **One creation per path.** Within one run, the first control to plan a `create` of a path creates it; a later control that plans the same path gets `none` with reason `created_by_other_control` and `created_by` naming that control, in the preview and in the apply alike (at apply time the file exists, and the later control's `already_exists` is reported the same way), so the two plan items carry the same digest and the preview says what the apply does. The later control's outcome comes from the re-check (15.5). If the creating control's write was refused, the path is not claimed and the later control's `create` goes through.
 
+**Multi-control preview scratch tree.** During a preview run (`dry_run = True`), `run_remediation` populates a temporary scratch directory in the system temporary directory with a full copy of the repository's visible files and simulates each control's planned writes into it, so subsequent controls see earlier planned files without modifying the repository checkout. Handlers continue to receive the real checkout's identity and path for repository naming and tree scanning, using the scratch tree only to read files created or updated by earlier controls.
+
 #### Scenario: Three controls, one new file
 - **WHEN** OSPS-DO-03.01, DO-04.01 and DO-05.01 each plan to create `SUPPORT.md` and the file does not exist
 - **THEN** the preview MUST list `create SUPPORT.md` under DO-03.01 and `not written (created by OSPS-DO-03.01)` under the other two
 - **AND** the apply MUST write the file once, with DO-03.01's content, and report the other two the same way as the preview
 
 #### Scenario: Stale preview
-- **WHEN** a person approved a change set's digest and the target's settings changed before the apply
-- **THEN** darnit MUST write nothing for that change set
+- **WHEN** a person approved a change set's digest and the target's settings changed before the apply, or when an apply follows a preview and a previewable item's fresh plan differs from the previewed plan
+- **THEN** darnit MUST write nothing for that item or control
 - **AND** the outcome MUST be `unchanged` with reason `stale_preview`
 
 #### Scenario: Approval of another control's item
@@ -2823,6 +2861,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-24 | Multi-control remediation preview runs plan against a scratch copy of visible files in the system temporary directory reflecting earlier controls' planned changes while preserving checkout identity and scan tree; at apply time, previewable items whose fresh plan digest is not in the approved digests are refused with outcome unchanged and reason stale_preview (Sections 4.2, 15.2, 15.3; #699) |
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |

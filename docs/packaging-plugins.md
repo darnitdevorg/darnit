@@ -241,6 +241,8 @@ darnit plan --framework your-framework
 darnit audit --framework your-framework /path/to/sample/repo
 ```
 
+Note: If your installed `darnit-core` is older than 0.2.0 (for example 0.1.1, see #1173), install it from a local darnit checkout alongside your plugin (`pip install -e /path/to/darnit/packages/darnit -e .`) so plugin discovery loads your implementation.
+
 For a programmatic smoke test:
 
 ```python

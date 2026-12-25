@@ -303,6 +303,37 @@ def _record_skipped(result: HandlerResult, skipped: list[str]) -> HandlerResult:
     return result
 
 
+def _find_in_dir(dirpath: str, pattern: str, context: HandlerContext, skipped: list[str]) -> str | None:
+    """Case-exact path of ``pattern`` inside ``dirpath``, or None if absent or outside the repository."""
+    rel_dir = os.path.relpath(dirpath, context.local_path)
+    candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
+    candidate = os.path.join(context.local_path, candidate_rel)
+    if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
+        return None
+    exact = resolve_case_exact_path(candidate_rel, context.local_path)
+    return exact if exact and os.path.exists(exact) else None
+
+
+def _depth_match(
+    exact: str, files: list[str], max_depth: int, context: HandlerContext, skipped: list[str]
+) -> HandlerResult:
+    rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
+    return _record_skipped(
+        HandlerResult(
+            status=HandlerResultStatus.PASS,
+            message=f"Required file found: {rel_path}",
+            confidence=1.0,
+            evidence={
+                "found_file": exact,
+                "relative_path": rel_path,
+                "files_checked": files,
+                "max_depth": max_depth,
+            },
+        ),
+        skipped,
+    )
+
+
 def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Check if any file from a list of paths exists.
 
@@ -348,34 +379,13 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     skipped,
                 )
         elif max_depth > 0:
-            # Depth-limited search for nested manifests (issue #221). Walks up
-            # to `max_depth` levels under `context.local_path`, pruning noise
-            # directories. First hit wins; we report its relative path so
-            # downstream consumers (and audit reviewers) can see where it
-            # actually lives.
-            for dirpath, _depth in _walk_depth_limited(context.local_path, max_depth):
-                rel_dir = os.path.relpath(dirpath, context.local_path)
-                candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
-                candidate = os.path.join(context.local_path, candidate_rel)
-                if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
-                    continue
-                exact = resolve_case_exact_path(candidate_rel, context.local_path)
-                if exact and os.path.exists(exact):
-                    rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
-                    return _record_skipped(
-                        HandlerResult(
-                            status=HandlerResultStatus.PASS,
-                            message=f"Required file found: {rel_path}",
-                            confidence=1.0,
-                            evidence={
-                                "found_file": exact,
-                                "relative_path": rel_path,
-                                "files_checked": files,
-                                "max_depth": max_depth,
-                            },
-                        ),
-                        skipped,
-                    )
+            # Depth-limited search for nested manifests (issue #221). Here we
+            # only check the root; subdirectories are searched after every
+            # pattern has been tried at the root (below), so a shallower match
+            # always wins over a deeper one (#1056).
+            exact = _find_in_dir(context.local_path, pattern, context, skipped)
+            if exact:
+                return _depth_match(exact, files, max_depth, context, skipped)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
             if os.path.exists(cand) and not _skip_outside([cand], context, skipped):
@@ -392,6 +402,20 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     ),
                     skipped,
                 )
+
+    if max_depth > 0:
+        # Walk subdirectories shallowest first (the walker is not strictly
+        # breadth-first past depth 2), trying every plain pattern in each one.
+        # We report the match's relative path so reviewers see where it lives.
+        plain = [p for p in files if "*" not in p]
+        nested = sorted(_walk_depth_limited(context.local_path, max_depth), key=lambda d: d[1])
+        for dirpath, depth in nested:
+            if depth == 0:
+                continue
+            for pattern in plain:
+                exact = _find_in_dir(dirpath, pattern, context, skipped)
+                if exact:
+                    return _depth_match(exact, files, max_depth, context, skipped)
 
     return _record_skipped(
         HandlerResult(
@@ -629,10 +653,16 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
             return leaving(escaping)
         with tempfile.TemporaryDirectory(prefix="darnit-preview-") as scratch:
             working_tree.copy_files(context.local_path, scratch, paths)
+            if context.scratch_path and context.scratch_path != context.local_path:
+                scratch_paths = working_tree.visible_files(context.scratch_path)
+                if escaping := working_tree.escaping_symlinks(context.scratch_path, scratch_paths):
+                    return leaving(escaping)
+                working_tree.copy_files(context.scratch_path, scratch, scratch_paths)
+                paths = sorted(set(paths) | set(scratch_paths))
             if escaping := working_tree.escaping_symlinks(scratch, paths):
                 return leaving(escaping)
             before = working_tree.digests(scratch, paths)
-            ran = exec_handler(config, dataclasses.replace(context, local_path=scratch, mode="apply"))
+            ran = exec_handler(config, dataclasses.replace(context, local_path=scratch, scratch_path=None, mode="apply"))
             if ran.status != HandlerResultStatus.PASS:
                 return HandlerResult(
                     status=HandlerResultStatus.ERROR,
@@ -1508,17 +1538,23 @@ def manual_steps_handler(config: dict[str, Any], context: HandlerContext) -> Han
 # =============================================================================
 
 
+def _effective_tree(context: HandlerContext) -> str:
+    """Working tree seen by file-planning handlers (scratch overlay when previewing)."""
+    return context.scratch_path or context.local_path
+
+
 def _repo_path(path: str, context: HandlerContext) -> str:
     """``path`` relative to the repository, or ValueError if it resolves outside it (3.0.4)."""
     from darnit.core.repo_files import OutsideRepositoryError, resolve_in_repository
     from darnit.remediation.plan import normalize_repo_path
 
+    tree = _effective_tree(context)
     try:
-        resolved = resolve_in_repository(context.local_path, path)
+        resolved = resolve_in_repository(tree, path)
     except OutsideRepositoryError as e:
         raise ValueError(f"path is outside the repository: {e.entry}") from e
     if os.path.isabs(path):
-        path = os.path.relpath(resolved, os.path.realpath(context.local_path))
+        path = os.path.relpath(resolved, os.path.realpath(tree))
     return normalize_repo_path(path.replace(os.sep, "/"))
 
 
@@ -1561,7 +1597,7 @@ def file_create_handler(config: dict[str, Any], context: HandlerContext) -> Hand
     except ValueError as e:
         return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
-    full_path = os.path.join(context.local_path, relative)
+    full_path = os.path.join(_effective_tree(context), relative)
     exists = os.path.lexists(full_path)
 
     if exists and not config.get("overwrite", False):
@@ -1740,7 +1776,12 @@ def project_update_handler(config: dict[str, Any], context: HandlerContext) -> H
     from darnit.remediation.executor import plan_project_update
 
     try:
-        changes = plan_project_update(context.local_path, updates, create=config.get("create_if_missing", True))
+        changes = plan_project_update(
+            _effective_tree(context),
+            updates,
+            create=config.get("create_if_missing", True),
+            project_root=context.local_path,
+        )
     except ValueError as e:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -1785,7 +1826,7 @@ def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             message="yaml_inject requires 'files' and 'key' config fields",
         )
 
-    pattern = os.path.join(context.local_path, files_pattern)
+    pattern = os.path.join(_effective_tree(context), files_pattern)
     matched_files = sorted(glob_mod.glob(pattern))
     if not matched_files:
         return HandlerResult(

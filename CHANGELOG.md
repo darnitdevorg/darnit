@@ -9,14 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
+
+### Changed
+
+- `llm.base_url` values without an `http://` or `https://` scheme (or with an invalid port or missing hostname) are now rejected when the operator configuration loads, for every command, where before only `darnit harness` rejected them (#1292).
 
 ### Fixed
 
-- Centralized `llm.base_url` validation in `darnit.core.llm_step.validate_base_url()` and wired `LlmSettings`, `PydanticAILLMStep`, and `HarnessRun` to enforce consistent scheme, port, hostname, and credential rules (#1292).
+- On Windows (`win32`), `open_tty_streams()` now opens the controlling console devices (`CONIN$` for input and `CONOUT$` for output) instead of `/dev/tty` when `tty_path` is `None`, and terminal-unavailable errors name `CONIN$/CONOUT$` on Windows while keeping `/dev/tty` on POSIX, so `darnit harness --interactive` and `darnit run --feedback interactive --apply` work in interactive Windows consoles (fixes #999).
+- `darnit harness --answers FILE` reports a file that is not valid UTF-8 as a setup error (exit 2), like a missing file, instead of ending with a UnicodeDecodeError traceback (#1039).
+- `file_exists` with `max_depth` tries every entry at the repository root before any subdirectory, then searches subdirectories shallowest first, so a root `pyproject.toml` is reported instead of a nested `package.json` listed earlier (OSPS-QA-02.01, OSPS-BR-05.01) (fixes #1056).
+- `remediate_audit_findings` rejects unknown remediation category names with an error listing the valid categories instead of silently ignoring them and reporting all controls passing; an empty filtered scope reports that no controls matched the requested scope, and an audit that returns no results reports that no controls were verified as passing (fixes #1193).
+- `darnit harness --output PATH` now exits 2 (setup error) before the audit runs when the parent directory of PATH does not exist or PATH is itself a directory, and exits 3 (internal error) when the report cannot be written. Before, the audit ran to the end, the report was lost, and the command ended with a traceback and exit 1, which CI reads as "audit found failures" (fixes #1337 [darnitdevorg/darnit#1337](https://github.com/darnitdevorg/darnit/issues/1337)).
+- At apply time, verify that every previewable item's fresh plan digest was
+  approved, refusing any item whose plan diverged with an `unchanged` outcome and
+  reason `stale_preview`, preventing apply from writing unreviewed content;
+  multi-control preview runs plan against a scratch tree so earlier planned
+  changes are reflected in subsequent controls without touching the repository
+  (fixes #699).
+- `darnit audit` now accepts `markdown` and `sarif` via `-o/--output` labeled as `deterministic-test` with no compliance claim, and `builtin_audit` supports `sarif` (fixes #341).
 - A `$` before a digit in context variable substitution is literal, so amounts like `$5` and `$9.99` stay as written instead of being deleted as unset digit-led variables; a variable name cannot start with a digit (fixes #1346).
 - `json_path()` in an `expr` is an evaluation error when JMESPath rejects the expression (a syntax error, a leading `$.`, an unknown function, or a wrong argument type), so the step is ERROR. Before, it returned `null`, so a mistyped `json_path(output.json, "findings[0") == null` passed whatever the output held. A missing value is still `null` (fixes #1357).
 - RE-01.02 (`darnit-amber`) recognizes a Dockerfile's first instruction or leading `# escape=` directive when the file starts with a UTF-8 BOM (fixes #1354).
+- Org repository enumeration (`list_org_repos`, `enumerate_org_repos`) now requests up to 1000 repositories instead of 500, and reports truncation when the fetch limit is reached: `truncated`, `limit`, `fetched_count`, and `warning` in the `list_org_repos` response, plus a logged warning (fixes #1339).
 - RE-01.01 (`darnit-amber`) classifies hash-pinned non-VCS direct-URL requirements (`pkg @ https://... --hash=...` and bare `https://... --hash=...`) as `HASH_PINNED`, while leaving VCS URLs governed strictly by full object-id pinning (fixes #1244).
 - RE-01.01 (`darnit-amber`) counts a lock file only if git tracks it, so a gitignored or untracked `uv.lock` (or any other lock file) no longer hides an unpinned `requirements.txt`; the result says the lock file exists but is not committed, and a project whose only dependency file is an uncommitted lock file fails instead of reporting no dependency files (#1361).
 
@@ -28,6 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
+
+### Added
+
+- `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
+  `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
+  local file path in addition to Git checkouts, unpack safely against path
+  traversal and escaping links, record the archive's SHA-256 digest in the
+  statement's subject (`sha256`), skip the Witness Git attestor (`--attestations
+  product`), and refuse `rerun` when the archive digest differs (fixes #746).
 
 ## [0.2.0] - 2026-12-23
 
@@ -78,48 +104,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- An audit cache entry whose timestamp is in the future is treated as a miss and the audit runs again, instead of counting as fresh until the TTL (#1313).
-- CSL-06.01 also reads `Readme.md`, as its remediation already did, so a repository with that spelling is checked instead of failing for a missing README (#1315).
-- `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Gradle/Maven (`gradle.lockfile`, `pom.xml`, `build.gradle`, `build.gradle.kts`) and NuGet (`packages.lock.json`) dependency files.
-- An `exec` step's `expr` sees the command's complete `output.stdout` and `output.stderr`. Before, it saw the first 2000 characters, so a check such as `!output.stdout.contains("id_rsa")` passed when the match came later in the output. The report still keeps the first 2000 characters (fixes #1329).
-- `get_remediation_status_impl` now skips the optional `gh pr view` lookup when the `gh` CLI is not installed instead of failing the entire status check with `"Error: git command not found. Ensure git is installed."` (fixes #1283).
-- Remediation `when` clauses no longer read raw `.project/project.yaml` values, so an unconfirmed `license_type` there no longer makes `remediate_audit_findings` create a LICENSE and report it `fixed`; the control stops with `confirmation required: license_type`, as `darnit run` already did (fixes #1318).
-- `darnit-amber rerun` compares every version of a package that a run used from more than one `site-packages`, so a changed version is no longer graded `same_environment` (#1324).
-- `darnit-amber`'s RE-01.01 no longer drops the requirement that follows a comment line ending with a backslash, so an unpinned requirement there is reported instead of the file passing as hash-pinned (#1322).
-- `darnit-amber`'s RE-02.01 classifies each command of a chained line, so a safe command such as `npm ci` no longer hides a network fetch after `&&`, `;` or `|` (#1323).
-- OSPS-QA-03.01 no longer passes when status checks are required but none are listed. The `github_branch_protection` step now needs at least one entry in classic protection's `required_status_checks.contexts` or `checks`, or in a ruleset's `required_status_checks` rule parameters; with an empty list GitHub lets every pull request merge without a passing check (fixes #1335).
-- `_parse_framework_only` (and `darnit audit -f`, `darnit plan -f`, and `darnit validate`) now reject directory paths with a `ValueError` instead of failing with an unhandled `IsADirectoryError` or `PermissionError` traceback (#1311).
-- `darnit-amber`'s environment lock parses each distribution's `RECORD` as CSV, so files whose names contain commas or quotes are attributed to their distribution instead of being left unresolved (#1267).
-- Remediation writes a file reached through a symbolic link inside the repository at the link's target, so the link stays a link; the uncommitted-changes check, run manifest, preview and `commit_remediation_changes` use the target path, and a link resolving outside the repository or into `.git` is refused in the preview too (#1286).
-- `darnit-amber`'s `repro_deps_pinned_handler` now recognizes Dart/Flutter (`pubspec.lock` / `pubspec.yaml`), Elixir (`mix.lock` / `mix.exs`), and Swift (`Package.resolved` / `Package.swift`) lock files and loose manifests.
-- Tag filters now recognize lowercase `true` and `false` as boolean values, so `legal=true` matches controls tagged `legal = true` and `legal!=true` excludes them (fixes #1306).
-- The built-in MCP audit uses the served TOML file's name and versions in JSON and Markdown reports, even when an installed framework has the same name (#1282).
-- `matches_filter` now preserves `None` when `security_severity` is missing or unset instead of defaulting to `0.0`, so `severity` filters (such as `severity<3` in `darnit plan`) no longer match unscored controls while explicit `0.0` values continue to match (fixes #1258).
-- Domain equality and inequality filters exclude controls whose domain is unknown, consistent with other missing-value comparisons (#1296).
-- `darnit-amber`'s `repro_deps_pinned_handler` now recognizes `Gemfile` (`Bundler (Ruby)`) and `composer.json` (`Composer (PHP)`) as loose dependency manifests (#1276).
-- `darnit config trust add` and `remove` keep the comments on and inside `[trust].repos`: an array written one entry per line is edited in place, keeping its comment lines and the comments of the entries that stay, and any other layout keeps the comment after the array on its last line. Before, the whole value was rewritten on one line and those comments were dropped (#1277).
-- RE-02.01 treats `yarn install --frozen-lockfile` and the Yarn 2+ `yarn install --immutable` / `yarn --immutable` forms as lockfile-enforcing installs, as it already did for `yarn --frozen-lockfile`; plain `yarn install` still fails (fixes #1243).
-- `substitute_dollar_vars` now expands braced `${VAR}` environment references consistently with `darnit config show`, and `_ENV_REFERENCE` in `darnit config show` only treats properly paired `${VAR}` or unbraced `$VAR` syntax as variable references (fixes #1241).
-- `darnit serve <file.toml>` now serves the passed TOML file in the built-in `audit`, `list_controls`, and neutral `confirm_project_data` tools (and refuses a framework file inside the audited repository), instead of resolving only installed `darnit.frameworks` entry points (#1157).
-- The threat model's file discovery applies an anchored `.gitignore` entry such as `/gh` only at the repository root, as git does. Before, it skipped every directory with that name, so `cmd/gh` was never scanned (fixes #1308).
-- The handler authoring guide warns that an `exec` step wrapping a shell pipeline in `sh -c` sees only the last command's exit code, so a pipeline whose input is missing can PASS, and shows how to guard it (fixes #1253).
-- `darnit init` now checks the repository path as `darnit audit` and `darnit plan` do: a missing path fails with "Repository path not found" and a file fails with "Repository path is not a directory", both with exit 1. Before, it exited 0 and named a `.project/darnit.yaml` under the missing path or the file (fixes #1259).
-- `remediate_audit_findings` no longer writes a `SUPPORT.md` that links a `SECURITY.md` the same run skipped. `scheduled_paths` now reflects controls that passed preflight (`ready_control_ids`), and the orchestrator asks the executor whether each `file_create` template reads a context key with no usable value, matching the executor's `ConfirmationRequired` skip. The `support_standard.tmpl` link to `SECURITY.md` is only written when `SECURITY.md` is also written in the same run (fixes #1222).
-- `darnit audit` and `darnit plan --profile` report a control that fails its load-time checks (such as an unknown step key like `exsitence`) as `Failed to load framework: <reason>` and exit 1, as `darnit validate` already does, instead of printing an `AuthorityViolation` traceback (fixes #1202).
-- Plugin discovery warns when an implementation's `name` differs from its `darnit.implementations` entry point name, or when two entry points return the same name. A mismatched plugin was discovered, but its step types were never registered, and its audit stopped with "step type ... is not registered" without naming the cause.
-- Cancelling `darnit install` leaves the existing client settings backup unchanged instead of replacing it before the overwrite prompt (fixes #1004).
-- `darnit config migrate` no longer crashes when `controls` in `.baseline.toml` is not a table: it lists `controls` as not migrated, with the reason in the proposed operator configuration, and still migrates the rest of the file (fixes #986).
-- The container image installs its PyPI dependencies at the versions `uv.lock` pins: the release and edge workflows export `dist/constraints.txt` with `uv export` and the Dockerfile passes it to pip, so a loosened constraint such as `tree-sitter-language-pack<3` (#952) no longer makes the image build pick a release without a prebuilt wheel and fail compiling it.
-- In amber's `repro_hermetic_build` (RE-02.01), find `Dockerfile*` and `Containerfile*` files at the root and up to two directories below it, as RE-01.02 does, and in `.docker/`, so a network fetch in a file such as `docker/<service>/Dockerfile` is reported instead of "No CI or build files found to check"; a container search that cannot complete is INCONCLUSIVE instead of a handler error (fixes #536).
-- `remediate_community_spec` no longer crashes on a README that is not UTF-8: it leaves the README unchanged, plans the other CSL files as usual, and lists the CSL-06.01 governance links as a manual step in the preview and the apply summary (fixes #964).
-- `remediate_community_spec` adds the CSL-06.01 governance links to an existing `README.adoc` (in AsciiDoc link syntax) or bare `README` instead of planning a new `README.md` beside it, so the remediation edits every README the check reads (fixes #957).
-- The threat model works with `tree-sitter-language-pack` 1.8.1 and 2.x, not only 1.5 to 1.6.2: it takes only grammars from the pack and parses with py-tree-sitter's own `Parser`, so the pack's new binding (a `root_node` method, nodes without `type` or `text`, no `get_parser` in 2.x) does not reach the pipeline, and source is always parsed as bytes so node offsets index the file. The dependency is now `>=1.5,!=1.6.3,!=1.8.0,!=1.9.*,<3`; 1.8.0 and 1.9.x return a grammar py-tree-sitter cannot use and are refused with an explicit error. CI runs the threat model tests on 1.8.1 and 2.1.0 (fixes #268).
-- `darnit audit` and `darnit plan` now check that the repository path is a directory: a missing path fails with "Repository path not found" and a file fails with "Repository path is not a directory", both with exit 1 and no traceback. Before, `audit` on a file crashed with `NotADirectoryError` and `plan` printed a full plan and exited 0 for either (fixes #919).
-- The markdown audit report names remediation, git workflow, and pending-data tools only when the implementation passes a `remediation_map` that gives them. The built-in `audit` tool passes none, so on a plugin's server (gittuf, amber, hello, or a third-party plugin) the report no longer tells the agent to call `remediate_audit_findings`, `create_remediation_branch`, `get_pending_data`, and other Baseline tools that server does not have, or not to use `git` and `gh`. Baseline's report is unchanged; `audit_org` now passes Baseline's map too. The plugin guides no longer list a built-in `remediate` MCP tool, which does not exist (fixes #932).
-- `darnit audit -f` and `darnit plan -f` report `Framework file not found: <path>` and exit 1 when the value reads as a path (such as one ending in `.toml` or containing a path separator) and the file does not exist, instead of saying that a path to a framework file is not accepted (fixes #945).
-- OSPS-AC-01.01 on a user-owned repository reports ERROR `auth` saying the `read:user` scope is needed when `/user` omits `two_factor_authentication`, instead of an `evaluation` error with a raw CEL `KeyError`; the user step now declares `auth_fields` like the organization step (fixes #900).
-- OSPS-BR-07.01's `env_files` pattern was double escaped in its TOML literal string (`'\\.env'`), so a `.gitignore` listing `.env`, including darnit's own `gitignore_secrets` template, was reported as not ignoring it; it is now `'\.env'` (fixes #918).
-- Branch-protection controls no longer report a branch as protected by a repository ruleset whose `conditions.ref_name.exclude` carries a glob pattern this version does not evaluate: the ruleset is treated as not covering the audited branch and the evidence reason names the unevaluated exclude, so `OSPS-AC-03.01`, `OSPS-AC-03.02`, `OSPS-QA-03.01` and `OSPS-QA-07.01` no longer PASS on a branch the ruleset excludes (fixes #907).
 - Reject audit-cache entries when the saved or current working-tree state is unknown because `git status` failed, rather than treating the failure as a matching dirty checkout.
 - `gh_api` and `mcp` sieve handlers now require boolean CEL `expr` results and catch `CELCompilationError` (syntax errors), returning `ERROR` with `error_class="evaluation"` and recording `expr_error` in evidence instead of accepting truthy non-boolean values as `PASS`/`FAIL` or crashing out of the handler; `mcp` also sets `error_class="evaluation"` on runtime CEL evaluation failures (fixes #874).
 - OpenSSF Baseline `OSPS-AC-02.01` skips the `/orgs/$OWNER` API lookup on user-owned GitHub repositories and falls through to manual verification instead of failing with an HTTP 404 `unavailable` error (fixes #872).
