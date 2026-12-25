@@ -7,6 +7,7 @@ import pytest
 
 from darnit.config.framework_schema import TemplateConfig
 from darnit.remediation.executor import RemediationExecutor
+from tests.conftest import symlink_or_skip
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ class TestTemplateFileResolution:
 
         symlink_file = base_dir / "symlink.tmpl"
         # Create a symlink pointing outside
-        symlink_file.symlink_to(outside_file)
+        symlink_or_skip(outside_file, symlink_file)
 
         executor = executor_factory(
             local_path_str=str(tmp_path),

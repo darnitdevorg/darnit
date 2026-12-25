@@ -18,6 +18,7 @@ from darnit.sieve.handler_registry import (
     HandlerResultStatus,
 )
 from darnit_baseline.threat_model.remediation import generate_threat_model_handler
+from tests.conftest import symlink_or_skip
 from tests.conftest_helpers import snapshot
 
 
@@ -171,7 +172,7 @@ class TestContainment:
         outside = tmp_path / "outside"
         repo.mkdir()
         outside.mkdir()
-        (repo / "docs").symlink_to(outside)
+        symlink_or_skip(outside, repo / "docs")
 
         result = _run({"path": "docs/threatmodel/SUMMARY.md"}, _make_context(str(repo)))
 

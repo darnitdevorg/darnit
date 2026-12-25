@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import symlink_or_skip
 from tests.darnit_baseline.corpus.runner import (
     CorpusError,
     Framework,
@@ -211,7 +212,7 @@ def test_gh_stub_runs_when_the_python_path_has_a_space(
     spaced = tmp_path / "with space"
     spaced.mkdir()
     python = spaced / "python"
-    python.symlink_to(sys.executable)
+    symlink_or_skip(Path(sys.executable), python)
     monkeypatch.setattr(sys, "executable", str(python))
     recorded = '[fixture.platform."/repos/$OWNER/$REPO"]\nstatus = 200\nbody = { private = false }\n\n'
     _fixture(corpus, "public", recorded + _label("SYN-04", "PASS"))
