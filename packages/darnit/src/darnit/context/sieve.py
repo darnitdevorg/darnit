@@ -631,14 +631,15 @@ class ContextSieve:
     def _parse_codeowners(self, content: str) -> list[str]:
         """Parse owners from CODEOWNERS file.
 
-        Returns unique owners from all rules.
+        Returns unique owners from all rules, ignoring full-line and inline
+        ``#`` comments (while preserving escaped ``\\#`` in path patterns).
         """
         owners = set()
 
-        for line in content.split("\n"):
-            # Skip comments and empty lines
-            line = line.strip()
-            if not line or line.startswith("#"):
+        for line in content.splitlines():
+            # Strip full-line or inline comments (first unescaped '#' to EOL)
+            line = re.sub(r"((?<!\\)(?:\\\\)*)#.*$", r"\1", line).strip()
+            if not line:
                 continue
 
             # Split path from owners
