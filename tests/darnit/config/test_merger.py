@@ -6,11 +6,17 @@ This module tests merging a framework with operator configuration.
 import pytest
 from pydantic import ValidationError
 
-from darnit.config.control_loader import control_from_effective
+from darnit.config.control_loader import (
+    control_from_effective,
+    load_controls_from_effective,
+    load_controls_from_framework,
+)
 from darnit.config.framework_schema import (
     ControlConfig,
     FrameworkConfig,
     FrameworkMetadata,
+    HandlerInvocation,
+    LocatorConfig,
     OnPassConfig,
 )
 from darnit.config.merger import (
@@ -413,6 +419,101 @@ class TestSieveGatingMetadataPreservation:
         assert "depends_on" not in spec.metadata
         assert "inferred_from" not in spec.metadata
         assert "on_pass" not in spec.metadata
+
+
+class TestAutoDerivedOnPassEffectiveConfig:
+    """Effective-config loading must derive on_pass exactly like direct loading (spec 11.2)."""
+
+    @staticmethod
+    def _framework(
+        *,
+        on_pass=None,
+        passes=None,
+        locator=None,
+    ) -> FrameworkConfig:
+        return FrameworkConfig(
+            metadata=FrameworkMetadata(name="test-fw", display_name="Test FW", version="1.0.0", description="desc"),
+            controls={
+                "TEST-DO-01.01": ControlConfig(
+                    name="ReadmeExists",
+                    level=1,
+                    domain="DO",
+                    description="A README exists",
+                    passes=passes,
+                    locator=locator,
+                    on_pass=on_pass,
+                )
+            },
+        )
+
+    @staticmethod
+    def _project_update(spec) -> dict:
+        on_pass = spec.metadata.get("on_pass")
+        assert on_pass is not None
+        if hasattr(on_pass, "project_update"):
+            return on_pass.project_update
+        return on_pass["project_update"]
+
+    def test_effective_and_direct_loading_derive_same_on_pass(self):
+        framework = self._framework(
+            passes=[HandlerInvocation(handler="file_exists", use_locator=True)],
+            locator=LocatorConfig(project_path="documentation.readme", discover=["README.md"]),
+        )
+
+        direct = load_controls_from_framework(framework)
+        effective = load_controls_from_effective(merge_configs(framework))
+
+        assert len(direct) == len(effective) == 1
+        expected = {"documentation.readme": "$EVIDENCE.relative_path"}
+        assert self._project_update(direct[0]) == expected
+        assert self._project_update(effective[0]) == expected
+
+    def test_explicit_on_pass_takes_precedence_in_effective_config(self):
+        framework = self._framework(
+            passes=[HandlerInvocation(handler="file_exists", use_locator=True)],
+            locator=LocatorConfig(project_path="documentation.readme", discover=["README.md"]),
+            on_pass=OnPassConfig(project_update={"custom": "value"}),
+        )
+
+        effective = merge_configs(framework).controls["TEST-DO-01.01"]
+
+        assert effective.on_pass == {"project_update": {"custom": "value"}}
+
+    def test_no_derived_on_pass_without_file_exists_handler(self):
+        framework = self._framework(
+            passes=[HandlerInvocation(handler="manual", steps=["Verify manually"])],
+            locator=LocatorConfig(project_path="documentation.readme", discover=["README.md"]),
+        )
+
+        assert merge_control("TEST-DO-01.01", framework.controls["TEST-DO-01.01"]).on_pass is None
+        assert merge_configs(framework).controls["TEST-DO-01.01"].on_pass is None
+
+    def test_no_derived_on_pass_without_locator_project_path(self):
+        framework = self._framework(
+            passes=[HandlerInvocation(handler="file_exists", use_locator=True)],
+            locator=LocatorConfig(discover=["README.md"]),
+        )
+
+        assert merge_control("TEST-DO-01.01", framework.controls["TEST-DO-01.01"]).on_pass is None
+        assert merge_configs(framework).controls["TEST-DO-01.01"].on_pass is None
+
+    def test_custom_control_auto_derives_on_pass(self):
+        from darnit.config.operator.schema import OperatorConfig
+
+        control = ControlConfig(
+            name="CustomReadme",
+            description="Custom README check",
+            passes=[HandlerInvocation(handler="file_exists", use_locator=True)],
+            locator=LocatorConfig(project_path="documentation.readme", discover=["README.md"]),
+        )
+        framework = FrameworkConfig(
+            metadata=FrameworkMetadata(name="test-fw", display_name="Test FW", version="1.0.0", description="desc"),
+        )
+        operator = OperatorConfig(schema_version=1, custom_controls={"CUSTOM-01": control})
+
+        effective = merge_configs(framework, operator).controls["CUSTOM-01"]
+
+        assert effective.on_pass == {"project_update": {"documentation.readme": "$EVIDENCE.relative_path"}}
 
 
 class TestLoadFrameworkConfig:
