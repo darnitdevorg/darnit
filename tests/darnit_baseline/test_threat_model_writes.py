@@ -8,6 +8,7 @@ same through the executor.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -118,11 +119,10 @@ def test_untracked_hand_written_file_is_not_overwritten(repo: Path) -> None:
 
 
 def test_multi_file_output_skips_a_companion_file_with_uncommitted_changes(repo: Path) -> None:
-    companion = repo / "docs" / "threatmodel" / "data-flow.md"
-    companion.parent.mkdir(parents=True)
-    companion.write_text("# Data flow\n", encoding="utf-8")
+    generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "data flow")
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "threat model")
+    companion = repo / "docs" / "threatmodel" / "data-flow.md"
     companion.write_text("# Data flow\n\nEdited by hand.\n", encoding="utf-8")
 
     output = generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
@@ -130,6 +130,110 @@ def test_multi_file_output_skips_a_companion_file_with_uncommitted_changes(repo:
     assert companion.read_text(encoding="utf-8") == "# Data flow\n\nEdited by hand.\n"
     assert "Not written: docs/threatmodel/data-flow.md (user_changes_present" in output
     assert (repo / "docs" / "threatmodel" / "SUMMARY.md").is_file()
+
+
+def _siblings(repo: Path, relative: str) -> list[str]:
+    folder = (repo / relative).parent
+    return [name for name in ("data-flow.md", "raw-findings.json", "findings") if (folder / name).exists()]
+
+
+def _recorded(repo: Path) -> set[str]:
+    run = manifest.load_run(manifest.repository_identity(str(repo), "o", "r"), checkout=repo)
+    assert run is not None
+    return {f.path for f in run.files}
+
+
+class TestOutputFormatAndPath:
+    """The format asked for is the format written, and files next to it are left alone (#1367)."""
+
+    @pytest.mark.parametrize(
+        ("output_format", "output_path"),
+        [
+            ("json", "docs/threatmodel.json"),
+            ("json", "docs/threatmodel/SUMMARY.md"),
+            ("sarif", "docs/threatmodel/report.sarif"),
+            ("sarif", "docs/SUMMARY.md"),
+        ],
+    )
+    def test_json_and_sarif_write_one_file_in_that_format(
+        self, repo: Path, output_format: str, output_path: str
+    ) -> None:
+        output = generate_threat_model(
+            owner="o", repo="r", local_path=str(repo), output_format=output_format, output_path=output_path
+        )
+
+        data = json.loads((repo / output_path).read_text(encoding="utf-8"))
+        if output_format == "sarif":
+            assert data["version"] == "2.1.0" and data["runs"], output
+        else:
+            assert "entry_points" in data, output
+        assert _siblings(repo, output_path) == []
+        assert _recorded(repo) == {output_path}
+
+    def test_markdown_to_a_path_other_than_summary_writes_one_file(self, repo: Path) -> None:
+        output = generate_threat_model(
+            owner="o", repo="r", local_path=str(repo), output_format="markdown", output_path="docs/threatmodel.md"
+        )
+
+        assert (repo / "docs" / "threatmodel.md").read_text(encoding="utf-8").startswith("# Threat Model Report")
+        assert _siblings(repo, "docs/threatmodel.md") == []
+        assert _recorded(repo) == {"docs/threatmodel.md"}, output
+
+    def test_hand_written_file_next_to_a_new_summary_is_not_written(self, repo: Path) -> None:
+        companion = repo / "docs" / "data-flow.md"
+        companion.parent.mkdir(parents=True)
+        companion.write_text("# Data flow (hand written)\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "notes")
+
+        output = generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/SUMMARY.md")
+
+        assert companion.read_text(encoding="utf-8") == "# Data flow (hand written)\n"
+        assert "Not written: docs/data-flow.md (already_exists" in output
+        recorded = _recorded(repo)
+        assert "docs/SUMMARY.md" in recorded
+        assert "docs/data-flow.md" not in recorded
+
+        run = manifest.load_run(manifest.repository_identity(str(repo), "o", "r"), checkout=repo)
+        assert run is not None
+        committed = commit_remediation_changes(local_path=str(repo), run_id=run.run_id, owner="o", repo="r")
+
+        assert "Error" not in committed, committed
+        in_commit = set(_git(repo, "show", "--name-only", "--format=", "HEAD").split())
+        assert "docs/data-flow.md" not in in_commit
+        assert "docs/SUMMARY.md" in in_commit
+        assert _git(repo, "status", "--porcelain", "--", "docs/data-flow.md") == ""
+
+    def test_regenerating_a_darnit_model_replaces_the_files_next_to_it(self, repo: Path) -> None:
+        generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "threat model")
+        pages = {f"docs/threatmodel/findings/{p.name}" for p in (repo / "docs" / "threatmodel" / "findings").iterdir()}
+        assert pages
+        companions = {"docs/threatmodel/data-flow.md", "docs/threatmodel/raw-findings.json", *pages}
+        for relative in companions:
+            (repo / relative).write_text("stale\n", encoding="utf-8")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-am", "stale companions")
+
+        output = generate_threat_model(
+            owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md"
+        )
+
+        assert "Not written" not in output, output
+        assert companions <= _recorded(repo)
+        assert all((repo / relative).read_text(encoding="utf-8") != "stale\n" for relative in companions)
+
+    def test_remediation_leaves_a_hand_written_file_next_to_its_summary(self, repo: Path) -> None:
+        companion = repo / "docs" / "threatmodel" / "data-flow.md"
+        companion.parent.mkdir(parents=True)
+        companion.write_text("# Data flow (hand written)\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "notes")
+
+        TestRemediationThroughTheExecutor()._apply(repo)
+
+        assert (repo / "docs" / "threatmodel" / "SUMMARY.md").is_file()
+        assert companion.read_text(encoding="utf-8") == "# Data flow (hand written)\n"
 
 
 def test_written_files_are_recorded_and_committed(repo: Path) -> None:
