@@ -16,6 +16,7 @@ from typing import Any
 
 from darnit.core.executables import distrust_repository
 from darnit.core.utils import detect_default_branch as _detect_default_branch
+from darnit.core.utils import validate_local_path
 
 # OSPS control-ID-to-tool mapping for audit report remediation suggestions.
 # This keeps all OSPS-specific knowledge in the implementation package.
@@ -40,6 +41,27 @@ OSPS_REMEDIATION_MAP: dict = {
     "framework_name": "OpenSSF Baseline",
     "pending_data_tool": "get_pending_data",
 }
+
+
+def _validate_tool_path(
+    local_path: str,
+    *,
+    require_git: bool = True,
+) -> tuple[Path | None, str | None]:
+    """Validate and resolve a tool path before inspecting or changing it."""
+    if require_git:
+        resolved_path, error = validate_local_path(local_path)
+        if error:
+            return None, error
+        return Path(resolved_path).resolve(), None
+
+    repo_path = Path(local_path).resolve()
+    if not repo_path.exists():
+        return None, f"Path does not exist: {repo_path}"
+    if not repo_path.is_dir():
+        return None, f"Path is not a directory: {repo_path}"
+    distrust_repository(repo_path)
+    return repo_path, None
 
 
 def _compact_result(r: dict[str, Any]) -> dict[str, Any]:
@@ -203,11 +225,10 @@ def audit_openssf_baseline(
         run_sieve_audit,
     )
 
-    # Resolve path
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
-    if not repo_path.exists():
-        return f"❌ Error: Repository path not found: {repo_path}"
+    repo_path, path_error = _validate_tool_path(local_path, require_git=False)
+    if path_error:
+        return f"❌ Error: {path_error}"
+    assert repo_path is not None
 
     try:
         operator_config = resolve_operator_config(repo_path)
@@ -473,8 +494,10 @@ def get_project_config(local_path: str = ".") -> str:
     from darnit.config import config_exists
     from darnit.config import get_project_config as _get_config
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_path(local_path, require_git=False)
+    if path_error:
+        return f"❌ Error: {path_error}"
+    assert repo_path is not None
 
     if not config_exists(repo_path):
         return (
@@ -526,8 +549,10 @@ def create_security_policy(
     from darnit_baseline.remediation import orchestrator
 
     control_id = "OSPS-VM-02.01"
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"Error: {path_error}"
+    assert repo_path is not None
     target = target_from_owner_repo(owner, repo)
     detected_owner, detected_repo = detect_owner_repo(str(repo_path))
     owner = owner or detected_owner
@@ -646,8 +671,10 @@ def enable_branch_protection(
     from darnit.core.utils import detect_owner_repo
     from darnit.remediation.github import enable_branch_protection as _enable
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"Error configuring branch protection: {path_error}"
+    assert repo_path is not None
     detected_owner, detected_repo = detect_owner_repo(str(repo_path), owner=owner, repo=repo)
     try:
         return _enable(
@@ -690,8 +717,10 @@ def init_project_config(local_path: str = ".") -> str:
     """
     from darnit.config.context_writes import create_extension_file
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"Error: {path_error}"
+    assert repo_path is not None
     project_dir = repo_path / ".project"
     if project_dir.exists():
         present = sorted(p.name for p in project_dir.iterdir()) if project_dir.is_dir() else []
@@ -872,8 +901,10 @@ def get_pending_data(
     from darnit.server.tools.project_data import stored_unconfirmed
     from darnit.trust.decision import target_from_owner_repo
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"Error: {path_error}"
+    assert repo_path is not None
     target = target_from_owner_repo(owner, repo)
     # Only the repository the caller named goes into the procedure's calls,
     # never one detected from the checkout's remote.
@@ -1293,10 +1324,10 @@ def generate_threat_model(
         generate_sarif_threat_model,
     )
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
-    if not repo_path.exists():
-        return f"❌ Error: Repository path not found: {repo_path}"
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"❌ Error: {path_error}"
+    assert repo_path is not None
 
     relative: str | None = None
     if output_path:
@@ -1408,10 +1439,10 @@ def generate_attestation(
     Returns:
         JSON attestation and path to saved file
     """
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
-    if not repo_path.exists():
-        return f"❌ Error: Repository path not found: {repo_path}"
+    repo_path, path_error = _validate_tool_path(local_path)
+    if path_error:
+        return f"❌ Error: {path_error}"
+    assert repo_path is not None
 
     from darnit.trust.decision import target_from_owner_repo
 
