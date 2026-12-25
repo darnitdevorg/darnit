@@ -587,6 +587,124 @@ class TestFailPaths:
         assert result.evidence["considered_rulesets"][0]["reason"] == "required_status_checks rule lists no status checks"
 
 
+_RULE_FOR = {
+    "require_pull_request": "pull_request",
+    "require_approvals": "pull_request",
+    "prevent_deletion": "deletion",
+    "require_status_checks": "required_status_checks",
+}
+
+_PR_REVIEWS_WITH_TEAM_BYPASS = {
+    "required_pull_request_reviews": {
+        "required_approving_review_count": 1,
+        "bypass_pull_request_allowances": {"users": [], "teams": [{"slug": "developers"}], "apps": []},
+    },
+    "allow_deletions": {"enabled": False},
+}
+
+
+class TestBypass:
+    """Protection that someone may bypass does not count (#1412)."""
+
+    @pytest.mark.parametrize(
+        ("mode", "requirement", "expected"),
+        [
+            ("always", "require_pull_request", HandlerResultStatus.FAIL),
+            ("always", "prevent_deletion", HandlerResultStatus.FAIL),
+            ("always", "require_status_checks", HandlerResultStatus.FAIL),
+            ("exempt", "require_pull_request", HandlerResultStatus.FAIL),
+            ("pull_request", "require_pull_request", HandlerResultStatus.PASS),
+            ("pull_request", "prevent_deletion", HandlerResultStatus.PASS),
+            ("pull_request", "require_approvals", HandlerResultStatus.FAIL),
+            ("pull_request", "require_status_checks", HandlerResultStatus.FAIL),
+        ],
+    )
+    def test_ruleset_bypass_mode(self, monkeypatch, ctx, mode, requirement, expected):
+        detail = _ruleset_detail(_RULE_FOR[requirement])
+        detail["bypass_actors"] = [{"actor_id": 4, "actor_type": "RepositoryRole", "bypass_mode": mode}]
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", detail, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": requirement}, ctx)
+        assert result.status == expected, result.message
+        if expected is HandlerResultStatus.FAIL:
+            reason = f"bypass list lets RepositoryRole bypass it ({mode})"
+            assert result.evidence["considered_rulesets"][0]["reason"] == reason
+            assert result.evidence["bypasses"] == [f"ruleset 'Protect main': {reason}"]
+            assert reason in result.message
+
+    def test_other_ruleset_without_bypass_still_protects(self, monkeypatch, ctx):
+        bypassed = _ruleset_detail("pull_request")
+        bypassed["bypass_actors"] = [{"actor_id": 1, "actor_type": "Integration", "bypass_mode": "always"}]
+        strict = {**_ruleset_detail("pull_request"), "id": 2, "name": "Org main", "bypass_actors": []}
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            (
+                "/rulesets",
+                [
+                    {"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"},
+                    {"id": 2, "name": "Org main", "target": "branch", "enforcement": "active"},
+                ],
+                200,
+                "",
+            ),
+            ("/rulesets/1", bypassed, 200, ""),
+            ("/rulesets/2", strict, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["matched_ruleset"] == {"id": 2, "name": "Org main"}
+
+    def test_ruleset_without_bypass_actors_field_passes(self, monkeypatch, ctx):
+        # GitHub leaves the field out for callers who cannot edit the ruleset.
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "Protect main", "target": "branch", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", _ruleset_detail("pull_request"), 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+
+    @pytest.mark.parametrize("requirement", ["require_pull_request", "require_approvals"])
+    def test_classic_pull_request_bypass_fails(self, monkeypatch, ctx, requirement):
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", _PR_REVIEWS_WITH_TEAM_BYPASS, 200, ""),
+            ("/rulesets", [], 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": requirement}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["bypasses"] == ["classic protection lets teams bypass required pull requests"]
+        assert "classic protection lets teams bypass required pull requests" in result.message
+
+    def test_classic_pull_request_bypass_does_not_affect_deletion(self, monkeypatch, ctx):
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", _PR_REVIEWS_WITH_TEAM_BYPASS, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "prevent_deletion"}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["source"] == "classic"
+
+    def test_classic_empty_bypass_allowances_pass(self, monkeypatch, ctx):
+        body = {
+            "required_pull_request_reviews": {
+                "required_approving_review_count": 1,
+                "bypass_pull_request_allowances": {"users": [], "teams": [], "apps": []},
+            }
+        }
+        seq = _GhResponseSequencer([("/branches/main/protection", body, 200, "")])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_pull_request"}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["source"] == "classic"
+
+
 # ---------------------------------------------------------------------------
 # US3, revised by feature 041: ERROR with an error class on ambiguous
 # responses (a broken measurement, never FAIL)

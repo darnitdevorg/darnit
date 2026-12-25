@@ -17,6 +17,8 @@ The specific protection a control is testing for. Set via TOML `requirement = ".
 | `REQUIRE_STATUS_CHECKS` | `"require_status_checks"` | `required_status_checks` present with at least one entry in `contexts` or `checks` | rule with `type == "required_status_checks"` AND a non-empty `parameters.required_status_checks` |
 | `REQUIRE_APPROVALS` | `"require_approvals"` | `required_pull_request_reviews.required_approving_review_count >= required_approvals_minimum` | rule with `type == "pull_request"` AND `parameters.required_approving_review_count >= required_approvals_minimum` |
 
+A signal does not count when someone can bypass it (#1412). A ruleset with an entry in `bypass_actors` whose `bypass_mode` is `always` or `exempt` satisfies no requirement, since that actor can push to the branch directly; one whose mode is `pull_request` still satisfies `require_pull_request` and `prevent_deletion`, but not `require_approvals` or `require_status_checks`, since that actor can merge a pull request without them. Other rulesets are still considered. On the classic surface, any user, team, or app in `required_pull_request_reviews.bypass_pull_request_allowances` means `require_pull_request` and `require_approvals` are not satisfied. A ruleset response without `bypass_actors` (GitHub returns it only to callers who can edit the ruleset) is read as having no bypass.
+
 Members are stable identifiers; adding a new one is a non-breaking additive change. Renaming or removing a member is a breaking change to the four affected TOML controls' pass definitions and MUST be paired with a same-PR TOML update.
 
 ### `VerdictSource` (str Enum in `branch_protection.py`)
