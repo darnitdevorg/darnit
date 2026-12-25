@@ -37,6 +37,13 @@ def test_any_floating_container_prevents_pass(tmp_path: Path, loose: str) -> Non
     assert result.evidence["unpinned_images"] == [f"{loose}: alpine:latest"]
 
 
+def test_arg_tag_with_literal_digest_passes(tmp_path: Path) -> None:
+    write_file(tmp_path, "Dockerfile", f"ARG PY=3.12\nFROM python:${{PY}}-slim@sha256:{'a' * 64}\n")
+    result = repro_build_env_declared_handler({}, repro_ctx(tmp_path))
+    assert result.status == HandlerResultStatus.PASS
+    assert "unpinned_images" not in result.evidence
+
+
 def test_all_containers_are_inspected(tmp_path: Path) -> None:
     write_file(tmp_path, "Dockerfile", PINNED)
     write_file(tmp_path, "docker/Containerfile", PINNED)

@@ -14,7 +14,7 @@ A declaration is either inherently pinned or content-dependent. Inherently pinne
 
 ### C-2: Only a digest pins
 
-An image reference is acceptable when it carries `@sha256:<64 hex>`, is `scratch`, or names a stage declared earlier in the same file. Every tag is unacceptable, including specific-looking ones such as `3.12-slim-bookworm`. An image built from an unresolvable variable is unacceptable.
+An image reference is acceptable when it carries `@sha256:<64 hex>`, is `scratch`, or names a stage declared earlier in the same file. Every tag is unacceptable, including specific-looking ones such as `3.12-slim-bookworm`. An image built from an unresolvable variable is unacceptable. A literal digest still pins when the name or tag before it is a variable (`python:${PY}-slim@sha256:<64 hex>`); a digest that is itself a variable does not, nor does a digest inside a default (`${BASE:-python@sha256:<64 hex>}`).
 
 ### C-3: Stage references are not images
 
@@ -53,3 +53,4 @@ A repository with both a `flake.nix` and an unpinned `Dockerfile` PASSes on the 
 | BE-9 | `flake.nix` plus an unpinned `Dockerfile` gives PASS on the flake. |
 | BE-10 | `.devcontainer` or `Vagrantfile` alone gives PASS, unchanged in v0. |
 | BE-11 | A `Dockerfile` with no `FROM` lines is treated as absent. |
+| BE-12 | `FROM python:${PY}-slim@sha256:<64 hex>` is acceptable; `FROM ${BASE:-python@sha256:<64 hex>}` is not. |
