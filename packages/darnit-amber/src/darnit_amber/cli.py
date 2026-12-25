@@ -72,6 +72,13 @@ def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
     )
 
 
+def _command_string(argv: list[str]) -> str:
+    """Format the command after `--` for `experiment_argv`, unwrapping a bare `sh -c <cmd>`."""
+    if len(argv) == 3 and argv[0] == "sh" and argv[1] == "-c":
+        return argv[2]
+    return shlex.join(argv)
+
+
 def main(argv: list[str] | None = None) -> int:
     # Backstop only (Windows): programs are resolved by darnit.core.executables.
     harden_windows_program_search()
@@ -157,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             recorded = run(
                 a.source,
                 a.key,
-                shlex.join(command),
+                _command_string(command),
                 bundle,
                 results=a.results,
                 tsa=tsa,
