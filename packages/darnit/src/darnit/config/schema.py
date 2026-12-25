@@ -13,10 +13,11 @@ Reference:
     - OpenSSF Baseline: https://baseline.openssf.org/
 """
 
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
 
 # =============================================================================
 # Enums
@@ -136,6 +137,14 @@ class MaturityEntry(BaseModel):
     issue: str | None = None  # URL to maturity issue
 
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def _date_only(cls, value: Any) -> Any:
+        """Upstream writes these dates as timestamps (#498)."""
+        if isinstance(value, str) and "T" in value:
+            value = datetime.fromisoformat(value)
+        return value.date() if isinstance(value, datetime) else value
 
 
 class Audit(BaseModel):
@@ -415,6 +424,13 @@ class BaselineExtension(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def _first_string(value: Any) -> Any:
+    """Upstream `StringOrSlice`: a string, or a list whose first string is used."""
+    if isinstance(value, list):
+        return next((item for item in value if isinstance(item, str) and item), "")
+    return value
+
+
 # =============================================================================
 # Main Project Config
 # =============================================================================
@@ -483,6 +499,27 @@ class ProjectConfig(BaseModel):
         populate_by_name=True,  # Allow both alias and field name
         extra="allow",  # Allow unknown fields for forward compatibility
     )
+
+    # Upstream allows these fields in more than one shape (#498). Read them the
+    # same way DotProjectReader does, so a valid upstream file is not rejected.
+    @field_validator("project_lead", mode="before")
+    @classmethod
+    def _first_lead(cls, value: Any) -> Any:
+        return _first_string(value)
+
+    @field_validator("package_managers", mode="before")
+    @classmethod
+    def _first_package(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {registry: _first_string(item) for registry, item in value.items()}
+        return value
+
+    @field_validator("repositories", mode="before")
+    @classmethod
+    def _repository_urls(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return [item.get("url", item) if isinstance(item, dict) else item for item in value]
+        return value
 
     # =========================================================================
     # Convenience Accessors
