@@ -604,7 +604,30 @@ def refuse_framework_inside_checkout(framework_path: str | Path, audited_repo: s
     """
     resolved = Path(os.path.realpath(framework_path))
     repo = Path(os.path.realpath(audited_repo))
-    if os.path.commonpath([str(resolved), str(repo)]) == str(repo):
+    resolved_text = os.path.normcase(os.path.abspath(str(resolved)))
+    repo_text = os.path.normcase(os.path.abspath(str(repo)))
+    try:
+        inside = os.path.commonpath([resolved_text, repo_text]) == repo_text
+    except ValueError:
+        inside = False
+
+    if not inside:
+        # Drive-letter and UNC paths may address the same directory on Windows.
+        # os.path.commonpath cannot equate their textual representations.
+        candidate = resolved
+        while True:
+            try:
+                if os.path.samefile(candidate, repo):
+                    inside = True
+                    break
+            except (OSError, ValueError):
+                pass
+            parent = candidate.parent
+            if parent == candidate:
+                break
+            candidate = parent
+
+    if inside:
         raise FrameworkSelectionError(
             f"Refusing framework file {resolved}: it is inside the audited repository {repo}. "
             "A framework file must live outside any repository being audited."
