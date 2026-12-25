@@ -65,6 +65,11 @@
   color: "#008672"
   description: "Extra attention is needed"
 
+# Pull requests
+- name: "skip-changelog"
+  color: "#ededed"
+  description: "Changes packages/ but needs no changelog entry (changes/README.md)"
+
 # Dependency updates (applied by .github/dependabot.yml)
 - name: "dependencies"
   color: "#0366d6"
