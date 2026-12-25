@@ -62,6 +62,8 @@ class ContainerReport:
 _FROM = re.compile(r"^\s*FROM\s+(?P<rest>.+?)\s*$", re.IGNORECASE)
 _AS_CLAUSE = re.compile(r"\s+AS\s+(?P<name>[A-Za-z0-9._-]+)\s*$", re.IGNORECASE)
 _DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}\b")
+# A digest that ends the reference, so not one inside `${BASE:-image@sha256:...}`.
+_FINAL_DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}$")
 _VARIABLE = re.compile(r"\$\{?[A-Za-z_]")
 
 
@@ -259,9 +261,11 @@ def _classify_reference(image: str, known_stages: set[str] | None = None) -> Pin
         return PinKind.STAGE_REF
     if image.lower() == "scratch":
         return PinKind.SCRATCH
-    if _VARIABLE.search(image):
+    if _VARIABLE.search(image) and not _FINAL_DIGEST.search(image):
         # Built from an ARG. The tool cannot see what it resolves to, and
-        # Principle II resolves doubt against the claim.
+        # Principle II resolves doubt against the claim. A literal digest that
+        # ends the reference (`python:${PY}-slim@sha256:...`) still fixes the
+        # bytes; one inside a default (`${BASE:-python@sha256:...}`) does not.
         return PinKind.INDETERMINATE
     if _DIGEST.search(image):
         return PinKind.DIGEST
