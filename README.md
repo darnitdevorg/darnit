@@ -19,7 +19,7 @@ This repository includes an MCP (Model Context Protocol) server for AI assistant
 - **Composition**: Assemble your organization's posture as a TOML-only mix of slices from other installed implementations — no forking, no Python ([quickstart](specs/013-plugin-composition/quickstart.md))
 - **MCP Server**: Integrates with AI assistants (Claude, etc.) for interactive auditing
 - **Automated Remediation**: Generate fixes for compliance gaps with dry-run support
-- **Project Configuration**: Canonical `.project.yaml` for project metadata and documentation locations
+- **Project Configuration**: Canonical `.project/project.yaml` and `.project/darnit.yaml` for project metadata and documentation locations
 - **Attestation Generation**: Create cryptographically signed in-toto attestations
 - **STRIDE Threat Modeling**: (Alpha) Built-in security threat analysis — works best on Python web services (Flask, FastAPI, Django, MCP servers); Go/JavaScript and CLI tools have limited coverage today. See [Coverage scope](#threat-model-coverage-scope) below. To be used for basic drafting only.
 - **CEL Expressions**: Flexible pass logic using Common Expression Language
@@ -218,53 +218,44 @@ The project uses a plugin architecture with two main packages:
 
 ## Project Configuration
 
-The `.project.yaml` file is the canonical source of truth for your project's metadata and documentation locations.
+Project metadata lives in the `.project/` directory:
 
-**NOTE:** This is a stopgap solution until CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
+- `.project/project.yaml` holds standard CNCF `.project` fields (project name, security, governance, legal, and documentation locations).
+- `.project/darnit.yaml` holds darnit extension fields (confirmed context, control overrides, and CI/artifact metadata).
 
-### Example `.project.yaml`
+### Example `.project/project.yaml`
 
 ```yaml
-schema_version: "0.1"
+schema_version: "1.0.0"
 
-project:
-  name: my-project
-  type: software
+name: my-project
+type: software
 
 # Security
 security:
   policy:
     path: SECURITY.md
   threat_model:
-    path: docs/THREAT_MODEL.md
+    path: THREAT_MODEL.md
 
 # Governance
 governance:
-  maintainers:
-    path: MAINTAINERS.md
   contributing:
     path: CONTRIBUTING.md
+  governance_doc:
+    path: GOVERNANCE.md
 
 # Legal
 legal:
   license:
     path: LICENSE
-  contributor_agreement:
-    type: dco
 
-# CI/CD and Quality
-ci:
-  provider: github
-  github:
-    workflows:
-      - .github/workflows/ci.yml
-      - .github/workflows/release.yml
-
-# Build & Release
-build:
-  reproducible: true
-  signing:
-    enabled: true
+# Documentation
+documentation:
+  readme:
+    path: README.md
+  support:
+    path: SUPPORT.md
 ```
 
 ### Configuration Tools
