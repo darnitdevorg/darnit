@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 
+### Changed
+
+- `llm.base_url` values without an `http://` or `https://` scheme (or with an invalid port or missing hostname) are now rejected when the operator configuration loads, for every command, where before only `darnit harness` rejected them (#1292).
+
 ### Fixed
 
 - On Windows (`win32`), `open_tty_streams()` now opens the controlling console devices (`CONIN$` for input and `CONOUT$` for output) instead of `/dev/tty` when `tty_path` is `None`, and terminal-unavailable errors name `CONIN$/CONOUT$` on Windows while keeping `/dev/tty` on POSIX, so `darnit harness --interactive` and `darnit run --feedback interactive --apply` work in interactive Windows consoles (fixes #999).

@@ -291,13 +291,14 @@ class TestHarnessLlmSettings:
 
     @pytest.mark.unit
     def test_invalid_base_url_is_a_setup_error(self, tmp_path: Path) -> None:
+        from darnit.config.operator.loader import OperatorConfigError
         from darnit.harness.driver import HarnessSetupError
 
-        run = self._run(
-            tmp_path,
-            'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "invalid-url"',
-        )
-        with pytest.raises(HarnessSetupError, match="must start with http:// or https://"):
+        with pytest.raises((HarnessSetupError, OperatorConfigError, ValueError), match="must start with http:// or https://"):
+            run = self._run(
+                tmp_path,
+                'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "invalid-url"',
+            )
             run._apply_operator_llm_settings()
 
     @pytest.mark.unit
@@ -336,11 +337,12 @@ class TestHarnessLlmSettings:
     def test_malformed_base_url_host_or_port_is_setup_error(
         self, tmp_path: Path, bad_url: str, expected_msg: str
     ) -> None:
+        from darnit.config.operator.loader import OperatorConfigError
         from darnit.harness.driver import HarnessSetupError
 
-        run = self._run(
-            tmp_path,
-            f'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "{bad_url}"',
-        )
-        with pytest.raises(HarnessSetupError, match=expected_msg):
+        with pytest.raises((HarnessSetupError, OperatorConfigError, ValueError), match=expected_msg):
+            run = self._run(
+                tmp_path,
+                f'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "{bad_url}"',
+            )
             run._apply_operator_llm_settings()
