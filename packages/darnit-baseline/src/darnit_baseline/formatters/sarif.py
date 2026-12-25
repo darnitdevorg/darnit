@@ -13,6 +13,7 @@ import os
 from datetime import UTC, datetime
 from functools import lru_cache
 from typing import Any
+from urllib.parse import quote
 
 from darnit.core.logging import get_logger
 from darnit.core.models import AuditResult
@@ -512,7 +513,7 @@ def get_location_for_control(
     return {
         "physicalLocation": {
             "artifactLocation": {
-                "uri": uri,
+                "uri": quote(uri, safe="/"),
                 "uriBaseId": "%SRCROOT%"
             },
             "region": {
