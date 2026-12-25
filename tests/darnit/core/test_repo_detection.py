@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from darnit.core.utils import (
-    _parse_github_url,
+    _github_owner_repo,
     detect_checkout_identity,
     detect_owner_repo,
     detect_repo_from_git,
@@ -12,33 +12,42 @@ from darnit.core.utils import (
 from darnit.trust.identity import IdentitySource
 
 
-class TestParseGithubUrl:
-    """Tests for _parse_github_url helper."""
+class TestGithubOwnerRepo:
+    """Owner and name come only from a github.com identity."""
 
     def test_https_url(self):
-        assert _parse_github_url("https://github.com/kusari-oss/darnit.git") == (
+        assert _github_owner_repo("https://github.com/kusari-oss/darnit.git") == (
             "kusari-oss",
             "darnit",
         )
 
     def test_https_url_no_dot_git(self):
-        assert _parse_github_url("https://github.com/kusari-oss/darnit") == (
+        assert _github_owner_repo("https://github.com/kusari-oss/darnit") == (
             "kusari-oss",
             "darnit",
         )
 
     def test_ssh_url(self):
-        assert _parse_github_url("git@github.com:kusari-oss/darnit.git") == (
+        assert _github_owner_repo("git@github.com:kusari-oss/darnit.git") == (
             "kusari-oss",
             "darnit",
         )
 
-    def test_non_github_url_still_parses(self):
-        # The parser extracts owner/repo from any git URL pattern
-        assert _parse_github_url("https://gitlab.com/foo/bar.git") == ("foo", "bar")
+    def test_query_string_is_not_part_of_the_name(self):
+        assert _github_owner_repo("https://github.com/octocat/hello?world.git") == (
+            "octocat",
+            "hello",
+        )
+
+    def test_parent_segment_is_rejected(self):
+        assert _github_owner_repo("https://github.com/../confidential.git") is None
+
+    def test_non_github_host_is_not_a_github_repository(self):
+        assert _github_owner_repo("https://gitlab.com/foo/bar.git") is None
+        assert _github_owner_repo("https://attacker.example/victim/confidential.git") is None
 
     def test_invalid_url_returns_none(self):
-        assert _parse_github_url("not-a-url") is None
+        assert _github_owner_repo("not-a-url") is None
 
 
 class TestDetectRepoFromGit:
@@ -128,12 +137,15 @@ class TestDetectRepoFromGit:
 
         with (
             patch("darnit.core.utils._get_remote_url", side_effect=fake_remote),
-            patch("darnit.core.utils._gh_enrich", return_value={}),
+            patch("darnit.core.utils._gh_enrich", return_value={}) as enrich,
         ):
             result = detect_repo_from_git(str(temp_git_repo))
 
         assert result is not None
         assert result["identity"] == "gitlab.example.com/Team/Sub/Proj"
+        assert result["owner"] == ""
+        assert result["repo"] == ""
+        enrich.assert_not_called()
 
     def test_source_field_present(self, temp_git_repo: Path):
         """Return dict includes source field."""
