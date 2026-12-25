@@ -34,6 +34,10 @@ When the Project integrates with or contributes back to upstream projects, it co
 
 All Collaborators are expected to uphold a welcoming, harassment-free environment. The TSC may adopt a Project-specific Code of Conduct, which is subject to approval by the LF Projects Series Manager. Until such a Code of Conduct is approved, the [LF Projects Code of Conduct](https://lfprojects.org/policies) applies to all Collaborators in the Project (Charter 4.b).
 
+## AI assistance and contribution limits
+
+AI-assisted contributions are welcome under [AI_POLICY.md](AI_POLICY.md): disclose the tool, understand and be able to explain what you submit, and never let a tool add a `Signed-off-by`. Coding agents read [AGENTS.md](AGENTS.md). The intake bot closes pull requests that do not fill in the template or exceed the open limit: one at a time until you have three merged pull requests, three open after that; logins in `.github/pr-intake-trusted.txt` are not checked.
+
 ## Getting Started
 
 See the [Getting Started Guide](GETTING_STARTED.md) for:
