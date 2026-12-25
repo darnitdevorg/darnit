@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -119,6 +120,29 @@ class TestInsideCheckout:
     def test_file_inside_is_refused(self, repo: Path) -> None:
         with pytest.raises(FrameworkSelectionError, match="inside the audited repository"):
             refuse_framework_inside_checkout(repo / ".darnit" / "fw.toml", repo)
+
+    def test_equivalent_unc_path_is_refused_through_samefile(self, repo: Path, monkeypatch) -> None:
+        framework_dir = repo / ".darnit"
+        framework_dir.mkdir(exist_ok=True)
+        framework = framework_dir / "unc-representation.toml"
+        framework.write_text("[metadata]\n", encoding="utf-8")
+
+        def mismatched_drives(paths):
+            raise ValueError("drive mismatch")
+
+        monkeypatch.setattr(
+            os.path,
+            "commonpath",
+            mismatched_drives,
+        )
+        monkeypatch.setattr(
+            os.path,
+            "samefile",
+            lambda left, right: left == repo and right == repo,
+        )
+
+        with pytest.raises(FrameworkSelectionError, match="inside the audited repository"):
+            refuse_framework_inside_checkout(framework, repo)
 
     def test_relative_traversal_inside_is_refused(self, repo: Path) -> None:
         with pytest.raises(FrameworkSelectionError):

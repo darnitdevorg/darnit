@@ -1494,6 +1494,43 @@ def test_existing_framework_file_outside_the_repo_still_loads(command, tmp_path,
 
 @pytest.mark.unit
 @pytest.mark.parametrize("command", ["audit", "plan"])
+def test_unc_equivalent_framework_inside_repo_is_refused(command, tmp_path, monkeypatch, caplog):
+    """A Windows UNC alias for a framework file in the checkout is still refused."""
+    import logging
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    framework_dir = repo / ".darnit"
+    framework_dir.mkdir()
+    framework = framework_dir / "unc-representation.toml"
+    framework.write_text("[metadata]\n", encoding="utf-8")
+
+    def mismatched_drives(paths):
+        raise ValueError("drive mismatch")
+
+    monkeypatch.setattr(
+        "darnit.config.merger.os.path.commonpath",
+        mismatched_drives,
+    )
+    monkeypatch.setattr(
+        "darnit.config.merger.os.path.samefile",
+        lambda left, right: left == repo and right == repo,
+    )
+
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "Refusing framework file" in caplog.text
+    assert "inside the audited repository" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
 def test_unknown_framework_name_is_still_reported_by_name(command, tmp_path, caplog):
     """A plain unknown name keeps the registry lookup and its message (#945)."""
     import logging
