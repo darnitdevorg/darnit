@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With a `remediation_map`, the markdown audit report names only the map's tools. The opening banner lists the map's new `banner_tools`, and the git workflow (banner, table, example, status tool, and the "do not run `git`" lines) comes from its new `git_workflow` key, shown only when it gives branch, commit and PR tools. A map without `bulk_tool` no longer gets `remediate_audit_findings` in the examples. A plugin that passes its own map no longer gets Baseline's tool names. Baseline's map gives its current names, so its report is unchanged (fixes #1015).
 - On Windows (`win32`), `open_tty_streams()` now opens the controlling console devices (`CONIN$` for input and `CONOUT$` for output) instead of `/dev/tty` when `tty_path` is `None`, and terminal-unavailable errors name `CONIN$/CONOUT$` on Windows while keeping `/dev/tty` on POSIX, so `darnit harness --interactive` and `darnit run --feedback interactive --apply` work in interactive Windows consoles (fixes #999).
 - `darnit harness --answers FILE` reports a file that is not valid UTF-8 as a setup error (exit 2), like a missing file, instead of ending with a UnicodeDecodeError traceback (#1039).
 - `file_exists` with `max_depth` tries every entry at the repository root before any subdirectory, then searches subdirectories shallowest first, so a root `pyproject.toml` is reported instead of a nested `package.json` listed earlier (OSPS-QA-02.01, OSPS-BR-05.01) (fixes #1056).
