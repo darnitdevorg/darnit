@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The branch protection checks (OSPS-AC-03.01, AC-03.02, QA-03.01, QA-07.01) no longer pass on protection someone may bypass: a ruleset whose bypass list has an `always` or `exempt` actor satisfies no requirement, a `pull_request` bypass does not satisfy required approvals or status checks, and classic `bypass_pull_request_allowances` do not satisfy required pull requests or approvals; the FAIL message names the bypass (fixes #1412).
 - On Windows (`win32`), `open_tty_streams()` now opens the controlling console devices (`CONIN$` for input and `CONOUT$` for output) instead of `/dev/tty` when `tty_path` is `None`, and terminal-unavailable errors name `CONIN$/CONOUT$` on Windows while keeping `/dev/tty` on POSIX, so `darnit harness --interactive` and `darnit run --feedback interactive --apply` work in interactive Windows consoles (fixes #999).
 - `darnit harness --answers FILE` reports a file that is not valid UTF-8 as a setup error (exit 2), like a missing file, instead of ending with a UnicodeDecodeError traceback (#1039).
 - `file_exists` with `max_depth` tries every entry at the repository root before any subdirectory, then searches subdirectories shallowest first, so a root `pyproject.toml` is reported instead of a nested `package.json` listed earlier (OSPS-QA-02.01, OSPS-BR-05.01) (fixes #1056).

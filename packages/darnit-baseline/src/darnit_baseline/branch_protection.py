@@ -71,6 +71,9 @@ understands beyond exact branch names and ``refs/heads/<name>``."""
 
 _GLOB_METACHARS: frozenset[str] = frozenset({"*", "?", "["})
 
+_DIRECT_BYPASS_MODES: frozenset[str] = frozenset({"always", "exempt"})
+"""Ruleset bypass modes that let an actor push to the branch directly."""
+
 
 # =============================================================================
 # Enums (public within this module)
@@ -253,10 +256,51 @@ def _ruleset_satisfies(
     return False, f"unknown requirement {requirement!r}"
 
 
+def _ruleset_bypass(detail: dict[str, Any], requirement: ProtectionRequirement) -> str:
+    """Why the ruleset's bypass list defeats ``requirement``, or "" when it does not (#1412).
+
+    An actor with bypass mode ``always`` or ``exempt`` can push to the branch
+    directly, so no rule of the ruleset holds for them. Mode ``pull_request``
+    still needs a pull request, but lets the actor merge it without the
+    required approvals or status checks.
+    """
+    for actor in detail.get("bypass_actors") or []:
+        if not isinstance(actor, dict):
+            continue
+        mode = actor.get("bypass_mode") or "always"
+        if mode in _DIRECT_BYPASS_MODES or requirement in (
+            ProtectionRequirement.REQUIRE_APPROVALS,
+            ProtectionRequirement.REQUIRE_STATUS_CHECKS,
+        ):
+            return f"bypass list lets {actor.get('actor_type') or 'an actor'} bypass it ({mode})"
+    return ""
+
+
+def _classic_bypass(body: dict[str, Any], requirement: ProtectionRequirement) -> str:
+    """Why classic protection's pull request bypass defeats ``requirement``, or "" (#1412).
+
+    Users, teams, or apps in ``bypass_pull_request_allowances`` can push
+    without a pull request, and so without its approvals.
+    """
+    if requirement not in (
+        ProtectionRequirement.REQUIRE_PULL_REQUEST,
+        ProtectionRequirement.REQUIRE_APPROVALS,
+    ):
+        return ""
+    reviews = body.get("required_pull_request_reviews") or {}
+    allowances = reviews.get("bypass_pull_request_allowances") or {}
+    kinds = [kind for kind in ("users", "teams", "apps") if allowances.get(kind)]
+    if kinds:
+        return f"classic protection lets {', '.join(kinds)} bypass required pull requests"
+    return ""
+
+
 def _classic_carries_signal(
     body: dict[str, Any], requirement: ProtectionRequirement, minimum: int
 ) -> bool:
     """Return True iff the classic branch-protection response body carries the required signal."""
+    if _classic_bypass(body, requirement):
+        return False
     if requirement is ProtectionRequirement.REQUIRE_PULL_REQUEST:
         return body.get("required_pull_request_reviews") is not None
     if requirement is ProtectionRequirement.PREVENT_DELETION:
@@ -281,6 +325,7 @@ class _ClassicResult:
     satisfied: bool
     status: int
     error: str
+    bypass: str = ""
 
 
 def _query_classic(
@@ -298,6 +343,7 @@ def _query_classic(
             satisfied=_classic_carries_signal(body, requirement, minimum),
             status=200,
             error="",
+            bypass=_classic_bypass(body, requirement),
         )
     return _ClassicResult(satisfied=False, status=status, error=error)
 
@@ -310,6 +356,7 @@ class _RulesetsResult:
     considered: list[dict[str, Any]]
     truncated: int
     error: str
+    bypassed: list[str] | None = None
 
 
 def _query_rulesets(
@@ -339,6 +386,7 @@ def _query_rulesets(
         )
 
     considered_all: list[dict[str, Any]] = []
+    bypassed: list[str] = []
     for summary in body:
         if not isinstance(summary, dict):
             continue
@@ -404,17 +452,22 @@ def _query_rulesets(
             if not first_reason or not reason.startswith("rule type is "):
                 first_reason = reason
         if satisfied:
-            return _RulesetsResult(
-                source=VerdictSource.RULESET,
-                status=200,
-                matched={
-                    "id": detail.get("id", ruleset_id),
-                    "name": detail.get("name", summary.get("name", "?")),
-                },
-                considered=[],
-                truncated=0,
-                error="",
-            )
+            bypass = _ruleset_bypass(detail, requirement)
+            if not bypass:
+                return _RulesetsResult(
+                    source=VerdictSource.RULESET,
+                    status=200,
+                    matched={
+                        "id": detail.get("id", ruleset_id),
+                        "name": detail.get("name", summary.get("name", "?")),
+                    },
+                    considered=[],
+                    truncated=0,
+                    error="",
+                )
+            # Another ruleset without a bypass can still protect the branch.
+            first_reason = bypass
+            bypassed.append(f"ruleset {detail.get('name', summary.get('name', '?'))!r}: {bypass}")
         considered_all.append(
             {
                 "id": detail.get("id", ruleset_id),
@@ -431,6 +484,7 @@ def _query_rulesets(
         considered=considered_all[:MAX_CONSIDERED_RULESETS],
         truncated=truncated,
         error="",
+        bypassed=bypassed,
     )
 
 
@@ -557,21 +611,27 @@ def github_branch_protection_handler(
         )
 
     if rulesets.source is VerdictSource.NEITHER_SURFACE_PROVIDED_PROTECTION:
+        bypasses = [b for b in [classic.bypass, *(rulesets.bypassed or [])] if b]
+        evidence: dict[str, Any] = {
+            "source": VerdictSource.NEITHER_SURFACE_PROVIDED_PROTECTION.value,
+            "requirement": requirement.value,
+            "classic_status": classic.status,
+            "rulesets_status": 200,
+            "considered_rulesets": rulesets.considered,
+            "considered_rulesets_truncated": rulesets.truncated,
+        }
+        note = ""
+        if bypasses:
+            evidence["bypasses"] = bypasses
+            note = f" ({'; '.join(bypasses)})"
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
             message=(
                 f"neither classic branch protection nor any active ruleset "
-                f"provides {requirement.value} on branch {branch!r}"
+                f"provides {requirement.value} on branch {branch!r}{note}"
             ),
             confidence=1.0,
-            evidence={
-                "source": VerdictSource.NEITHER_SURFACE_PROVIDED_PROTECTION.value,
-                "requirement": requirement.value,
-                "classic_status": classic.status,
-                "rulesets_status": 200,
-                "considered_rulesets": rulesets.considered,
-                "considered_rulesets_truncated": rulesets.truncated,
-            },
+            evidence=evidence,
         )
 
     # PARTIAL_FETCH or INSUFFICIENT_ACCESS from rulesets -> ERROR
