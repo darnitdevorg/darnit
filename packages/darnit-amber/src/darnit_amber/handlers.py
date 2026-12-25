@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import read_repository_text
+from darnit.core.repo_files import read_repository_text, within_repository
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
 
 from .rerun import failed, verify_commit_runs
@@ -773,23 +773,24 @@ _FILE_SCAN_LIMIT = 30
 def _iter_workflow_files(path: Path) -> list[Path]:
     """GitHub Actions workflow files under .github/workflows/."""
     wf_dir = path / ".github" / "workflows"
-    if not wf_dir.exists():
+    if not wf_dir.is_dir() or not within_repository(path, wf_dir):
         return []
-    return list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    candidates = list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    return [f for f in candidates if f.is_file() and within_repository(path, f)]
 
 
 def _iter_composite_action_files(path: Path) -> list[Path]:
     """Composite action.yml files under .github/actions/*/."""
     actions_dir = path / ".github" / "actions"
-    if not actions_dir.exists():
+    if not actions_dir.is_dir() or not within_repository(path, actions_dir):
         return []
     results: list[Path] = []
     for entry in actions_dir.iterdir():
-        if not entry.is_dir():
+        if entry.is_symlink() or not entry.is_dir():
             continue
         for name in ("action.yml", "action.yaml"):
             f = entry / name
-            if f.exists():
+            if f.is_file() and within_repository(path, f):
                 results.append(f)
     return results
 
@@ -808,7 +809,7 @@ def _iter_other_ci_files(path: Path) -> list[Path]:
         ".buildkite/pipeline.yml",
         ".buildkite/pipeline.yaml",
     ]
-    return [path / c for c in candidates if (path / c).exists()]
+    return [path / c for c in candidates if (path / c).is_file() and within_repository(path, path / c)]
 
 
 def _iter_build_files(path: Path) -> list[Path]:
@@ -817,7 +818,7 @@ def _iter_build_files(path: Path) -> list[Path]:
 
     for name in ("Makefile", "GNUmakefile", "makefile", "setup.py"):
         p = path / name
-        if p.exists():
+        if p.is_file() and within_repository(path, p):
             results.append(p)
 
     def _find_nested(directory: Path, depth: int) -> None:
@@ -825,7 +826,7 @@ def _iter_build_files(path: Path) -> list[Path]:
             return
         try:
             for entry in directory.iterdir():
-                if entry.name in _SKIP_DIRS:
+                if entry.is_symlink() or entry.name in _SKIP_DIRS:
                     continue
                 if entry.is_dir():
                     _find_nested(entry, depth + 1)
@@ -837,10 +838,10 @@ def _iter_build_files(path: Path) -> list[Path]:
     _find_nested(path, 0)
 
     for scripts_dir in (path / "scripts", path / "script"):
-        if not scripts_dir.is_dir():
+        if scripts_dir.is_symlink() or not scripts_dir.is_dir() or not within_repository(path, scripts_dir):
             continue
         for f in scripts_dir.iterdir():
-            if not f.is_file():
+            if f.is_symlink() or not f.is_file() or not within_repository(path, f):
                 continue
             lower = f.name.lower()
             if any(lower.startswith(pfx) for pfx in ("build", "install", "setup", "deps", "bootstrap")):

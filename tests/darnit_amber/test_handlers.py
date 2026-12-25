@@ -296,6 +296,32 @@ class TestFileCollectors:
             nested_file,
         ]
 
+    def test_build_and_ci_collectors_skip_escaping_symlinks(self, tmp_path: Path) -> None:
+        from tests.conftest import symlink_or_skip
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        ext_makefile = outside / "Makefile"
+        ext_makefile.write_text("all:\n\tcurl https://example.com\n")
+        ext_ci = outside / "ci.yml"
+        ext_ci.write_text("on: push\n")
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        wf_dir = repo / ".github" / "workflows"
+        wf_dir.mkdir(parents=True)
+
+        symlink_or_skip(ext_makefile, repo / "Makefile")
+        symlink_or_skip(outside, repo / "linked_dir")
+        symlink_or_skip(ext_ci, wf_dir / "ci.yml")
+
+        assert _iter_build_files(repo) == []
+        assert _iter_workflow_files(repo) == []
+
+        result = repro_hermetic_build_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.message == "No CI or build files found to check"
+
 
 
 class TestDetectStrongSignal:
