@@ -154,10 +154,15 @@ def verify_commit_runs(bundle: Path, commit: str) -> dict[str, dict[str, Any]]:
     """
     Every run in `bundle` of `commit`, verified against the signer it names: run id -> {statement,
     witness_envelope, report, signer}. That shows a record was not changed since it was signed, not who
-    signed it: the caller decides whom it trusts. An unreadable run is included, as one that does not verify.
+    signed it: the caller decides whom it trusts. An unreadable run is included, as one that does not verify;
+    directories that are not run ids are ignored.
     """
     runs: dict[str, dict[str, Any]] = {}
     for directory in sorted((bundle / "runs").glob("*/")):
+        try:
+            run_dir(bundle, directory.name)
+        except RunError:
+            continue
         try:
             statement, _, witness_envelope = read_run(bundle, directory.name)
             digest = statement["subject"][0].get("digest") or {}
