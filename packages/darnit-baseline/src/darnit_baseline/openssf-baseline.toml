@@ -2381,7 +2381,10 @@ help_md = """Document members with elevated access.
 
 [controls."OSPS-GV-01.01".locator]
 project_path = "governance.governance_doc"
-discover = ["GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", ".github/CODEOWNERS"]
+discover = [
+    "GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", ".github/CODEOWNERS",
+    "MAINTAINERS", "docs/MAINTAINERS.md", ".github/MAINTAINERS.md", "docs/CODEOWNERS",
+]
 kind = "file"
 
 [controls."OSPS-GV-01.01".locator.llm_hints]
@@ -2413,7 +2416,10 @@ prompt = """Evaluate whether this governance document describes real project gov
 3. Is this substantive governance documentation, not just boilerplate?
 A file with only TODO placeholders or generic text without named roles MUST fail."""
 # Issue #402: enumerate real candidate paths (locator discover + llm_hints check_files).
-files_to_include = ["GOVERNANCE.md", "MAINTAINERS.md", "CODEOWNERS", "README.md", "CONTRIBUTING.md"]
+# $FOUND_FILE first, so the file file_exists found (docs/CODEOWNERS, .github/MAINTAINERS.md, ...)
+# is what the model judges; the handler reads only the first five entries, and a root
+# CODEOWNERS comes in as $FOUND_FILE when it is the file found.
+files_to_include = ["$FOUND_FILE", "GOVERNANCE.md", "MAINTAINERS.md", "README.md", "CONTRIBUTING.md"]
 confidence_threshold = 0.7
 analysis_hints = [
     "Look for named maintainers or team references (@username, name)",
@@ -2616,7 +2622,7 @@ handler = "manual"
 steps = [
     "Navigate to Repository Settings → Branches",
     "Check branch protection rules",
-    "Verify 'Require status checks to pass before merging' is enabled",
+    "Verify 'Require status checks to pass before merging' is enabled and at least one check is selected",
 ]
 
 [controls."OSPS-QA-03.01".remediation]
@@ -3688,7 +3694,11 @@ help_md = """Enable automated dependency scanning.
 
 [controls."OSPS-VM-05.03".locator]
 project_path = "ci.github.dependabot"
-discover = [".github/dependabot.yml", ".github/dependabot.yaml", "renovate.json", ".renovaterc"]
+discover = [
+    ".github/dependabot.yml", ".github/dependabot.yaml", "renovate.json", ".renovaterc",
+    "renovate.json5", ".github/renovate.json", ".github/renovate.json5",
+    ".renovaterc.json", ".renovaterc.json5",
+]
 kind = "file"
 
 [[controls."OSPS-VM-05.03".passes]]
@@ -3699,7 +3709,8 @@ use_locator = true
 [[controls."OSPS-VM-05.03".passes]]
 handler = "regex"
 file = "$FOUND_FILE"
-pattern = '(?i)(package-ecosystem|schedule|updates|"extends")'
+# "?extends"?: JSON5 Renovate configs may leave the key unquoted
+pattern = '(?i)(package-ecosystem|schedule|updates|"?extends"?\s*:)'
 min_matches = 1
 
 [[controls."OSPS-VM-05.03".passes]]

@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from darnit.core import utils
+from tests.conftest_helpers import bare_argv
 
 
 @pytest.fixture(autouse=True)
@@ -110,18 +111,21 @@ class TestGhApiStatus:
     def test_paginate_flag_in_argv(self):
         captured = {}
 
-        def _run(args, capture_output=None, text=None):
+        def _run(args, capture_output=None, text=None, **kwargs):
             captured["args"] = args
+            captured["kwargs"] = kwargs
             return _cp(0, "[]")
 
         with patch("darnit.core.utils.subprocess.run", side_effect=_run):
             utils.gh_api_with_status("/repos/x/y/rulesets", paginate=True)
-        assert captured["args"] == ["gh", "api", "--paginate", "/repos/x/y/rulesets"]
+        assert bare_argv(captured["args"]) == ["gh", "api", "--paginate", "/repos/x/y/rulesets"]
+        assert captured["kwargs"]["encoding"] == "utf-8"
+        assert captured["kwargs"]["errors"] == "replace"
 
     def test_paginate_false_by_default(self):
         captured = {}
 
-        def _run(args, capture_output=None, text=None):
+        def _run(args, capture_output=None, text=None, **kwargs):
             captured["args"] = args
             return _cp(0, "{}")
 

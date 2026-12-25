@@ -26,6 +26,7 @@ classify(text: str) -> FileClassification
 | Input | Classification | Why |
 |---|---|---|
 | `numpy==1.26.4 --hash=sha256:...` | `HASH_PINNED` | exact version plus a hash |
+| `pkg @ https://x/pkg-1.0.whl --hash=sha256:...` / `https://x/pkg-1.0.whl --hash=sha256:...` | `HASH_PINNED` | non-VCS archive URL plus a hash (pip verifies the hash) |
 | `numpy==1.26.4` | `EXACTLY_PINNED` | exact version, no hash |
 | `numpy===1.26.4` | `EXACTLY_PINNED` | arbitrary equality is exact (spec Assumptions) |
 | `pkg[extra]==1.0; python_version < "3.11"` | `EXACTLY_PINNED` | extras and markers do not bear on pinning (FR-009) |

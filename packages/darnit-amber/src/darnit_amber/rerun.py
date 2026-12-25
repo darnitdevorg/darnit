@@ -22,9 +22,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .environment import build_image, diff_locks, dockerfile, lock_matches_trace
-from .run import is_local_subject, observe, record
+from .run import _is_archive, _is_url, is_local_subject, observe, record
 from .utils import (
     PAYLOAD_TYPE,
     PUBLIC_KEY_FILE,
@@ -109,37 +110,43 @@ def verify(
         checks["environment_matches_trace"] = not problems
         checks["environment_problems"] = problems[:20]
 
-    # Signed keyless: sigstore checks the bundle (a Fulcio certificate for the identity, the Rekor entry,
-    # the signature). Witness's envelope, signed with a throwaway key, is bound by its digest above.
+    # Caller-provided credentials determine verification mode, never untrusted signing.method.
     signing = predicate["signing"]
-    if signing.get("method") == "sigstore":
-        record = json.loads(amber_record(run_dir(bundle, run_id)).read_text())
+    method = signing.get("method")
+    use_keyless = identity is not None or issuer is not None
+    if use_keyless and pubkey is not None:
+        raise RunError("pass either pubkey or identity and issuer, not both")
+
+    if use_keyless:
         named = (signing.get("identity"), signing.get("issuer"))  # the statement names its signer too: the same
+        record_ok = False
+        if method == "sigstore" and identity and issuer and (identity, issuer) == named:
+            record = json.loads(amber_record(run_dir(bundle, run_id)).read_text())
+            record_ok = verify_keyless(record, identity, issuer) == canonical(statement)
+        checks["signatures_verified"] = record_ok
+        checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
+        return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
+
+    if pubkey is not None:
+        # Signed with a key: both envelopes, every signature timestamped by a trusted authority, verify with it.
+        envelopes = {"statement": envelope, "witness": witness_envelope}
+        checks["timestamps"] = {name: timestamps(e) for name, e in envelopes.items()}
+        checks["timestamps_trusted"] = all(
+            e.get("signatures")
+            and {t["signature"] for t in checks["timestamps"][name] if t["trusted"]} >= set(range(len(e["signatures"])))
+            for name, e in envelopes.items()
+        )
+        public_key = serialization.load_pem_public_key(pubkey.read_bytes())
         checks["signatures_verified"] = (
-            identity is not None
-            and issuer is not None
-            and (identity, issuer) == named
-            and verify_keyless(record, identity, issuer) == canonical(statement)
+            method == "key"
+            and key_fingerprint(pubkey) == signing.get("key_fingerprint")
+            and all(signature_ok(e, public_key) for e in envelopes.values())
         )
         checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
         return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
 
-    # Signed with a key: both envelopes, every signature timestamped by a trusted authority, verify with it.
-    envelopes = {"statement": envelope, "witness": witness_envelope}
-    checks["timestamps"] = {name: timestamps(e) for name, e in envelopes.items()}
-    checks["timestamps_trusted"] = all(
-        e.get("signatures")
-        and {t["signature"] for t in checks["timestamps"][name] if t["trusted"]} >= set(range(len(e["signatures"])))
-        for name, e in envelopes.items()
-    )
-    public_key = serialization.load_pem_public_key(pubkey.read_bytes()) if pubkey else None
-    checks["signatures_verified"] = (
-        pubkey is not None
-        and key_fingerprint(pubkey) == signing.get("key_fingerprint")
-        and all(signature_ok(e, public_key) for e in envelopes.values())
-    )
-
-    checks["verified"] = all(v for v in checks.values() if isinstance(v, bool))
+    checks["signatures_verified"] = False
+    checks["verified"] = False
     return {"id": run_id, "subject": statement["subject"][0], "signer": signing, **checks}
 
 
@@ -153,24 +160,29 @@ def verify_commit_runs(bundle: Path, commit: str) -> dict[str, dict[str, Any]]:
     for directory in sorted((bundle / "runs").glob("*/")):
         try:
             statement, _, witness_envelope = read_run(bundle, directory.name)
-        except RunError as e:
-            runs[directory.name] = {"statement": None, "report": {"verified": False, "error": str(e)}, "signer": None}
-            continue
-        if statement["subject"][0].get("digest", {}).get("gitCommit") != commit:
-            continue
+            digest = statement["subject"][0].get("digest") or {}
+            if digest.get("gitCommit") != commit:
+                continue
 
-        # The signer the run names: a key (the bundle's key.pub) or a keyless identity.
-        signing = statement["predicate"].get("signing") or {}
-        if signing.get("method") == "sigstore":
-            signer = expected = {"identity": signing.get("identity"), "issuer": signing.get("issuer")}
-        else:
-            key = bundle / PUBLIC_KEY_FILE
-            expected = {"pubkey": key}
-            signer = {"key_fingerprint": key_fingerprint(key) if key.is_file() else None}
-        try:
+            # The signer the run names: a key (the bundle's key.pub) or a keyless identity.
+            signing = statement["predicate"]["signing"]
+            method = signing.get("method")
+            if method == "sigstore":
+                signer = expected = {"identity": signing.get("identity"), "issuer": signing.get("issuer")}
+            elif method == "key":
+                key = bundle / PUBLIC_KEY_FILE
+                expected = {"pubkey": key}
+                signer = {"key_fingerprint": key_fingerprint(key) if key.is_file() else None}
+            else:
+                raise RunError(f"unknown signing method {method!r}")
             report = verify(bundle, directory.name, **expected)
         except Exception as e:  # noqa: BLE001 - a run that cannot be checked does not verify
-            report = {"verified": False, "error": f"{type(e).__name__}: {e}"}
+            runs[directory.name] = {
+                "statement": None,
+                "report": {"verified": False, "error": f"{type(e).__name__}: {e}"},
+                "signer": None,
+            }
+            continue
         runs[directory.name] = {
             "statement": statement,
             "witness_envelope": witness_envelope,
@@ -215,12 +227,25 @@ def rerun(
     signer = report["signer"].get("identity") or report["signer"].get("key_fingerprint", "")[:16]
     print(f"amber: run {run_id[:12]} verified (signed by {signer})", file=sys.stderr)
 
-    # 2. What it ran: the command, the commit, the environment.
+    # 2. What it ran: the command, the commit or archive digest, the environment.
     statement, _, _ = read_run(bundle, run_id)
     subject, first = statement["subject"][0], statement["predicate"]
+    digest = subject.get("digest") or {}
+    commit = digest.get("gitCommit")
+    archive_sha256 = digest.get("sha256")
+    if not commit and not archive_sha256:
+        raise RunError("bundle records neither a commit nor an archive digest; nothing to rerun")
     lock = first["environment"]
     if source is None and is_local_subject(subject["name"]):
-        raise RunError("the run was of a checkout with no remote, so it names no source; pass --source")
+        kind = "local archive" if archive_sha256 else "checkout with no remote"
+        raise RunError(f"the run was of a {kind}, so it names no source; pass --source")
+    effective_source = source or subject["name"]
+    if (
+        archive_sha256
+        and not _is_url(effective_source)
+        and not (Path(effective_source).is_file() and _is_archive(effective_source))
+    ):
+        raise RunError(f"{effective_source} is not an archive file")
     if lock is None and not host_environment:
         raise RunError("the run has no environment lock to rebuild (it was not traced); pass --host-environment")
 
@@ -230,9 +255,19 @@ def rerun(
         raise RunError("rerun not confirmed")
 
     # 4. Run it again in its own directory, built image first.
-    here = (bundle / "reruns" / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{run_id[:12]}").resolve()
+    reruns_root = (bundle / "reruns").resolve()
+    stem = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{run_id[:12]}"
+    here = reruns_root / stem
+    suffix = 1
+    while here.exists():
+        suffix += 1
+        here = reruns_root / f"{stem}-{suffix}"
     here.mkdir(parents=True)
-    name = "checkout" if is_local_subject(subject["name"]) else Path(subject["name"].rstrip("/")).name
+    if is_local_subject(subject["name"]):
+        name = "checkout"
+    else:
+        raw_path = urlsplit(subject["name"]).path if _is_url(subject["name"]) else subject["name"]
+        name = Path(raw_path.rstrip("/")).name or "checkout"
     checkout = here / (name.removesuffix(".git") or "checkout")
     log = here / "commands.log"
     if recipe:
@@ -244,11 +279,12 @@ def rerun(
             image = build_image(lock, log)
             print("done", file=sys.stderr)
         observed = observe(
-            source or subject["name"],
+            effective_source,
             first["command"],
             key,
             checkout,
-            commit=subject["digest"]["gitCommit"],
+            commit=commit,
+            archive_sha256=archive_sha256,
             results=list(first["outputs"]),
             tsa=tsa,
             image=image,

@@ -100,6 +100,8 @@ A composite also takes the `[templates]` and `[context]` definitions of every so
 - A context key's `affects` lists SHALL be combined.
 - A source's `file =` template SHALL be read from the source's folder.
 
+Reloading a composite in the same process SHALL pick up changes to its direct and nested source TOMLs and inherited template files, even when the composite's own TOML is unchanged.
+
 ### 2.2 Control Definition
 
 Each control is defined under `[controls."CONTROL-ID"]`:
@@ -437,6 +439,8 @@ files = ["SECURITY.md", ".github/SECURITY.md"]
 1. If any file in `files` matches → PASS
 2. If no file matches → FAIL
 
+With `max_depth > 0`, every entry is tried at the repository root first, in list order; subdirectories are then searched shallowest first, trying each non-glob entry in list order. The first match is the reported evidence, so a root file always wins over a nested one.
+
 File paths in `files` are resolved case-exactly on every filesystem; candidate paths that do not match the on-disk directory entry case verbatim are not matched.
 
 **Ceiling**: `{fail}`; `{pass, fail}` with `existence = true` (section 3.0.1). A file being present says nothing about its content, so a presence step concludes PASS only for a control whose requirement is literally that the file exists.
@@ -488,13 +492,13 @@ These are the step type's declared `settings` (section 3.0.3); any other key fai
 
 **Security**:
 - Commands are executed as a list (no shell interpolation)
-- Variable substitution only replaces whole tokens or substrings safely
+- Context variables in `exec` commands and `gh_api` endpoints are substituted once, without re-scanning the substituted values. Both `$NAME` and `${NAME}` are supported; `$$` produces a literal `$`. A variable name cannot start with a digit and continues through letters, digits, and underscores, so `$5` and `$9.99` stay literal, and unknown names remain unchanged.
 
 **Child environment** (#752): the command receives a copy of the parent environment, then the step's `env` overrides. After those overrides, `GH_TOKEN` and `GITHUB_TOKEN` are omitted when the value is exactly `""`. Any other value is kept. The parent environment is not modified. An exec remediation uses this same handler, including its scratch-copy preview and its apply (section 4.4).
 
 **Broken measurements**: a command whose binary is not installed is ERROR, class `missing_tool`; a timeout is ERROR, class `timeout`. Neither is FAIL. An unusable working directory produces ERROR, class `unavailable`.
 
-**No repository identity** (#334): when the command uses `$OWNER` or `$REPO` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `mcp` handler does the same for a string argument that uses them, without calling the tool.
+**No repository identity** (#334): when the command uses `$OWNER`, `${OWNER}`, `$REPO`, or `${REPO}` and the context has no value for it (no git remote, and none was given), the handler returns ERROR, class `unavailable`, and does not run the command, even when the step declares `fail_exit_codes`. The `gh_api` and `mcp` handlers do the same for an endpoint or string argument that uses them, without making the call.
 
 **Undeclared exit codes**: an exit code in neither `pass_exit_codes` nor `fail_exit_codes` is not PASS or FAIL. Its class comes from the command's exit code and stderr, first match wins (#562, #752):
 
@@ -721,7 +725,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 
 | Step type | Names | Evaluated by |
 |-----------|-------|--------------|
-| `exec` | `output` (`stdout`, `stderr`, `exit_code`, `json`), `project` | the orchestrator, after the handler |
+| `exec` | `output` (`stdout` and `stderr`, complete although the report keeps their first 2000 characters, `exit_code`, `json`), `project` | the orchestrator, after the handler |
 | `regex`, `pattern` | `output` (the handler's evidence, e.g. `any_match`, `files_found`, `results`), `project` | the orchestrator, after the handler |
 | `gh_api` | `response` (`status_code`, `body`) | the handler (section 3.8) |
 | `mcp` | `result` (the tool's response) | the handler |
@@ -733,7 +737,7 @@ expr = 'output.json.status == "pass" && size(output.json.issues) == 0'
 | Function | Description |
 |----------|-------------|
 | `file_exists(path)` | Whether `path`, relative to the audited repository, exists inside it; a path that resolves outside the repository does not exist (section 3.0.4) |
-| `json_path(obj, path)` | Value at a JMESPath expression in `obj` |
+| `json_path(obj, path)` | Value at a JMESPath expression in `obj`, or null when there is none. An expression JMESPath rejects cannot be evaluated |
 
 **Field presence.** Whether a field exists is tested with the CEL `has()` macro, for example `has(output.json.required_pull_request_reviews)`. cel-python has no overload that compares a map to `null`, so an existence check written as `output.json.required_pull_request_reviews != null` raises an evaluation error.
 
@@ -947,6 +951,8 @@ Every remediation runs in one of two modes. The executor passes the mode to each
 
 A preview runs the same two checks, read-only, on every planned `FileChange` of a `file_create`, `yaml_inject`, or `project_update` step, of a declared `project_reference`, and of the remediation's `project_update`, so it reports these paths exactly as the apply will. Outside a git work tree neither check applies. A file written earlier in the same apply is not a user change.
 
+A path that reaches a file through a symbolic link resolving inside the repository is checked, written, recorded, and reported at the file the link points to, so the link stays a link and the git tools stage that file. A path that resolves outside the repository, or into `.git`, is refused, in the preview too (section 3.0.4).
+
 Platform settings are written only by the platform engine (4.5). An `exec` step writes through its command in apply mode (4.4); the executor records what it changed when the step succeeded cleanly.
 
 **Plan support.** Handler registration takes a flag `supports_plan` (default `False`): `registry.register(..., supports_plan=True)`. The built-in `file_create`, `project_update`, `yaml_inject`, `manual`, and `platform_setting` handlers register with `supports_plan=True`; `exec` is previewable only as section 4.4 describes. A step whose handler did not register `supports_plan=True` is not run in plan mode; it is reported as "cannot be previewed exactly" (`previewable = False`) and requires individual approval (15.3). A plugin handler without plan support that writes files itself is outside the run manifest, so the git tools never commit those files (15.7).
@@ -990,6 +996,11 @@ Templates and `when` clauses are evaluated in plan mode exactly as in apply mode
 - **WHEN** the `generate_threat_model` remediation is previewed and then applied on the same UTC date with no intervening change
 - **THEN** its `PlanItem` MUST have `previewable = True`
 - **AND** the files the apply writes MUST equal the files the preview listed
+
+#### Scenario: Changed previewable plan is refused at apply
+- **WHEN** an apply follows a preview and a previewable item's fresh plan differs from the previewed one
+- **THEN** the executor MUST refuse the item and write nothing for that control
+- **AND** the control's outcome MUST be `unchanged` with reason `stale_preview`
 
 #### Scenario: Target file has uncommitted user changes
 - **WHEN** a planned `FileChange` targets a path with uncommitted user changes
@@ -1597,6 +1608,10 @@ All control definitions MUST originate from the framework TOML and be loaded by 
 - **WHEN** an object returned by a `darnit.implementations` entry point has no `get_framework_config_path`
 - **THEN** discovery MUST NOT register it as an implementation
 
+#### Scenario: Implementation name differs from its entry point name
+- **WHEN** an implementation's `name` is not its `darnit.implementations` entry point name, or a second entry point returns an implementation with a name already discovered
+- **THEN** discovery SHALL log a warning naming both, and register the implementation under its `name` as before
+
 #### Scenario: Plugin extends checking with custom handler
 - **WHEN** a plugin needs custom checking logic beyond built-in pass types
 - **THEN** it SHALL register a named handler via `register_handlers()`
@@ -1660,6 +1675,35 @@ TOML can then reference handlers by short name:
 [mcp.tools.my_audit]
 handler = "my_audit"  # Short name instead of "my_plugin.tools:my_audit"
 ```
+
+### 6.4.1 Custom SARIF Formatting
+
+`format_sarif()` is an optional method on `ComplianceImplementation` (not one of the five required members of Section 6.3). An implementation that provides a richer framework-specific SARIF 2.1.0 serializer MAY define:
+
+```python
+def format_sarif(
+    self,
+    owner: str,
+    repo: str,
+    local_path: str,
+    level: int,
+    default_branch: str,
+    results: list[dict[str, Any]],
+    summary: dict[str, int],
+    compliance: dict[int, bool],
+) -> dict[str, Any]:
+    ...
+```
+
+When `format_results_sarif()` formats SARIF output for a framework whose implementation defines `format_sarif()`, it delegates document construction to that method. Otherwise, `format_results_sarif()` builds a generic SARIF 2.1.0 document from the loaded TOML control definitions (`name`, `description`, `docs_url`), omitting `locations` on a result unless the result's evidence names a repository file. When called from a `deterministic-test` surface such as `darnit audit`, `format_results_sarif()` omits any `compliance` claim and marks `runs[0].properties.run_mode = "deterministic-test"`.
+
+#### Scenario: Implementation defines format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework whose implementation provides `format_sarif()`
+- **THEN** the framework SHALL call `impl.format_sarif(...)` with the audit results and return its SARIF 2.1.0 document
+
+#### Scenario: Implementation omits format_sarif
+- **WHEN** `format_results_sarif()` runs for a framework without `format_sarif()`
+- **THEN** it SHALL emit a SARIF 2.1.0 document from TOML metadata and omit `locations` for results that have no real file in evidence
 
 ### 6.5 Function Reference Security
 
@@ -1891,6 +1935,7 @@ Every consumer reads context values from the resolver's usable mapping (7.4) and
 - **Tool parameters that are judgment values** have no default. An omitted parameter is taken from confirmed context only; otherwise the tool writes nothing and reports `confirmation required: <key>` (for example `remediate_community_spec`, whose parameters map to the CSL `csl_*` keys).
 - **Attestations** carry no context values.
 - **Detection helpers** (`collect_auto_context`) return canonical key names, drop a detection of any key its definition marks as a judgment key, and overlay only usable values.
+- **Platform** (`platform`) is the audited repository's host: the host of the repository the operator or caller named (`--repo`, the MCP tools' `owner`/`repo`/`host`), otherwise the host of the remote the owner and name come from (`origin` before `upstream`). Another remote never decides it, so a GitHub fork with a GitLab `upstream` is not exempted from its `platform = "github"` controls (#1272).
 
 #### Scenario: Unconfirmed security contact in a remediation template
 - **WHEN** a remediation template reads `<< context.security_contact | default('security@example.org') >>` and `security_contact` has no usable value
@@ -2122,6 +2167,11 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - **AND** a caller supplying none of them SHALL be unaffected
 - **AND** an envelope whose `version` differs from `CACHE_VERSION` SHALL be a miss, since an older envelope may hold a filtered audit
 
+#### Requirement: Unknown working-tree state is a cache miss
+- **WHEN** Git cannot determine the working-tree state, whether from a nonzero exit, timeout, or operating-system error
+- **THEN** the state SHALL remain unknown rather than being treated as dirty
+- **AND** a cache entry written with unknown state, or read while the state is unknown, SHALL be a cache miss
+
 #### Requirement: Remediation consumes cached audit results
 - **WHEN** `remediate_audit_findings()` is called
 - **THEN** it SHALL read through the store selected by `[stores.cache]`, the same store the audit writes to
@@ -2329,6 +2379,30 @@ A framework is a set of steps darnit runs, so only the operator chooses where on
 - **WHEN** `darnit audit --framework PATH REPO` names a file inside `REPO`
 - **THEN** the audit MUST refuse to load it and exit with an error
 
+### 14.6 Programs darnit starts
+
+The audited repository MUST NOT supply a program that darnit runs. darnit usually runs with the audited repository as its current directory, and on Windows a bare program name is looked up there before `PATH`, so every program darnit or a plugin starts (`git`, `gh`, exec step commands (3.3, 4.4), threat model scanners, MCP servers (6.6)) is resolved by `darnit.core.executables` before it starts:
+
+- Only absolute `PATH` entries are searched; empty, `.`, and relative entries are ignored, and a program name containing a path separator or a drive is refused unless it is absolute. An exec step's program is resolved after variable substitution, against the `PATH` of the environment it runs with.
+- A match inside the audited repository is not used, and the search continues. It is inside if, against the repository path as given or its real path, it lies inside as found, with its folder's links resolved, or fully resolved: a link or junction in the repository pointing out, one outside pointing in, and a repository reached through a linked parent folder are all inside. When nothing else is found the program is missing (`missing_tool` for an exec step), and the message names the refused path relative to the repository. A tool installed only inside the repository, for example in its `.venv`, is therefore not used.
+- The audited repository is the one a lookup names and every repository recorded in the same run (every audit, through `run_sieve_audit`; claim confirmation; the CLI's repository argument; an MCP tool's `local_path`; any repository a lookup has named), so a lookup that names none, such as a `gh` API call, applies the same rule. A run is one CLI command or one MCP tool call; a record never outlives it. A lookup that names no repository, made before any repository is recorded (for example an organization-level `gh` call), has nothing to compare against.
+- On Windows the CLIs also set `NoDefaultCurrentDirectoryInExePath`, and MCP servers inherit it; this is a backstop, not the rule.
+- The program is started by its absolute path, so the operating system does no search of its own.
+- On Windows only `.exe` programs are started. MCP server commands, which come only from operator configuration, may also be `.com`, `.bat`, or `.cmd`.
+- Results are not cached.
+
+#### Scenario: Program committed to the audited repository
+- **WHEN** the audited repository contains `git.exe` at its root and darnit runs on Windows with the repository as its current directory
+- **THEN** every `git` darnit starts MUST be a `git` from an absolute `PATH` entry outside the repository, and the repository's `git.exe` MUST NOT run
+
+#### Scenario: Tool installed only inside the audited repository
+- **WHEN** an exec step runs `zizmor` and the only `zizmor` on `PATH` is in the audited repository's `.venv`
+- **THEN** the step MUST be ERROR `missing_tool`, its message MUST name the refused path relative to the repository, and that `zizmor` MUST NOT run
+
+#### Scenario: PATH entry pointing into the audited repository
+- **WHEN** a `PATH` entry is the audited repository, which contains `gh.exe`, and darnit makes a GitHub API call through `gh`
+- **THEN** the `gh` started MUST come from a `PATH` entry outside the repository, and the repository's `gh.exe` MUST NOT run
+
 ## 15. Remediation Safety
 
 Remediation is the part of darnit that changes things: files in the repository, `.project/` data, commits and pull requests, and settings on the hosting platform. Constitution Principle II applied to remediation: a damaging change is worse than no change, and a change reported but not made is worse than an honest "not fixed". This section governs what remediation may change, how it shows the change beforehand, and what it may claim afterwards. Features 040 (operator configuration, trust), 041 (result contract, ERROR), and 042 (only usable context values reach remediation, section 7.11) are unchanged by it. See `specs/043-remediation-safety/` for the full contracts.
@@ -2396,14 +2470,16 @@ A person approves by digest: an apply call carries the approved digests (`approv
 
 **One creation per path.** Within one run, the first control to plan a `create` of a path creates it; a later control that plans the same path gets `none` with reason `created_by_other_control` and `created_by` naming that control, in the preview and in the apply alike (at apply time the file exists, and the later control's `already_exists` is reported the same way), so the two plan items carry the same digest and the preview says what the apply does. The later control's outcome comes from the re-check (15.5). If the creating control's write was refused, the path is not claimed and the later control's `create` goes through.
 
+**Multi-control preview scratch tree.** During a preview run (`dry_run = True`), `run_remediation` populates a temporary scratch directory in the system temporary directory with a full copy of the repository's visible files and simulates each control's planned writes into it, so subsequent controls see earlier planned files without modifying the repository checkout. Handlers continue to receive the real checkout's identity and path for repository naming and tree scanning, using the scratch tree only to read files created or updated by earlier controls.
+
 #### Scenario: Three controls, one new file
 - **WHEN** OSPS-DO-03.01, DO-04.01 and DO-05.01 each plan to create `SUPPORT.md` and the file does not exist
 - **THEN** the preview MUST list `create SUPPORT.md` under DO-03.01 and `not written (created by OSPS-DO-03.01)` under the other two
 - **AND** the apply MUST write the file once, with DO-03.01's content, and report the other two the same way as the preview
 
 #### Scenario: Stale preview
-- **WHEN** a person approved a change set's digest and the target's settings changed before the apply
-- **THEN** darnit MUST write nothing for that change set
+- **WHEN** a person approved a change set's digest and the target's settings changed before the apply, or when an apply follows a preview and a previewable item's fresh plan differs from the previewed plan
+- **THEN** darnit MUST write nothing for that item or control
 - **AND** the outcome MUST be `unchanged` with reason `stale_preview`
 
 #### Scenario: Approval of another control's item
@@ -2592,7 +2668,7 @@ Every writer goes through the executor, the platform engine, and the run manifes
 | `remediate_community_spec` (darnit-csl) | `dry_run = True` by default; its README edit is a `FileChange` in the preview and the manifest; `approve` carries the digests of individually approved items (CSL-02.01 and CSL-03.01 are `safe = false` because they replace an existing document) |
 | `create_security_policy` | Writes through the executor and the manifest; keeps its explicit-create semantics |
 | `generate_threat_model` | Without `output_path`, returns the threat model and writes nothing. With `output_path`, the call is the request to write (explicit-create semantics, as for `create_security_policy`): the path must be repository-relative, without `..` or `.git` (normalized like a `FileChange` path) and inside the repository after `realpath`, else nothing is written. The files are written through the executor as `file_create` steps, recorded in the run manifest (so the git tools commit them), and the response names the run id. A missing file is created; an existing file is replaced only when git tracks it and it has no uncommitted changes, and is otherwise left as it is and reported |
-| `darnit run` | Previews by default; creates or changes files, or platform settings, only with `--apply` (FR-027). In an apply, platform changes follow the policy; under `prompt` with a terminal it asks on `/dev/tty`, otherwise the outcome is `needs_approval`. A plan item that requires individual approval (15.3) is shown on `/dev/tty` with its files (the full content of a created file; for a modified file, a unified diff of the current file against the resulting content, or the full resulting content when the current file cannot be read; never truncated, and escaped to printable ASCII, with lines split only at `\n`, every other line ending or separator (`\r`, form feed, `\x1c`, U+2028) shown escaped, and a missing final newline marked `\ No newline at end of file`, so a change only in whitespace or line endings is never an empty diff), commands, change sets, the reason it needs approval, and its `PlanItem.digest`, and runs only on the person's yes; with no terminal it ends as `needs_approval` |
+| `darnit run` | Previews by default; creates or changes files, or platform settings, only with `--apply` (FR-027). In an apply, platform changes follow the policy; under `prompt` with a terminal it asks on `/dev/tty`, otherwise the outcome is `needs_approval`. A plan item that requires individual approval (15.3) is shown on `/dev/tty` with its files (the full content of a created file; for a modified file, a unified diff of the current file against the resulting content, or the full resulting content when the current file cannot be read; never truncated, and escaped to printable ASCII, with lines split only at `\n`, every other line ending or separator (`\r`, form feed, `\x1c`, U+2028) shown escaped, and a missing final newline marked `\ No newline at end of file`, so a change only in whitespace or line endings is never an empty diff), commands, change sets, the reason it needs approval, and its `PlanItem.digest`, and runs only on the person's yes; with no terminal it ends as `needs_approval`. In preview and apply, its summary says why a control's remediation did nothing (`not done: confirmation required: <key>`) and lists the steps of each `manual` handler (15.4; #1227) |
 | Skills (`darnit-remediate`, `darnit-comply`) | Show the preview with before/after fields, impact notes, and digests; pass back only the digests the person approved; never pass `dry_run = false` as a substitute for approval. After an apply, `darnit-comply` follows 15.9; `darnit-audit` ends with the confirmation step of 15.9 |
 
 The `confirm_*` tools are unchanged; approvals are not confirmations. Audit results and the attestation predicate are unchanged.
@@ -2786,6 +2862,7 @@ The following requirements have been superseded: by the handler dispatch archite
 
 | Version | Date | Changes |
 |---------|------|---------|
+| next | 2026-12-24 | Multi-control remediation preview runs plan against a scratch copy of visible files in the system temporary directory reflecting earlier controls' planned changes while preserving checkout identity and scan tree; at apply time, previewable items whose fresh plan digest is not in the approved digests are refused with outcome unchanged and reason stale_preview (Sections 4.2, 15.2, 15.3; #699) |
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |

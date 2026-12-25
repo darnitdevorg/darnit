@@ -8,15 +8,19 @@ and subset audits do not replace the full-audit cache.
 
 ## Location
 
-The default `AuditCacheStore` uses the system temporary directory:
+The default `AuditCacheStore` uses the user's private cache directory (`user_cache_root()`):
 
 ```text
-<tempdir>/darnit/<repo-hash>/audit-cache.json
+<user-cache-root>/audit-cache/<repo-hash>/audit-cache.json
 ```
 
-`tempdir` comes from Python's `tempfile.gettempdir()`. The repository hash is
-the first 16 hexadecimal characters of SHA-256 of the checkout's resolved
-absolute path, so separate checkouts have separate entries.
+`user-cache-root` resolves to `${XDG_CACHE_HOME:-$HOME/.cache}/darnit` on Linux,
+`~/Library/Caches/darnit` on macOS, and `%LOCALAPPDATA%\darnit\Cache` on Windows.
+On POSIX systems, cache directories are created with `0o700` permissions, cache
+files are written with `0o600` permissions, and symlinked or foreign-owned
+cache paths are refused. The repository hash is the first 16 hexadecimal
+characters of SHA-256 of the checkout's resolved absolute path, so separate
+checkouts have separate entries.
 
 To choose another filesystem location, set this in operator configuration
 (`~/.config/darnit/config.toml`, or the file selected by `--operator-config`):
@@ -43,7 +47,7 @@ The cache reader checks these conditions in order:
 | Scope | The requested framework, level, or repository trust target differs. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
-| Working tree | The checkout changed between clean and dirty. |
+| Working tree | The checkout changed between clean and dirty, or the saved or current state is unknown because Git could not determine it. |
 
 For example, a new commit or a clean checkout becoming dirty makes the cache
 stale. A level-1 audit cannot supply cached results for level-3 remediation.

@@ -1,6 +1,6 @@
 """Tests for darnit_baseline.threat_model.opengrep_runner.
 
-Uses monkeypatched ``shutil.which`` and ``subprocess.run`` to exercise every
+Uses monkeypatched ``find_executable`` and ``subprocess.run`` to exercise every
 branch of the contract in
 ``specs/010-threat-model-ast/contracts/opengrep-runner-contract.md``.
 """
@@ -47,14 +47,14 @@ def target(tmp_path: Path) -> Path:
 
 
 def _patch_which(monkeypatch: pytest.MonkeyPatch, answer: str | None) -> None:
-    def fake_which(name: str) -> str | None:
+    def fake_which(name: str, repo_root: Any = None, **kwargs: Any) -> str | None:
         if answer is None:
             return None
         if name in ("opengrep", "semgrep") and name == answer:
             return f"/usr/local/bin/{name}"
         return None
 
-    monkeypatch.setattr(opengrep_runner.shutil, "which", fake_which)
+    monkeypatch.setattr(opengrep_runner, "find_executable", fake_which)
 
 
 def test_missing_binary_returns_unavailable(

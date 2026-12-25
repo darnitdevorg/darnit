@@ -7,7 +7,7 @@ rather than falsely passing or failing.
 
 import re
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
@@ -29,7 +29,7 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     results: list[Path] = []
 
     def _find(directory: Path, depth: int) -> None:
-        for entry in sorted(directory.iterdir()):
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
             if entry.is_symlink() or entry.name in _SKIP_DIRS or entry.name in {"docs", "examples"}:
                 continue
             if entry.is_file() and any(entry.match(pattern) for pattern in patterns):
@@ -41,17 +41,30 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     return results
 
 
+def _table(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _poetry_declares_dependencies(poetry: dict[str, Any]) -> bool:
+    """Whether ``[tool.poetry]`` names a package other than the ``python`` version constraint."""
+    groups = [_table(group) for group in _table(poetry.get("group")).values()]
+    tables = [poetry.get("dependencies"), poetry.get("dev-dependencies"), *(g.get("dependencies") for g in groups)]
+    return any(name.lower() != "python" for table in tables for name in _table(table))
+
+
 def _pyproject_declares_dependencies(root: Path, path: Path) -> bool:
     try:
         data = tomllib.loads(read_repository_text(root, path))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return True
 
-    project = data.get("project", {})
+    project = _table(data.get("project"))
     return bool(
         project.get("dependencies")
         or project.get("optional-dependencies")
         or "dependencies" in project.get("dynamic", [])
+        or any(_table(data.get("dependency-groups")).values())
+        or _poetry_declares_dependencies(_table(_table(data.get("tool")).get("poetry")))
     )
 
 
@@ -72,6 +85,33 @@ def _inspect_requirements(root: Path, path: Path) -> tuple[Any, str | None]:
     except OSError as exc:
         return None, f"could not be read ({exc.strerror or type(exc).__name__})"
     return classify(text), None
+
+
+def _uncommitted_lock_files(path: Path, present: list[str]) -> dict[str, str]:
+    """The lock files in ``present`` that git does not track, each with why (#1361).
+
+    A clone of the repository does not get them, so they pin nothing. Empty
+    when git cannot tell: ``path`` is not in a work tree, git is not found, or a
+    git command fails. Every lock file that exists then counts, as before.
+    """
+    from darnit.remediation import git_state
+
+    if not present:
+        return {}
+    try:
+        if not git_state.is_work_tree(path):
+            return {}
+        listed = git_state.run_git(path, "--literal-pathspecs", "ls-files", "-z", "--", *present)
+        if listed.returncode != 0:
+            return {}
+        tracked = set(listed.stdout.split("\0"))
+        return {
+            name: "ignored by git" if git_state.is_ignored(path, name) else "not tracked by git"
+            for name in present
+            if name not in tracked
+        }
+    except (OSError, git_state.GitStateError):
+        return {}
 
 
 def _sample(items: list[str]) -> list[str]:
@@ -115,6 +155,11 @@ def repro_deps_pinned_handler(
         "go.sum": "Go modules",
         "Gemfile.lock": "Bundler (Ruby)",
         "composer.lock": "Composer (PHP)",
+        "pubspec.lock": "Pub (Dart/Flutter)",
+        "mix.lock": "Mix (Elixir)",
+        "Package.resolved": "Swift Package Manager",
+        "gradle.lockfile": "Gradle (JVM)",
+        "packages.lock.json": "NuGet (.NET)",
     }
 
     # Loose manifests without lock files - weak signal
@@ -128,9 +173,21 @@ def repro_deps_pinned_handler(
         "package.json": "npm package",
         "Cargo.toml": "Cargo manifest",
         "go.mod": "Go module",
+        "Gemfile": "Bundler (Ruby)",
+        "composer.json": "Composer (PHP)",
+        "pubspec.yaml": "Pub (Dart/Flutter)",
+        "mix.exs": "Mix (Elixir)",
+        "Package.swift": "Swift Package Manager",
+        "pom.xml": "Maven (Java)",
+        "build.gradle": "Gradle (JVM)",
+        "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
-    found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
+    present_locks = [filename for filename in lock_files if (path / filename).exists()]
+    uncommitted_locks = _uncommitted_lock_files(path, present_locks)
+    found_locks = [f"{name} ({lock_files[name]})" for name in present_locks if name not in uncommitted_locks]
+    # An uncommitted lock file does not short-circuit; whatever decides says it is there.
+    lock_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_locks.items())
 
     found_loose = []
     for filename, label in loose_manifests.items():
@@ -144,6 +201,8 @@ def repro_deps_pinned_handler(
         "lock_files_found": found_locks,
         "loose_manifests_found": found_loose,
     }
+    if uncommitted_locks:
+        evidence["uncommitted_lock_files"] = [f"{name} ({why})" for name, why in uncommitted_locks.items()]
 
     if found_locks:
         # Unchanged, deliberately: a lock file is judged first and its
@@ -220,7 +279,8 @@ def repro_deps_pinned_handler(
                     f"{filename}: all {len(report.lines)} requirement(s) pinned to an exact version with a hash"
                     if len(inspected) == 1
                     else f"All requirements across {len(inspected)} files pinned to exact versions with hashes"
-                ),
+                )
+                + lock_note,
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -237,7 +297,7 @@ def repro_deps_pinned_handler(
                     f"{filename} pins all {len(report.lines)} direct dependency(ies) "
                     "to exact versions but carries no hashes, so transitive dependencies "
                     "resolve at install time and are not pinned. A lock file or "
-                    "hash-pinned requirements would close this."
+                    "hash-pinned requirements would close this." + lock_note
                 ),
                 confidence=0.8,
                 evidence=evidence,
@@ -249,7 +309,9 @@ def repro_deps_pinned_handler(
             shown = ", ".join(_sample(report.unpinned)[:3])
             return HandlerResult(
                 status=HandlerResultStatus.FAIL,
-                message=(f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}"),
+                message=(
+                    f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}{lock_note}"
+                ),
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -266,7 +328,10 @@ def repro_deps_pinned_handler(
     if found_loose:
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
-            message=f"Dependency manifests found but no lock files: {', '.join(found_loose)}",
+            message=(
+                f"Dependency manifests found but no {'committed ' if lock_note else ''}lock files: "
+                f"{', '.join(found_loose)}{lock_note}"
+            ),
             confidence=0.8,
             evidence=evidence,
         )
@@ -274,8 +339,17 @@ def repro_deps_pinned_handler(
     if not_inspectable is not None:
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE,
-            message=f"{not_inspectable} -- cannot determine if deps are pinned",
+            message=f"{not_inspectable} -- cannot determine if deps are pinned{lock_note}",
             confidence=0.0,
+            evidence=evidence,
+        )
+
+    if uncommitted_locks:
+        # The project has dependencies, and no one who clones it gets them pinned.
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=f"Lock file(s) not committed: {', '.join(evidence['uncommitted_lock_files'])}",
+            confidence=0.8,
             evidence=evidence,
         )
 
@@ -571,6 +645,9 @@ _SAFE_PATTERNS: tuple[str, ...] = (
     "pip install -e ",  # editable install of local source
     "npm ci",  # uses package-lock.json
     "yarn --frozen-lockfile",
+    "yarn install --frozen-lockfile",
+    "yarn --immutable",  # Yarn 2+ name for --frozen-lockfile
+    "yarn install --immutable",
     "pnpm install --frozen-lockfile",
 )
 
@@ -621,6 +698,9 @@ def _pinned_suffix(line: str, pattern: str | None) -> str:
     return f" (pinned to {match.group(1)})" if match else ""
 
 
+_COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
+
+
 def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _ScanKind]:
     """Classify one line for hermeticity-relevant patterns.
 
@@ -629,8 +709,23 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
     - ``"safe"``      — known-good pattern, blank line, or comment; ignore
     - ``"deferred"``  — acceptable in this file type (e.g. apt-get in Dockerfile)
     - ``"violation"`` — suspicious live network fetch
+    - ``"nondeterminism"`` — compiler flag that depends on the build host
+
+    Chained commands (``a && b``) are classified one by one, and the most
+    serious result is returned: a safe or deferred command says nothing about
+    the next one on its line.
     """
     clean = _strip_comment(line)
+    results = [_scan_command(command, is_dockerfile=is_dockerfile) for command in _COMMAND_SEPARATOR.split(clean)]
+    for kind in ("violation", "nondeterminism", "deferred"):
+        for result in results:
+            if result[1] == kind:
+                return result
+    return None, "safe"
+
+
+def _scan_command(clean: str, *, is_dockerfile: bool) -> tuple[str | None, _ScanKind]:
+    """Classify one command, without its comment, for ``_scan_line``."""
     if not clean.strip():
         return None, "safe"
 
@@ -646,9 +741,9 @@ def _scan_line(line: str, *, is_dockerfile: bool = False) -> tuple[str | None, _
         if pat in clean:
             return pat.strip(), "violation"
 
-    # Feature 038 (#432). Checked after the suspicious patterns so a line doing
+    # Feature 038 (#432). Checked after the suspicious patterns so a command doing
     # both is reported as the fetch, which is the larger problem. Comments were
-    # already stripped above, so a flag mentioned in a comment cannot reach here.
+    # already stripped by the caller, so a flag mentioned in one cannot reach here.
     for flag in _NONDETERMINISTIC_FLAGS:
         if flag in clean:
             return flag, "nondeterminism"
@@ -831,13 +926,14 @@ def _detect_strong_hermeticity_signal(
     commented-out reference (e.g. ``# TODO: nix build``) can't be
     mistaken for the real thing.
     """
+    # Keyed by path, not name: every composite action's file is called action.yml.
     ci_content: dict[str, str] = {}
     for f in ci_files:
         try:
             raw = read_repository_text(path, f)
         except Exception:
             continue
-        ci_content[f.name] = "\n".join(_strip_comment(line) for line in raw.splitlines())
+        ci_content[f.relative_to(path).as_posix()] = "\n".join(_strip_comment(line) for line in raw.splitlines())
 
     if (path / "flake.nix").exists() and dependency_results.get("RE-01.02") == "PASS":
         nix_hits = sorted(
@@ -1283,8 +1379,8 @@ def repro_run_verified_handler(
     - INCONCLUSIVE:  no bundle, no run of this commit, or verified runs that exited non-zero or whose
                      signer the operator has not listed
     """
-    root = Path(ctx.local_path)
-    bundle = root / config.get("bundle", ".amber")
+    root = Path(ctx.local_path).resolve()
+    bundle_cfg = config.get("bundle", ".amber")
     trusted_keys = set(config.get("trusted_keys") or [])
     trusted_identities = {tuple(pair) for pair in config.get("trusted_identities") or []}
 
@@ -1292,6 +1388,23 @@ def repro_run_verified_handler(
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE, message=message, confidence=0.0, evidence={"amber_runs": evidence}
         )
+
+    if (
+        not isinstance(bundle_cfg, str)
+        or not bundle_cfg
+        or "\x00" in bundle_cfg
+        or PurePosixPath(bundle_cfg).is_absolute()
+        or PureWindowsPath(bundle_cfg).is_absolute()
+        or bool(PureWindowsPath(bundle_cfg).drive)
+    ):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    bundle = root / bundle_cfg
+    try:
+        bundle_resolved = bundle.resolve()
+    except (OSError, ValueError):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
+    if not bundle_resolved.is_relative_to(root):
+        return inconclusive(f"Configured bundle path {bundle_cfg!r} is not inside the audited repository")
 
     # 1. The audited commit, and the bundle's runs of it, each verified against the signer it names.
     commit = head_commit(root)

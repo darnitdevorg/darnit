@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from darnit.core.executables import program_argv
 from darnit_baseline.attestation.git import get_git_commit, get_git_ref
 
 
@@ -21,7 +22,7 @@ class TestGetGitCommit:
             commit = get_git_commit("/path/to/repo")
             assert commit == "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
             mock_run.assert_called_once_with(
-                ["git", "rev-parse", "HEAD"],
+                program_argv(["git", "rev-parse", "HEAD"], "/path/to/repo"),
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
@@ -55,7 +56,7 @@ class TestGetGitRef:
             ref = get_git_ref("/path/to/repo")
             assert ref == "feature/my-branch"
             mock_run.assert_called_once_with(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                program_argv(["git", "rev-parse", "--abbrev-ref", "HEAD"], "/path/to/repo"),
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
@@ -70,13 +71,13 @@ class TestGetGitRef:
             assert ref == "v1.2.3"
             assert mock_run.call_count == 2
             mock_run.assert_any_call(
-                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                program_argv(["git", "rev-parse", "--abbrev-ref", "HEAD"], "/path/to/repo"),
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,
             )
             mock_run.assert_any_call(
-                ["git", "describe", "--tags", "--exact-match"],
+                program_argv(["git", "describe", "--tags", "--exact-match"], "/path/to/repo"),
                 cwd="/path/to/repo",
                 capture_output=True,
                 text=True,

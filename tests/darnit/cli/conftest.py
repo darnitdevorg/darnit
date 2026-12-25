@@ -21,6 +21,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from tests.conftest_helpers import bare_argv
+
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
@@ -188,8 +190,9 @@ def _make_fake_subprocess() -> SimpleNamespace:
     calls: list[list[str]] = []
 
     def fake_run(cmd, *args, **kwargs):
-        # Normalise cmd to a list for recording
-        recorded = list(cmd) if isinstance(cmd, (list, tuple)) else [str(cmd)]
+        # Normalise cmd to a list for recording, with the program written by
+        # name: darnit starts programs by absolute path.
+        recorded = bare_argv(list(cmd)) if isinstance(cmd, (list, tuple)) else [str(cmd)]
         calls.append(recorded)
 
         # `git remote get-url <name>`: return a canned GitHub URL for

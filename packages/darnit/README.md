@@ -15,8 +15,10 @@ Generic compliance audit framework with plugin architecture.
 ## Installation
 
 ```bash
-pip install darnit
+pip install darnit-core
 ```
+
+The PyPI distribution is named `darnit-core`; the Python import and CLI command are still `darnit`.
 
 ## Usage
 

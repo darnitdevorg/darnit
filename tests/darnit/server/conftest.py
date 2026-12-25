@@ -48,9 +48,9 @@ _ISOLATED_ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "G
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    """Run git in ``repo`` without the user's global or system configuration."""
+    """Run git in ``repo`` with isolated config and support fixture bare remotes."""
     return subprocess.run(
-        ["git", "-c", "init.defaultBranch=main", *args],
+        ["git", "-c", "init.defaultBranch=main", "-c", "safe.bareRepository=all", *args],
         cwd=repo,
         check=check,
         capture_output=True,

@@ -7,13 +7,14 @@ import subprocess
 from pathlib import Path
 
 from darnit.core.audit_cache import _is_working_tree_dirty, invalidate_audit_cache, read_audit_cache
+from darnit.core.executables import program_argv
 from darnit.tools.audit import _full_audit_cache_location
 
 
 def checkout_digest(local_path: str) -> str:
     """Hash tracked and untracked files, excluding the confirmation file."""
     paths = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        program_argv(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], local_path),
         cwd=local_path, check=True, capture_output=True, timeout=10,
     ).stdout.split(b"\0")
     digest = hashlib.sha256()

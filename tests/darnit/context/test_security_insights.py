@@ -25,6 +25,7 @@ from darnit.context.security_insights import (
     security_contact_from_insights,
 )
 from darnit.context.sieve import ContextSieve
+from tests.conftest import symlink_or_skip
 
 NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
 
@@ -271,7 +272,7 @@ class TestSieveSignal:
         outside.write_text(V2, encoding="utf-8")
         repo = tmp_path / "repo"
         repo.mkdir()
-        (repo / "security-insights.yml").symlink_to(outside)
+        symlink_or_skip(outside, repo / "security-insights.yml")
 
         result = ContextSieve().detect("security_contact", str(repo))
 

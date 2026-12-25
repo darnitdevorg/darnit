@@ -91,9 +91,13 @@ The framework SHALL provide standard CEL functions plus security-focused extensi
 - **AND** SHALL return boolean result
 
 #### Scenario: Custom json_path function
-- **WHEN** CEL expression uses `json_path(output.json, "$.status")`
-- **THEN** the framework SHALL extract the value at that JSONPath
-- **AND** SHALL return the extracted value or null
+- **WHEN** CEL expression uses `json_path(output.json, "status")`
+- **THEN** the framework SHALL extract the value at that JMESPath expression
+- **AND** SHALL return the extracted value, or null when there is no value there
+
+#### Scenario: Invalid json_path expression
+- **WHEN** JMESPath rejects the expression, for example `json_path(output.json, "$.status")`
+- **THEN** evaluation SHALL fail, so the step is ERROR
 
 ### Requirement: CEL sandboxing
 The framework SHALL sandbox CEL evaluation to prevent security issues.

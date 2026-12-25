@@ -9,8 +9,10 @@ import re
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from darnit.core.executables import program_argv
 
 PREDICATE_TYPE = "https://darnit.dev/amber/run/v1"
 PAYLOAD_TYPE = "application/vnd.in-toto+json"
@@ -46,8 +48,13 @@ class RunError(RuntimeError):
 def call(
     cmd: list[str], log: Path | None = None, check: bool = True, stream: bool = False, **kw: Any
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output."""
-    result = subprocess.run(cmd, capture_output=not stream, text=True, **kw)
+    """Run ``cmd``. ``stream`` shows its output instead of capturing it; ``log`` gets the command and its output.
+
+    The program is resolved to an absolute path on PATH, never the current directory
+    (darnit.core.executables). There is no single repository to check here: callers pass
+    their checkout with ``git -C``. The log keeps the command as written.
+    """
+    result = subprocess.run(program_argv(cmd), capture_output=not stream, text=True, **kw)
 
     if log is not None:
         with log.open("a") as f:
@@ -100,7 +107,9 @@ DEFAULT_BUNDLE = ".amber"
 
 def head_commit(checkout: Path) -> str | None:
     """The commit a checkout is at (None: not a git checkout with a commit)."""
-    head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True)
+    head = subprocess.run(
+        program_argv(["git", "-C", str(checkout), "rev-parse", "HEAD"], checkout), capture_output=True, text=True
+    )
     return head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else None
 
 
@@ -119,11 +128,39 @@ def newest_run(bundle: Path) -> str:
     return runs[-1].parent.name
 
 
+def contained_path(base: Path, path: str) -> Path:
+    """Validate a relative POSIX-style `path` inside `base`, rejecting traversal, drive/root paths, and escaping symlinks."""
+    if (
+        not isinstance(path, str)
+        or not path
+        or "\x00" in path
+        or "\\" in path
+        or PurePosixPath(path).is_absolute()
+        or PureWindowsPath(path).is_absolute()
+        or bool(PureWindowsPath(path).drive)
+        or ".." in PurePosixPath(path).parts
+    ):
+        raise RunError(f"{path!r} is not a relative path inside {base}")
+    try:
+        root = base.resolve()
+        candidate = base / PurePosixPath(path)
+        resolved = candidate.resolve()
+    except (OSError, ValueError) as exc:
+        raise RunError(f"{path!r} is not a relative path inside {base}") from exc
+    if resolved == root or not resolved.is_relative_to(root):
+        raise RunError(f"{path!r} resolves outside {base}")
+    return candidate
+
+
 def output_path(directory: Path, path: str) -> Path:
     """`directory/outputs/path`, where a run keeps its copy of an output. `path` comes from a record: it may not leave."""
-    if not path or path.startswith("/") or ".." in Path(path).parts:
-        raise RunError(f"{path} is not a relative path inside the checkout")
-    return directory / OUTPUT_DIR / path
+    outputs_root = directory / OUTPUT_DIR
+    try:
+        if not outputs_root.resolve().is_relative_to(directory.resolve()):
+            raise RunError(f"{outputs_root} resolves outside {directory}")
+    except (OSError, ValueError) as exc:
+        raise RunError(f"{outputs_root} resolves outside {directory}") from exc
+    return contained_path(outputs_root, path)
 
 
 def payload(envelope: dict[str, Any]) -> dict[str, Any]:
@@ -136,6 +173,50 @@ def amber_record(directory: Path) -> Path:
     """The file holding a run's signed statement: a Sigstore bundle if it was signed keyless, else a DSSE envelope."""
     keyless = directory / SIGSTORE_FILE
     return keyless if keyless.exists() else directory / AMBER_FILE
+
+
+def validate_run_statement(statement: Any) -> dict[str, Any]:
+    """Validate that ``statement`` matches the expected amber run v1 in-toto shape."""
+    if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
+        raise RunError(f"statement does not carry a {PREDICATE_TYPE} predicateType")
+
+    subject = statement.get("subject")
+    if not isinstance(subject, list) or not subject or not all(isinstance(item, dict) for item in subject):
+        raise RunError("statement subject must be a non-empty list of objects")
+    digest = subject[0].get("digest")
+    if digest is not None and not isinstance(digest, dict):
+        raise RunError("statement subject[0].digest must be an object")
+
+    predicate = statement.get("predicate")
+    if not isinstance(predicate, dict):
+        raise RunError("statement predicate must be an object")
+
+    witness = predicate.get("witness")
+    if (
+        not isinstance(witness, dict)
+        or not isinstance(witness.get("payload_sha256"), str)
+        or not witness["payload_sha256"]
+    ):
+        raise RunError("statement predicate.witness.payload_sha256 must be a non-empty string")
+
+    if not isinstance(predicate.get("command"), str):
+        raise RunError("statement predicate.command must be a string")
+
+    runner = predicate.get("runner")
+    if not isinstance(runner, list) or not all(isinstance(item, str) for item in runner):
+        raise RunError("statement predicate.runner must be a list of strings")
+
+    if not isinstance(predicate.get("outputs"), dict):
+        raise RunError("statement predicate.outputs must be an object")
+
+    if not isinstance(predicate.get("signing"), dict):
+        raise RunError("statement predicate.signing must be an object")
+
+    environment = predicate.get("environment")
+    if environment is not None and not isinstance(environment, dict):
+        raise RunError("statement predicate.environment must be an object or null")
+
+    return statement
 
 
 def read_run(bundle: Path, run_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -152,6 +233,10 @@ def read_run(bundle: Path, run_id: str) -> tuple[dict[str, Any], dict[str, Any],
 
     if not isinstance(statement, dict) or statement.get("predicateType") != PREDICATE_TYPE:
         raise RunError(f"run {run_id} does not carry a {PREDICATE_TYPE} statement")
+    try:
+        validate_run_statement(statement)
+    except RunError as e:
+        raise RunError(f"run {run_id} has invalid statement: {e}") from e
     return statement, envelope, witness_envelope
 
 
