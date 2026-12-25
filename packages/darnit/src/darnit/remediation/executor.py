@@ -548,10 +548,11 @@ class RemediationExecutor:
         """Preview (``dry_run=True``) or apply a remediation.
 
         A preview runs every plan-capable handler in plan mode and changes
-        nothing. An apply first computes the same plan, so a key that needs
-        confirmation stops it before any write (feature 042, FR-007), then
-        runs the handlers in apply mode and writes their file changes. After
-        a successful apply, ``config.project_update`` is written the same way.
+        nothing. An apply first computes the same plan; any planning error or
+        key that needs confirmation stops it before an apply-mode handler runs.
+        Otherwise it runs the handlers in apply mode and writes their file
+        changes. After a successful apply, ``config.project_update`` is written
+        the same way.
 
         Args:
             control_id: The control ID being remediated
@@ -586,6 +587,28 @@ class RemediationExecutor:
                     details=planned.details,
                     plan=planned.plan,
                 )
+            if not dry_run:
+                from darnit.sieve.handler_registry import HandlerResultStatus
+
+                planning_errors = [
+                    handler
+                    for handler in planned.details.get("handlers", [])
+                    if handler.get("status") == HandlerResultStatus.ERROR.value
+                ]
+                if planning_errors:
+                    reasons = "; ".join(
+                        f"{handler.get('handler', 'handler')}: {handler.get('message', 'planning failed')}"
+                        for handler in planning_errors
+                    )
+                    return RemediationResult(
+                        success=False,
+                        message=f"Planning failed; no remediation handlers were run: {reasons}",
+                        control_id=control_id,
+                        remediation_type=planned.remediation_type,
+                        dry_run=False,
+                        details=planned.details,
+                        plan=planned.plan,
+                    )
             if not dry_run and approve is not None:
                 unapproved_items = [
                     item

@@ -108,6 +108,18 @@ def _executor(repo: Path, **kwargs) -> RemediationExecutor:
     return RemediationExecutor(local_path=str(repo), owner=OWNER, repo=REPO, **kwargs)
 
 
+def _directory_link(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["cmd.exe", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def _changes(changes: list[FileChange]) -> dict[str, tuple[str, str | None]]:
     return {c.path: (c.action, c.content) for c in changes if c.changes}
 
@@ -272,6 +284,51 @@ class TestApply:
             "c.txt": content_digest("untracked\n"),
         }
 
+    def test_planning_error_blocks_all_apply_handlers(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        outside = tmp_path / "outside"
+        repo.mkdir()
+        outside.mkdir()
+        _directory_link(repo / "linked", outside)
+
+        unsafe_script = """
+from pathlib import Path
+Path("linked").mkdir(exist_ok=True)
+Path("linked/victim.txt").write_text("changed\\n")
+Path("first-apply-marker.txt").write_text("ran\\n")
+"""
+        later_script = 'from pathlib import Path; Path("later-apply-marker.txt").write_text("ran\\n")'
+        config = RemediationConfig(
+            handlers=[
+                _step(unsafe_script, effects="working_tree", offline=True),
+                _step(later_script, effects="working_tree", offline=True),
+            ]
+        )
+
+        preview = _executor(repo).execute("T-01", config, dry_run=True)
+
+        assert not preview.success
+        assert preview.details["handlers"][0]["status"] == "error"
+        assert "linked/victim.txt resolves outside the repository" in preview.details["handlers"][0]["message"]
+        assert not (outside / "victim.txt").exists()
+        assert not (repo / "first-apply-marker.txt").exists()
+        assert not (repo / "later-apply-marker.txt").exists()
+
+        result = _executor(repo, approvals=[item.digest for item in preview.plan]).execute(
+            "T-01", config, dry_run=False
+        )
+
+        assert not (outside / "victim.txt").exists()
+        assert not (repo / "first-apply-marker.txt").exists()
+        assert not (repo / "later-apply-marker.txt").exists()
+        assert not result.success
+        assert not result.changed
+        assert not result.file_changes
+        assert result.run_id is None
+        assert result.details == preview.details
+        assert result.plan == preview.plan
+        assert "no remediation handlers were run" in result.message
+
     def test_a_diff_that_differs_from_the_preview_is_reported(self, repo: Path) -> None:
         result = _executor(repo).execute("T-01", _previewable(WHERE), dry_run=False)
 
@@ -291,11 +348,10 @@ class TestApply:
         assert (repo / "a.txt").read_text(encoding="utf-8") == "old\nmine\n"
         assert not (repo / "b.txt").exists()
         assert result.success is False
-        assert FileChange(path="a.txt", action="none", reason="user_changes_present") in result.file_changes
+        assert FileChange(path="a.txt", action="none", reason="user_changes_present") in result.plan[0].file_changes
+        assert not result.file_changes
         assert "a.txt" in result.details["handlers"][0]["message"]
-        assert [(c.path, c.action, c.reason) for c in preview.file_changes] == [
-            (c.path, c.action, c.reason) for c in result.file_changes
-        ]
+        assert result.plan == preview.plan
 
     def test_changed_file_with_user_changes_is_a_conflict_and_nothing_is_recorded(self, repo: Path) -> None:
         (repo / "d.txt").write_text("committed\nmine\n", encoding="utf-8")
