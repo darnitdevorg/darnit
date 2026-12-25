@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
 - RE-02.01 (`darnit-amber`) enforces repository containment across its CI and build file collectors using `within_repository` and skips symlinks during nested and `scripts/` traversal (fixes #1369).
 - `darnit-amber` verification of a commit ignores directories under `.amber/runs/` whose names are not run ids, so a stray or partially-created directory no longer reports the audited commit as having an unverified run.
 - RE-01.02 no longer reports a base image as unpinned when a literal digest ends the reference and only its name or tag comes from a build ARG (`FROM python:${PY}-slim@sha256:...`). This is evidence only: RE-01.02 still concludes WARN under the `{fail}` ceiling.(fixes #1241)
