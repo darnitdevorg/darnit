@@ -9,6 +9,7 @@ from darnit.config.framework_schema import (
     FrameworkConfig,
     FrameworkMetadata,
     HandlerInvocation,
+    LocatorConfig,
     McpServerConfig,
     StoreBlock,
     StoresConfig,
@@ -58,6 +59,53 @@ def test_operator_passes_replace_control_passes() -> None:
     assert [p["handler"] for p in passes] == ["file_exists"]
     assert passes[0]["files"] == ["OPERATOR.md"]
     assert effective.controls["TEST-02"].passes_config is None
+
+
+@pytest.mark.unit
+def test_operator_passes_resolve_use_locator_from_framework_control() -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["README.md"])
+    operator = _operator(controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True}]}})
+
+    effective = merge_configs(framework, operator=operator)
+    control = effective.controls["TEST-01"]
+    assert control.steps_from_operator is True
+    assert control.passes_config[0]["files"] == ["README.md"]
+
+
+@pytest.mark.unit
+def test_operator_passes_explicit_files_override_locator() -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["README.md"])
+    operator = _operator(
+        controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True, "files": ["EXPLICIT.md"]}]}}
+    )
+
+    effective = merge_configs(framework, operator=operator)
+    assert effective.controls["TEST-01"].passes_config[0]["files"] == ["EXPLICIT.md"]
+
+
+@pytest.mark.unit
+def test_operator_passes_use_custom_control_locator_without_framework_fallback() -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["FRAMEWORK.md"])
+    operator = _operator(
+        custom_controls={
+            "TEST-01": {
+                "name": "Custom",
+                "description": "Replaces framework control",
+                "level": 1,
+                "domain": "OP",
+                "passes": [{"handler": "manual"}],
+            }
+        },
+        controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True}]}},
+    )
+
+    effective = merge_configs(framework, operator=operator)
+    control = effective.controls["TEST-01"]
+    assert control.steps_from_operator is True
+    assert "files" not in control.passes_config[0]
 
 
 @pytest.mark.unit
