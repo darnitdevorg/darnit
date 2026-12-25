@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
 - RE-02.01 (`darnit-amber`) enforces repository containment across its CI and build file collectors using `within_repository` and skips symlinks during nested and `scripts/` traversal (fixes #1369).
 - `darnit-amber` verification of a commit ignores directories under `.amber/runs/` whose names are not run ids, so a stray or partially-created directory no longer reports the audited commit as having an unverified run.
@@ -91,7 +92,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `darnit-amber` run verification validates malformed in-toto DSSE run statements (`validate_run_statement`), selects verification mode strictly from caller-supplied credentials (`pubkey` vs `identity`/`issuer`) rather than untrusted `signing.method`, rejects mixed or partial credentials across CLI, library, and MCP surfaces, and isolates per-run malformed statement errors in `verify_commit_runs` (#1080).
-- `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - In branch protection remediation, review requirements use `PATCH .../required_pull_request_reviews`
   even when reviews are not yet configured on the protected branch, unless another requirement
   already emits a full PUT (fixes #546).
