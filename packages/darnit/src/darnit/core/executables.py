@@ -15,8 +15,10 @@ Every program darnit starts goes through :func:`find_executable` (or
 * refuses a candidate that is inside the audited repository, and keeps
   searching. The audited repository is the one the caller passes, and
   every repository recorded in this run (see :func:`distrust_repository`),
-  so a lookup that names no repository, such as a ``gh`` API call, is
-  still covered. It is checked three ways, against the repository as
+  plus the Git repository containing the process start directory. This
+  start boundary is omitted when darnit itself is installed in that
+  repository. A lookup that names no repository, such as a ``gh`` API call,
+  is still covered. It is checked three ways, against the repository as
   given and as its real path: as found, with its folder's links resolved,
   and fully resolved. So a link in the repository pointing out, a link
   outside pointing in, and a repository reached through a linked parent
@@ -37,6 +39,7 @@ import errno
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from darnit.core.logging import get_logger
 
@@ -112,6 +115,42 @@ def _root_forms(repo_root: str | os.PathLike[str]) -> list[str]:
     return forms if forms[0] != forms[1] else forms[:1]
 
 
+def _find_start_repository(start: str | os.PathLike[str] | None = None) -> str | None:
+    """Walk from the process start directory to the containing Git repository."""
+    current = os.path.abspath(os.fspath(start if start is not None else os.getcwd()))
+    while True:
+        if os.path.lexists(os.path.join(current, ".git")):
+            return os.path.realpath(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
+def _darnit_is_installed_in(repo_root: str) -> bool:
+    """Whether the running darnit source or interpreter belongs to the start checkout."""
+    repo = os.path.realpath(repo_root)
+    locations = (
+        Path(__file__).resolve(),
+        Path(sys.executable).resolve(),
+    )
+    for location in locations:
+        try:
+            location.relative_to(Path(repo))
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def _start_repository_roots() -> list[str]:
+    """Repository boundaries established before any audit or clone starts."""
+    start = _find_start_repository()
+    if start is None or _darnit_is_installed_in(start):
+        return []
+    return _root_forms(start)
+
+
 # Per run, not per process: each MCP tool call has its own context, so one
 # call's record never blocks the next. A tuple, so copied contexts never
 # share one.
@@ -142,6 +181,7 @@ class _Search:
             distrust_repository(repo_root)
         roots = _root_forms(repo_root) if repo_root is not None else []
         roots += [root for root in _distrusted.get() if root not in roots]
+        roots += [root for root in _start_repository_roots() if root not in roots]
         self.roots = roots
         self.refused: list[str] = []
 

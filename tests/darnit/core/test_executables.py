@@ -111,6 +111,57 @@ def test_without_a_repository_only_the_path_filter_applies(outside: Path) -> Non
     assert find_executable("gh", path=_path("", ".", outside)) == str(tool)
 
 
+def test_start_repository_is_found_by_walking_up_from_nested_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "start-repo"
+    nested = repo / "one" / "two"
+    (repo / ".git").mkdir(parents=True)
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(nested)
+
+    assert executables._find_start_repository() == str(repo.resolve())
+
+
+def test_start_repository_is_used_before_any_repository_is_recorded(
+    tmp_path: Path, outside: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "start-repo"
+    (repo / ".git").mkdir(parents=True)
+    planted = _tool(repo, "gh")
+    real = _tool(outside, "gh")
+    monkeypatch.chdir(repo)
+
+    assert find_executable("gh", path=_path(repo, outside)) == str(real)
+    assert str(planted) not in str(real)
+
+
+def test_start_repository_remains_a_boundary_after_another_repository_is_recorded(
+    tmp_path: Path, outside: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = tmp_path / "start-repo"
+    (start / ".git").mkdir(parents=True)
+    planted_start = _tool(start, "gh")
+    planted_clone = _tool(tmp_path / "clone", "gh")
+    real = _tool(outside, "gh")
+    monkeypatch.chdir(start)
+    executables.distrust_repository(tmp_path / "clone")
+
+    assert find_executable("gh", path=_path(start, tmp_path / "clone", outside)) == str(real)
+    assert str(planted_start) not in str(real)
+    assert str(planted_clone) not in str(real)
+
+
+def test_start_repository_boundary_is_omitted_for_darnit_checkout(
+    tmp_path: Path, outside: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = tmp_path / "darnit-checkout"
+    (start / ".git").mkdir(parents=True)
+    tool = _tool(start, "zizmor")
+    monkeypatch.chdir(start)
+    monkeypatch.setattr(executables, "_darnit_is_installed_in", lambda _repo: True)
+
+    assert find_executable("zizmor", path=_path(start, outside)) == str(tool)
+
+
 def test_program_argv_replaces_only_the_program(repo: Path, outside: Path) -> None:
     tool = _tool(outside, "git")
     assert program_argv(["git", "-C", str(repo), "rev-parse", "HEAD"], repo, path=_path(outside)) == [
