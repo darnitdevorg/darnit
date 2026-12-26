@@ -644,19 +644,19 @@ def cmd_plan(args: argparse.Namespace) -> int:
             logger.error(f"Profile '{profile}' and --include have no controls in common")
             return 1
 
-    logger.info(f"=== Execution Plan: {config.framework_name} ===")
-    logger.info(f"Framework: {config.framework_name} v{config.framework_version}")
+    print(f"=== Execution Plan: {config.framework_name} ===")
+    print(f"Framework: {config.framework_name} v{config.framework_version}")
     if config.spec_version:
-        logger.info(f"Spec: {config.spec_version}")
-    logger.info(f"Repository: {repo_path}")
+        print(f"Spec: {config.spec_version}")
+    print(f"Repository: {repo_path}")
     if profile:
-        logger.info(f"Profile: {profile}")
+        print(f"Profile: {profile}")
     if filters:
-        logger.info(f"Filters: {', '.join(f'{f.field}{f.operator}{f.value}' for f in filters)}")
+        print(f"Filters: {', '.join(f'{f.field}{f.operator}{f.value}' for f in filters)}")
     if args.include:
-        logger.info(f"Include: {', '.join(sorted(_split_control_ids(args.include)))}")
+        print(f"Include: {', '.join(sorted(_split_control_ids(args.include)))}")
     if exclude_ids:
-        logger.info(f"Exclude: {', '.join(sorted(exclude_ids))}")
+        print(f"Exclude: {', '.join(sorted(exclude_ids))}")
 
     # Group controls by level
     by_level = {}
@@ -689,13 +689,13 @@ def cmd_plan(args: argparse.Namespace) -> int:
             continue
 
         level_str = f"Level {level}" if level is not None else "No level"
-        logger.info(f"{level_str} ({len(shown_controls)} controls):")
+        print(f"{level_str} ({len(shown_controls)} controls):")
         for cid, ctrl in shown_controls:
-            logger.info(f"  • {cid}: {ctrl.name}")
+            print(f"  • {cid}: {ctrl.name}")
         total_shown += len(shown_controls)
 
     if total_filtered > 0:
-        logger.info(f"({total_filtered} controls filtered out)")
+        print(f"({total_filtered} controls filtered out)")
 
     if total_shown == 0 and total_filtered > 0:
         if profile:
@@ -817,21 +817,21 @@ def cmd_list(args: argparse.Namespace) -> int:
     frameworks = list_available_frameworks()
 
     if not frameworks:
-        logger.info("No frameworks found. Install a framework package like darnit-baseline.")
+        print("No frameworks found. Install a framework package like darnit-baseline.")
     else:
-        logger.info("Available Frameworks:")
+        print("Available Frameworks:")
     for name in frameworks:
         register_implementation_handlers(name)
         try:
             config = load_framework_by_name(name)
-            logger.info(f"  • {name}")
-            logger.info(f"    Display: {config.metadata.display_name}")
-            logger.info(f"    Version: {config.metadata.version}")
+            print(f"  • {name}")
+            print(f"    Display: {config.metadata.display_name}")
+            print(f"    Version: {config.metadata.version}")
             if config.metadata.spec_version:
-                logger.info(f"    Spec: {config.metadata.spec_version}")
-            logger.info(f"    Controls: {len(config.controls)}")
+                print(f"    Spec: {config.metadata.spec_version}")
+            print(f"    Controls: {len(config.controls)}")
         except Exception as e:
-            logger.info(f"  • {name} (error loading: {e})")
+            logger.error(f"Could not load framework {name}: {e}")
 
     refused = get_sieve_handler_registry().refused_registrations
     if refused:
@@ -847,7 +847,7 @@ def cmd_profiles(args: argparse.Namespace) -> int:
 
     impls = discover_implementations()
     if not impls:
-        logger.info("No implementations found.")
+        print("No implementations found.")
         return 0
 
     filter_impl = getattr(args, "impl", None)
@@ -868,13 +868,13 @@ def cmd_profiles(args: argparse.Namespace) -> int:
         if not profiles:
             continue
         found_any = True
-        logger.info(f"{name}:")
+        print(f"{name}:")
         for profile_name, profile in profiles.items():
             ctrl_count = len(profile.controls) if profile.controls else "tag-based"
-            logger.info(f"  {profile_name:<25} {profile.description} ({ctrl_count} controls)")
+            print(f"  {profile_name:<25} {profile.description} ({ctrl_count} controls)")
 
     if not found_any:
-        logger.info("No audit profiles defined by any implementation.")
+        print("No audit profiles defined by any implementation.")
 
     return 0
 

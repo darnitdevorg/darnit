@@ -3,6 +3,8 @@
 import json
 import sys
 import tomllib
+from contextlib import redirect_stdout
+from io import StringIO
 
 import pytest
 
@@ -446,12 +448,11 @@ def _baseline_controls():
     return _controls()
 
 
-def _planned_control_ids(caplog: pytest.LogCaptureFixture) -> set[str]:
-    """Control IDs the plan command listed, one bullet per control."""
+def _planned_control_ids(output: str) -> set[str]:
+    """Control IDs the plan command printed, one bullet per control."""
     prefix = "  • "
     found = set()
-    for record in caplog.records:
-        message = record.message
+    for message in output.splitlines():
         if message.startswith(prefix) and ": " in message:
             found.add(message.removeprefix(prefix).split(": ", 1)[0])
     return found
@@ -461,9 +462,10 @@ def _run_plan(argv: list[str], caplog: pytest.LogCaptureFixture) -> tuple[int, s
     import logging
 
     caplog.clear()
-    with caplog.at_level(logging.INFO):
+    output = StringIO()
+    with caplog.at_level(logging.INFO), redirect_stdout(output):
         code = main(argv)
-    return code, _planned_control_ids(caplog)
+    return code, _planned_control_ids(output.getvalue())
 
 
 def test_resolve_profile_ids_selects_the_profile_controls():
@@ -792,7 +794,7 @@ def test_plan_profile_include_excluded_entirely_fails(tmp_path, caplog):
     assert any("leave no controls" in record.message for record in caplog.records)
 
 
-def test_plan_profile_includes_controls_with_no_level(tmp_path, caplog):
+def test_plan_profile_includes_controls_with_no_level(tmp_path, capsys):
     """A profile can select a control that declares no maturity level."""
     framework = tmp_path / "unleveled.toml"
     framework.write_text(
@@ -819,15 +821,13 @@ description = "Control without a level"
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    code, shown = _run_plan(
-        ["plan", "-f", str(framework), "--profile", "only_unleveled", str(repo)],
-        caplog,
-    )
+    code = main(["plan", "-f", str(framework), "--profile", "only_unleveled", str(repo)])
+    output = capsys.readouterr().out
 
     assert code == 0
-    assert shown == {"MIX-NONE"}
-    assert "No level (1 controls):" in caplog.text
-    assert "Level 1" not in caplog.text
+    assert _planned_control_ids(output) == {"MIX-NONE"}
+    assert "No level (1 controls):" in output
+    assert "Level 1" not in output
 
 
 def test_plan_without_profile_lists_controls_a_profile_would_omit(tmp_path, caplog):
@@ -842,11 +842,32 @@ def test_plan_without_profile_lists_controls_a_profile_would_omit(tmp_path, capl
     assert "OSPS-BR-02.01" in shown
 
 
-def test_profiles_command_lists_profiles_from_the_framework_config(caplog):
+def test_profiles_command_lists_profiles_from_the_framework_config(capsys):
     code = main(["profiles", "--impl", "community-spec"])
+    output = capsys.readouterr().out
 
     assert code == 0
-    assert any("required_files" in record.message for record in caplog.records)
+    assert "required_files" in output
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (["list"], "Available Frameworks:"),
+        (["profiles", "--impl", "community-spec"], "required_files"),
+        (["plan", "-f", "openssf-baseline"], "Execution Plan:"),
+    ],
+)
+def test_result_commands_write_to_stdout_in_quiet_mode(command, expected, tmp_path, capsys):
+    if command[0] == "plan":
+        command.append(str(tmp_path))
+
+    code = main(["-q", *command])
+    captured = capsys.readouterr()
+
+    assert code == 0
+    assert expected in captured.out
+    assert captured.err == ""
 
 
 def test_audit_with_an_unknown_profile_fails_before_running(tmp_path):
@@ -1262,7 +1283,7 @@ def test_plan_command_executes_on_all_shipped_frameworks(tmp_path):
 
 
 @pytest.mark.unit
-def test_validate_and_plan_sort_with_unleveled_controls_last(tmp_path, caplog):
+def test_validate_and_plan_sort_with_unleveled_controls_last(tmp_path, caplog, capsys):
     """Controls mixing int levels and None are sorted with None last without TypeError."""
     import logging
 
@@ -1300,14 +1321,15 @@ description = "Control without a level"
         repo = tmp_path / "repo"
         repo.mkdir()
         plan_exit = main(["plan", "-f", str(framework_file), str(repo)])
+    plan_output = capsys.readouterr().out
     assert plan_exit == 0
-    assert "Level 1 (1 controls):" in caplog.text
-    assert "Level 2 (1 controls):" in caplog.text
-    assert "No level (1 controls):" in caplog.text
+    assert "Level 1 (1 controls):" in plan_output
+    assert "Level 2 (1 controls):" in plan_output
+    assert "No level (1 controls):" in plan_output
 
-    idx_l1 = caplog.text.index("Level 1")
-    idx_l2 = caplog.text.index("Level 2")
-    idx_none = caplog.text.index("No level")
+    idx_l1 = plan_output.index("Level 1")
+    idx_l2 = plan_output.index("Level 2")
+    idx_none = plan_output.index("No level")
     assert idx_l1 < idx_l2 < idx_none
 
 
