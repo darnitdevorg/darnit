@@ -272,6 +272,42 @@ def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monk
     assert data["mcp"]["servers"]["darnit"]["type"] == "local"
 
 
+@pytest.mark.parametrize(("client", "filename"), [("claude-code", ".claude.json"), ("cursor", ".cursor/mcp.json")])
+@pytest.mark.parametrize("has_backup", [False, True])
+@pytest.mark.parametrize("response", ["n", "", "y", None], ids=["decline", "default", "accept", "force"])
+def test_install_overwrite_backup(tmp_path, monkeypatch, client, filename, has_backup, response):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    settings = tmp_path / filename
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    original = '{"mcpServers": {"darnit": {"command": "old"}}}\n'
+    settings.write_text(original)
+    backup = settings.with_suffix(settings.suffix + ".bak")
+    previous_backup = '{"mcpServers": {}}\n'
+    if has_backup:
+        backup.write_text(previous_backup)
+
+    def answer(_prompt):
+        assert response is not None, "--force must not prompt"
+        return response
+
+    monkeypatch.setattr("builtins.input", answer)
+    args = ["install", "--client", client, "--mcp-only"]
+    if response is None:
+        args.append("--force")
+    exit_code = main(args)
+
+    if response in ("n", ""):
+        assert exit_code == 1
+        assert settings.read_text() == original
+        assert backup.exists() == has_backup
+        if has_backup:
+            assert backup.read_text() == previous_backup
+    else:
+        assert exit_code == 0
+        assert backup.read_text() == original
+        assert json.loads(settings.read_text())["mcpServers"]["darnit"]["command"] == "uvx"
+
+
 def test_install_preserves_existing_settings(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
 
@@ -367,7 +403,9 @@ def test_install_from_source_falls_back_to_path(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     on_path = tmp_path / "onpath" / "darnit"
     monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
-    monkeypatch.setattr("shutil.which", lambda name: str(on_path) if name == "darnit" else None)
+    monkeypatch.setattr(
+        "darnit.core.executables.find_executable", lambda name, *a, **kw: str(on_path) if name == "darnit" else None
+    )
 
     exit_code = main(["install", "--mcp-only", "--from-source"])
 
@@ -379,7 +417,7 @@ def test_install_from_source_falls_back_to_path(tmp_path, monkeypatch):
 def test_install_from_source_fails_when_executable_is_missing(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     monkeypatch.setattr(sys, "executable", str(tmp_path / "nowhere" / "python"))
-    monkeypatch.setattr("shutil.which", lambda name: None)
+    monkeypatch.setattr("darnit.core.executables.find_executable", lambda name, *a, **kw: None)
     settings = tmp_path / ".claude.json"
     settings.write_text('{"mcpServers": {}}')
 
@@ -813,6 +851,96 @@ def test_profiles_command_lists_profiles_from_the_framework_config(caplog):
 
 def test_audit_with_an_unknown_profile_fails_before_running(tmp_path):
     assert main(["audit", "-f", "openssf-baseline", "--profile", "no-such-profile", "--no-fail", str(tmp_path)]) == 1
+
+
+def _path_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.message for r in caplog.records if r.levelname == "ERROR" and r.message.startswith("Repository path")]
+
+
+def test_audit_with_a_file_path_fails_without_a_traceback(tmp_path, caplog):
+    """#919: a file is not a repository; before, git raised NotADirectoryError."""
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(file_path)])
+
+    assert code == 1
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_plan_with_a_missing_path_fails(tmp_path, caplog):
+    """#919: plan used to print a plan for a path that does not exist."""
+    missing = tmp_path / "no-such-dir"
+
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(missing)], caplog)
+
+    assert code == 1
+    assert shown == set()
+    assert _path_errors(caplog) == [f"Repository path not found: {missing.resolve()}"]
+
+
+def test_plan_with_a_file_path_fails(tmp_path, caplog):
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(file_path)], caplog)
+
+    assert code == 1
+    assert shown == set()
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_audit_with_a_directory_path_still_runs(tmp_path, monkeypatch, caplog):
+    seen = {}
+
+    def fake_audit(**kwargs):
+        seen["local_path"] = kwargs["local_path"]
+        return [], {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+    code = main(["audit", "-f", "openssf-baseline", "--no-fail", str(tmp_path)])
+
+    assert code == 0
+    assert seen["local_path"] == str(tmp_path.resolve())
+    assert _path_errors(caplog) == []
+
+
+def test_plan_with_a_directory_path_still_plans(tmp_path, caplog):
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", str(tmp_path)], caplog)
+
+    assert code == 0
+    assert shown == {c.control_id for c in _baseline_controls()}
+    assert _path_errors(caplog) == []
+
+
+def test_init_with_a_missing_path_fails(tmp_path, caplog, capsys):
+    """#1259: init used to explain claims for a path that does not exist, exit 0."""
+    missing = tmp_path / "no-such-dir"
+
+    code = main(["init", str(missing)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path not found: {missing.resolve()}"]
+
+
+def test_init_with_a_file_path_fails(tmp_path, caplog, capsys):
+    file_path = tmp_path / "README.md"
+    file_path.write_text("not a repository\n")
+
+    code = main(["init", str(file_path)])
+
+    assert code == 1
+    assert capsys.readouterr().out == ""
+    assert _path_errors(caplog) == [f"Repository path is not a directory: {file_path.resolve()}"]
+
+
+def test_init_with_a_directory_path_still_explains(tmp_path, caplog, capsys):
+    code = main(["init", str(tmp_path)])
+
+    assert code == 0
+    assert str(tmp_path.resolve() / ".project" / "darnit.yaml") in capsys.readouterr().out
+    assert _path_errors(caplog) == []
 
 
 class TestCreateParser:
@@ -1265,3 +1393,466 @@ def test_invalid_tag_value_fails_with_an_error_instead_of_a_traceback(command, t
 
     assert code == 1
     assert message in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+@pytest.mark.parametrize("missing", ["nope.toml", "sub/nope"])
+def test_missing_framework_file_is_reported_as_not_found(command, missing, tmp_path, caplog):
+    """A -f value that reads as a path but names no file is reported as missing (fixes #945)."""
+    import logging
+
+    framework = tmp_path / missing
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    errors = [record.message for record in caplog.records if record.levelno >= logging.ERROR]
+    assert code == 1
+    assert errors == [f"Framework file not found: {framework}"]
+    assert "not accepted here" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_controls_that_fail_to_load_are_reported_without_a_traceback(command, tmp_path, caplog):
+    """A step the control loader refuses exits 1 with the loader's message, not a traceback."""
+    import logging
+
+    framework = tmp_path / "typo.toml"
+    framework.write_text(
+        """[metadata]
+name = "typo"
+display_name = "Typo"
+version = "0.1.0"
+description = "A file_exists step with a misspelled key"
+
+[controls."TYPO-01"]
+name = "ReadmeExists"
+description = "Repository has a README"
+tags = { level = 1 }
+
+[[controls."TYPO-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+exsitence = true
+"""
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    argv = [command, "-f", str(framework), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+    else:
+        # plan loads the controls only to resolve a profile
+        argv.insert(-1, "--profile")
+        argv.insert(-1, "any")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "unknown step key 'exsitence'" in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_existing_framework_file_outside_the_repo_still_loads(command, tmp_path, monkeypatch):
+    """A framework file given by path, outside the audited repository, is still loaded (#945)."""
+    import shutil
+
+    from darnit.config import resolve_framework_path
+
+    source = resolve_framework_path("openssf-baseline")
+    framework_dir = tmp_path / "fw"
+    framework_dir.mkdir()
+    shutil.copy(source, framework_dir / source.name)
+    shutil.copytree(source.parent / "templates", framework_dir / "templates")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    seen = {}
+
+    def fake_audit(**kwargs):
+        seen["controls"] = kwargs["controls"]
+        return [], {}
+
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", fake_audit)
+    argv = [command, "-f", str(framework_dir / source.name), str(repo)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    assert main(argv) == 0
+    if command == "audit":
+        assert seen["controls"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_unknown_framework_name_is_still_reported_by_name(command, tmp_path, caplog):
+    """A plain unknown name keeps the registry lookup and its message (#945)."""
+    import logging
+
+    argv = [command, "-f", "no-such-framework", str(tmp_path)]
+    if command == "audit":
+        argv.insert(-1, "--no-fail")
+
+    with caplog.at_level(logging.ERROR):
+        code = main(argv)
+
+    assert code == 1
+    assert "Framework 'no-such-framework' not found" in caplog.text
+    assert "Framework file not found" not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value",
+    ["OSPS-AC-01.01,OSPS-AC-02.01", "OSPS-AC-01.01, OSPS-AC-02.01", " OSPS-AC-01.01 ,  OSPS-AC-02.01 "],
+)
+def test_plan_include_ignores_whitespace_around_control_ids(value, tmp_path, caplog):
+    """--include selects every listed control, with or without spaces after the commas."""
+    code, shown = _run_plan(["plan", "-f", "openssf-baseline", "--include", value, str(tmp_path)], caplog)
+
+    assert code == 0
+    assert shown == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+
+
+@pytest.mark.unit
+def test_plan_exclude_ignores_whitespace_around_control_ids(tmp_path, caplog):
+    """--exclude removes every listed control, with or without spaces after the commas."""
+    _, baseline = _run_plan(["plan", "-f", "openssf-baseline", str(tmp_path)], caplog)
+    caplog.clear()
+    code, shown = _run_plan(
+        ["plan", "-f", "openssf-baseline", "--exclude", "OSPS-AC-01.01, OSPS-AC-02.01", str(tmp_path)],
+        caplog,
+    )
+
+    assert code == 0
+    assert {"OSPS-AC-01.01", "OSPS-AC-02.01"} <= baseline
+    assert shown == baseline - {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+
+
+@pytest.mark.unit
+def test_audit_include_and_exclude_ignore_whitespace_around_control_ids(tmp_path, monkeypatch):
+    """audit passes trimmed control IDs to the control filter, so "A, B" selects both."""
+    from darnit import filtering
+
+    seen = {}
+    real_filter = filtering.filter_controls
+
+    def spy(controls, filters, include_ids, exclude_ids):
+        seen["include_ids"] = include_ids
+        seen["exclude_ids"] = exclude_ids
+        return real_filter(controls, filters, include_ids, exclude_ids)
+
+    monkeypatch.setattr("darnit.filtering.filter_controls", spy)
+    monkeypatch.setattr("darnit.tools.audit.run_sieve_audit", lambda **kwargs: ([], {}))
+    code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "--include",
+            "OSPS-AC-01.01, OSPS-AC-02.01",
+            "--exclude",
+            "OSPS-AC-02.01, OSPS-BR-02.01",
+            "--no-fail",
+            str(tmp_path),
+        ]
+    )
+
+    assert code == 0
+    assert seen["include_ids"] == {"OSPS-AC-01.01", "OSPS-AC-02.01"}
+    assert seen["exclude_ids"] == {"OSPS-AC-02.01", "OSPS-BR-02.01"}
+
+
+def _all_pass_audit(controls, **_kwargs):
+    """A stand-in audit in which every selected control passes."""
+    return (
+        [{"id": c.control_id, "status": "PASS", "details": "", "level": c.level} for c in controls],
+        {},
+    )
+
+
+@pytest.mark.unit
+def test_format_results_json_labels_a_deterministic_test_run():
+    payload = json.loads(format_results_json([], "openssf-baseline"))
+
+    assert payload["run_mode"] == "deterministic-test"
+
+
+@pytest.mark.unit
+def test_format_results_text_labels_a_deterministic_test_run():
+    rendered = format_results_text([], "openssf-baseline")
+
+    assert "Run mode: deterministic-test (development/test run, not a compliance result)" in rendered
+    assert "darnit serve" in rendered
+    assert "darnit harness" in rendered
+
+
+def test_audit_json_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    """Even an all-PASS deterministic run reports no compliant level and no attestation."""
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "-o", "json", "--profile", "level1_quick", str(tmp_path)])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["run_mode"] == "deterministic-test"
+    assert payload["summary"]["pass"] == payload["summary"]["total"] > 0
+    claim_keys = [k for k in payload if "complian" in k.lower() or "attest" in k.lower() or "level" in k.lower()]
+    assert claim_keys == []
+
+
+def test_audit_text_makes_no_compliance_claim_even_when_every_check_passes(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    code = main(["audit", "-f", "openssf-baseline", "--profile", "level1_quick", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "not a compliance result" in out
+    assert "Compliant" not in out
+    assert "attestation" not in out.lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "run"])
+def test_audit_and_run_help_describe_a_test_tool(command, capsys):
+    with pytest.raises(SystemExit):
+        main([command, "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+
+    assert "Development/test tool" in help_text
+    assert "not a compliance result" in help_text
+    assert "darnit serve" in help_text
+    assert "darnit harness" in help_text
+
+
+def test_run_summary_counts_every_status(tmp_path, monkeypatch, capsys):
+    """Every result lands in one bucket of the `darnit run` summary, so the buckets add up to Total."""
+    from dataclasses import replace
+
+    def fake_audit(state):
+        return replace(
+            state,
+            audit_results=[
+                {"id": "A", "status": "PASS", "details": ""},
+                {"id": "B", "status": "PENDING", "pending": {"kind": "llm_judgment"}, "details": ""},
+                {"id": "C", "status": "PENDING", "pending": {"kind": "confirmation"}, "details": ""},
+                {"id": "D", "status": "ERROR", "details": ""},
+                {"id": "E", "status": "N/A", "details": ""},
+            ],
+        )
+
+    monkeypatch.setattr("darnit.agent.graph.audit", fake_audit)
+    monkeypatch.setattr("darnit.agent.graph.route", lambda state: "end")
+
+    code = main(["run", "--framework", "testchecks", "--feedback", "noninteractive", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "  Total   : 5" in out
+    assert "  Passed  : 1" in out
+    assert "  Failed  : 0" in out
+    assert "  Warned  : 0" in out
+    assert "  Pending : 2" in out
+    assert "  Errored : 1" in out
+    assert "  N/A     : 1" in out
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("command", ["audit", "plan"])
+def test_audit_and_plan_reject_directory_framework_cleanly(tmp_path, caplog, command):
+    """Passing a directory as -f/--framework returns exit code 1 without an unhandled traceback."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    framework_dir = tmp_path / "framework_dir"
+    framework_dir.mkdir()
+
+    code = main([command, "-f", str(framework_dir), str(repo)])
+
+    assert code == 1
+    assert "directory" in caplog.text.lower()
+
+
+@pytest.mark.unit
+def test_validate_rejects_directory_framework_cleanly(tmp_path, caplog):
+    framework_dir = tmp_path / "framework_dir"
+    framework_dir.mkdir()
+
+    code = main(["validate", str(framework_dir)])
+
+    assert code == 1
+    assert "directory" in caplog.text.lower()
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_and_sarif(tmp_path, capsys):
+    """CLI audit supports -o markdown and -o sarif labeled as deterministic-test."""
+    framework_file = tmp_path / "sample_framework.toml"
+    framework_file.write_text(
+        """[metadata]
+name = "sample-framework"
+display_name = "Sample Framework"
+version = "0.1.0"
+description = "Sample framework for CLI output tests"
+
+[controls."SMP-01"]
+name = "ReadmeExists"
+description = "Repository must have a README.md"
+level = 1
+
+[[controls."SMP-01".passes]]
+handler = "file_exists"
+files = ["README.md"]
+"""
+    )
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    md_exit = main(["audit", "-f", str(framework_file), "-o", "markdown", "--no-fail", str(repo)])
+    assert md_exit == 0
+    md_out = capsys.readouterr().out
+    assert "# Sample Framework Audit Report" in md_out
+    assert "deterministic-test" in md_out
+    assert "not a compliance result" in md_out
+    assert "Compliant" not in md_out
+    assert "SMP-01" in md_out
+
+    sarif_exit = main(["audit", "-f", str(framework_file), "-o", "sarif", "--no-fail", str(repo)])
+    assert sarif_exit == 0
+    sarif_doc = json.loads(capsys.readouterr().out)
+    assert sarif_doc["version"] == "2.1.0"
+    assert "sarif-2.1.0.json" in sarif_doc["$schema"]
+    assert len(sarif_doc["runs"]) == 1
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "sample-framework"
+    assert run["properties"]["run_mode"] == "deterministic-test"
+    assert "compliance" not in run["properties"]
+    assert any(r["ruleId"] == "SMP-01" for r in run["results"])
+    assert "locations" not in run["results"][0]
+
+
+@pytest.mark.unit
+def test_audit_output_markdown_respects_filtered_level_and_no_compliance_claim(tmp_path, monkeypatch, capsys):
+    """CLI audit -o markdown reports filtered level without making a compliance claim."""
+    monkeypatch.setattr(
+        "darnit.tools.audit.run_sieve_audit",
+        lambda **kwargs: _all_pass_audit(kwargs["controls"]),
+    )
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "-t",
+            "level=1",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "markdown",
+            "--no-fail",
+            str(tmp_path),
+        ]
+    )
+    assert exit_code == 0
+    md_out = capsys.readouterr().out
+    assert "**Level Assessed:** 1" in md_out
+    assert "not a compliance result" in md_out
+    assert "Compliant" not in md_out
+    assert "Level 2:" not in md_out
+    assert "Level 3:" not in md_out
+
+
+@pytest.mark.unit
+def test_audit_output_sarif_delegates_to_baseline_with_test_marker(tmp_path, capsys):
+    """CLI audit -o sarif delegates to baseline format_sarif and adds deterministic-test marker."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    exit_code = main(
+        [
+            "audit",
+            "-f",
+            "openssf-baseline",
+            "--include",
+            "OSPS-DO-01.01",
+            "-o",
+            "sarif",
+            "--no-fail",
+            str(repo),
+        ]
+    )
+    assert exit_code == 0
+    sarif_doc = json.loads(capsys.readouterr().out)
+    assert sarif_doc["version"] == "2.1.0"
+    run = sarif_doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "openssf-baseline"
+    assert run["properties"]["run_mode"] == "deterministic-test"
+    assert "compliance" not in run["properties"]
+    assert run["results"][0]["ruleId"] == "OSPS-DO-01.01"
+    assert "ospsLevel" in run["results"][0]["properties"]
+
+
+@pytest.mark.unit
+def test_audit_output_sarif_includes_location_only_for_real_file(tmp_path):
+    """Generic SARIF includes locations only when evidence identifies a real file."""
+    from darnit.tools.audit import format_results_sarif
+
+    results = [
+        {"id": "NO-FILE", "status": "FAIL", "details": "missing branch rule", "level": 1},
+        {
+            "id": "HAS-FILE",
+            "status": "WARN",
+            "details": "needs review",
+            "level": 1,
+            "evidence": {"found_file": str(tmp_path / "SECURITY.md")},
+        },
+    ]
+    sarif_doc = json.loads(
+        format_results_sarif(
+            owner="org",
+            repo="repo",
+            results=results,
+            summary={"FAIL": 1, "WARN": 1, "PASS": 0, "N/A": 0, "ERROR": 0, "PENDING": 0, "total": 2},
+            compliance={},
+            local_path=str(tmp_path),
+            framework_name="sample",
+        )
+    )
+    by_id = {entry["ruleId"]: entry for entry in sarif_doc["runs"][0]["results"]}
+    assert "locations" not in by_id["NO-FILE"]
+    assert by_id["HAS-FILE"]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "SECURITY.md"
+
+
+@pytest.mark.unit
+def test_builtin_audit_sarif_keeps_compliance(tmp_path):
+    """MCP builtin_audit SARIF output preserves compliance status for real evaluations."""
+    import asyncio
+
+    from darnit.server.tools.builtin_audit import builtin_audit
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    sarif_doc = json.loads(
+        asyncio.run(builtin_audit(local_path=str(repo), output_format="sarif", _framework_name="hello"))
+    )
+    assert sarif_doc["version"] == "2.1.0"
+    props = sarif_doc["runs"][0]["properties"]
+    assert "run_mode" not in props
+    assert "compliance" in props

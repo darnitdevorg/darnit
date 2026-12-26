@@ -98,6 +98,20 @@ class TestRefNameMatching:
         assert _ref_name_matches("main", "main", ["mai?"], []) is False
         assert _ref_name_matches("main", "main", ["[m]ain"], []) is False
 
+    @pytest.mark.parametrize(
+        "exclude",
+        [["refs/heads/mai*"], ["refs/heads/*"], ["mai?"], ["[m]ain"], ["refs/heads/x", "mai*"]],
+    )
+    def test_glob_in_exclude_is_not_a_match(self, exclude):
+        # An exclude the matcher cannot evaluate may well cover the branch, so
+        # the ruleset must not be reported as covering it (research R-003).
+        assert _ref_name_matches("main", "main", ["~ALL"], exclude) is False
+
+    def test_glob_in_exclude_that_cannot_cover_still_blocks(self):
+        # Even a glob that plainly cannot match is left unevaluated, so the
+        # conservative answer stands rather than a guess about its shape.
+        assert _ref_name_matches("main", "main", ["~ALL"], ["refs/heads/release/*"]) is False
+
     def test_no_include_no_match(self):
         assert _ref_name_matches("main", "main", [], []) is False
         assert _ref_name_matches("main", "main", None, None) is False
@@ -117,8 +131,20 @@ class TestRulesetSatisfies:
         assert ok
 
     def test_status_checks_ok(self):
-        ok, _ = _ruleset_satisfies({"type": "required_status_checks"}, ProtectionRequirement.REQUIRE_STATUS_CHECKS, 1)
+        ok, _ = _ruleset_satisfies(
+            {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "ci/build"}]}},
+            ProtectionRequirement.REQUIRE_STATUS_CHECKS,
+            1,
+        )
         assert ok
+
+    def test_status_checks_none_listed(self):
+        ok, reason = _ruleset_satisfies(
+            {"type": "required_status_checks", "parameters": {"required_status_checks": []}},
+            ProtectionRequirement.REQUIRE_STATUS_CHECKS,
+            1,
+        )
+        assert ok is False and "lists no status checks" in reason
 
     def test_approvals_meets_minimum(self):
         ok, _ = _ruleset_satisfies(
@@ -157,6 +183,8 @@ def _ruleset_detail(rule_type: str, review_count: int = 1) -> dict[str, Any]:
         "rules": [
             {"type": rule_type, "parameters": {"required_approving_review_count": review_count}}
             if rule_type == "pull_request"
+            else {"type": rule_type, "parameters": {"required_status_checks": [{"context": "ci/build"}]}}
+            if rule_type == "required_status_checks"
             else {"type": rule_type}
         ],
     }
@@ -305,6 +333,26 @@ class TestRefMatchingViaHandler:
             {"requirement": "require_pull_request"}, ctx
         )
         assert result.status == HandlerResultStatus.FAIL
+
+    def test_glob_in_exclude_does_not_pass(self, monkeypatch, ctx):
+        # `exclude: [refs/heads/mai*]` takes main out of the ruleset on
+        # GitHub's side. v0 does not evaluate globs, so the handler cannot
+        # claim the branch is protected by this ruleset.
+        detail = _ruleset_detail("pull_request")
+        detail["conditions"] = {
+            "ref_name": {"include": ["~ALL"], "exclude": ["refs/heads/mai*"]}
+        }
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", detail, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler(
+            {"requirement": "require_pull_request"}, ctx
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert "glob" in result.evidence["considered_rulesets"][0]["reason"]
 
     def test_glob_ref_treated_as_non_match(self, monkeypatch, ctx):
         detail = _ruleset_detail("pull_request")
@@ -493,6 +541,50 @@ class TestFailPaths:
         # Exactly one API call was made.
         assert len(seq.calls) == 1
         assert "/rulesets" not in seq.calls[0][0]
+
+    def test_classic_status_checks_with_no_checks_listed_fail(self, monkeypatch, ctx):
+        """Status checks enabled with no contexts or checks require nothing to pass."""
+        seq = _GhResponseSequencer([
+            (
+                "/branches/main/protection",
+                {"required_status_checks": {"strict": True, "contexts": [], "checks": []}},
+                200,
+                "",
+            ),
+            ("/rulesets", [], 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_status_checks"}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["classic_status"] == 200
+
+    def test_classic_status_checks_listed_only_in_checks_pass(self, monkeypatch, ctx):
+        seq = _GhResponseSequencer([
+            (
+                "/branches/main/protection",
+                {"required_status_checks": {"strict": False, "contexts": [], "checks": [{"context": "ci/test", "app_id": 15368}]}},
+                200,
+                "",
+            ),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_status_checks"}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["source"] == "classic"
+
+    def test_ruleset_status_checks_rule_with_no_checks_fails(self, monkeypatch, ctx):
+        detail = _ruleset_detail("required_status_checks")
+        detail["rules"][0]["parameters"]["required_status_checks"] = []
+        detail["rules"].insert(0, {"type": "deletion"})  # an unrelated rule must not hide the reason
+        seq = _GhResponseSequencer([
+            ("/branches/main/protection", None, 404, "HTTP 404: Not Found"),
+            ("/rulesets", [{"id": 1, "name": "R", "target": "branch", "enforcement": "active"}], 200, ""),
+            ("/rulesets/1", detail, 200, ""),
+        ])
+        _install(monkeypatch, seq)
+        result = github_branch_protection_handler({"requirement": "require_status_checks"}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["considered_rulesets"][0]["reason"] == "required_status_checks rule lists no status checks"
 
 
 # ---------------------------------------------------------------------------

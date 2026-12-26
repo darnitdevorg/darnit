@@ -188,6 +188,34 @@ class TestFileExistsHandlerDepthLimited:
         assert result.status == HandlerResultStatus.PASS
         assert result.evidence["relative_path"] == "go.mod"
 
+    def test_max_depth_root_match_beats_earlier_pattern_nested(self, tmp_path, ctx):
+        """A root match for a later pattern wins over a nested match for an earlier one (#1056)."""
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        nested = tmp_path / "tools" / "demo"
+        nested.mkdir(parents=True)
+        (nested / "package.json").write_text("{}")
+
+        result = file_exists_handler(
+            {"files": ["package.json", "pyproject.toml"], "max_depth": 2}, ctx
+        )
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["relative_path"] == "pyproject.toml"
+
+    def test_max_depth_shallowest_nested_match_wins(self, tmp_path, ctx):
+        """Below the root, a shallower match wins regardless of directory order (#1056)."""
+        deep = tmp_path / "a" / "b" / "c"
+        deep.mkdir(parents=True)
+        (deep / "go.mod").write_text("depth 3")
+        shallow = tmp_path / "z" / "y"
+        shallow.mkdir(parents=True)
+        (shallow / "go.mod").write_text("depth 2")
+
+        result = file_exists_handler({"files": ["go.mod"], "max_depth": 3}, ctx)
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["relative_path"] == "z/y/go.mod"
+
     def test_max_depth_skips_noise_directories(self, tmp_path, ctx):
         """node_modules / __pycache__ / .git etc. are pruned during the walk.
 
@@ -334,6 +362,21 @@ class TestFileExistsHandlerDepthLimited:
 
 class TestExecHandler:
     """Tests for the exec built-in handler."""
+
+    def test_uses_utf8_with_replacement_for_subprocess_output(self, ctx, monkeypatch: pytest.MonkeyPatch):
+        captured = {}
+
+        def run(command, **kwargs):
+            captured.update(kwargs)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        monkeypatch.setattr("darnit.sieve.builtin_handlers.subprocess.run", run)
+
+        result = exec_handler({"command": ["true"]}, ctx)
+
+        assert result.status == HandlerResultStatus.PASS
+        assert captured["encoding"] == "utf-8"
+        assert captured["errors"] == "replace"
 
     def test_pass_on_zero_exit(self, ctx):
         result = exec_handler({"command": ["true"]}, ctx)
@@ -507,6 +550,37 @@ class TestExecEmptyGitHubToken:
         assert os.environ.copy() == before
         assert os.environ["GH_TOKEN"] == ""
         assert os.environ["GITHUB_TOKEN"] == ""
+
+
+class TestExecShellPipelines:
+    """The HANDLER_AUTHORING.md examples: a pipeline reports only its last exit code."""
+
+    TRAP = ["sh", "-c", "cat requirements*.txt | grep -v '=='"]
+    GUARDED = [
+        "sh",
+        "-c",
+        'set -- requirements*.txt; [ -e "$1" ] || exit 2; cat "$@" | grep -v \'==\'',
+    ]
+    CODES = {"pass_exit_codes": [1], "fail_exit_codes": [0]}
+
+    def test_unguarded_pipeline_passes_with_no_input(self, ctx):
+        result = exec_handler({"command": self.TRAP, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_guarded_pipeline_is_inconclusive_with_no_input(self, ctx):
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.evidence["exit_code"] == 2
+
+    def test_guarded_pipeline_passes_when_all_pinned(self, tmp_path, ctx):
+        (tmp_path / "requirements.txt").write_text("requests==2.32.3\n")
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_guarded_pipeline_fails_when_one_is_unpinned(self, tmp_path, ctx):
+        (tmp_path / "requirements.txt").write_text("requests==2.32.3\nflask\n")
+        result = exec_handler({"command": self.GUARDED, **self.CODES}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
 
 
 # =============================================================================
@@ -855,6 +929,22 @@ class TestRegexHandler:
         finally:
             if outside_file.exists():
                 outside_file.unlink()
+
+    def test_regex_results_use_posix_separators(self, tmp_path, ctx):
+        """results[].file uses POSIX '/' separators even for nested globs."""
+        template_dir = tmp_path / ".github" / "ISSUE_TEMPLATE"
+        template_dir.mkdir(parents=True)
+        (template_dir / "bug_report.md").write_text("name: Bug Report\n")
+
+        res = regex_handler(
+            {"files": [".github/ISSUE_TEMPLATE/*.md"], "pattern": "Bug Report"},
+            ctx,
+        )
+        assert res.status == HandlerResultStatus.PASS
+        results = res.evidence["results"]
+        assert results
+        assert all("\\" not in r["file"] for r in results)
+        assert any(r["file"].endswith(".github/ISSUE_TEMPLATE/bug_report.md") for r in results)
 
 
 # =============================================================================

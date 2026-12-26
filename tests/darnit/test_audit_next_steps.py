@@ -2,7 +2,7 @@
 
 Verifies the Next Steps section generation:
 - Dynamic step numbering based on what's applicable
-- Context collection directed to the get_pending_data wizard
+- Context collection directed to the implementation's get_pending_data wizard
 - Removal of legacy "Help Improve This Audit" section
 """
 
@@ -15,6 +15,9 @@ from darnit.config.context_schema import (
     ContextValue,
 )
 from darnit.tools.audit import _get_next_steps_section
+
+# The implementation names its pending-data tool; without it no tool is named (#932).
+_MAP = {"pending_data_tool": "get_pending_data", "bulk_tool": "remediate_audit_findings"}
 
 
 def _make_pending(
@@ -63,7 +66,7 @@ class TestGetNextStepsSection:
         mock_get_pending.return_value = pending
         summary = {"PASS": 5, "FAIL": 3, "WARN": 0, "ERROR": 0}
 
-        result = _get_next_steps_section("/repo", summary)
+        result = _get_next_steps_section("/repo", summary, remediation_map=_MAP)
         output = "\n".join(result)
 
         # Step 1 is context collection
@@ -113,7 +116,7 @@ class TestGetNextStepsSection:
         mock_get_pending.return_value = pending
         summary = {"PASS": 5, "FAIL": 2, "WARN": 0, "ERROR": 0}
 
-        result = _get_next_steps_section("/repo", summary)
+        result = _get_next_steps_section("/repo", summary, remediation_map=_MAP)
         output = "\n".join(result)
 
         assert "get_pending_data(" in output

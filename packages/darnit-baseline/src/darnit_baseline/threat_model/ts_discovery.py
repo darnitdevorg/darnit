@@ -647,6 +647,51 @@ def _extract_python_data_stores(
     return stores
 
 
+# ``from darnit.core.executables import ..., program_argv, ...`` anywhere in
+# the file (some call sites import inside a function), without an alias.
+_PROGRAM_ARGV_IMPORT_RE = re.compile(
+    rb"from\s+darnit\.core\.executables\s+import\s+(?:\((?P<group>[^)]*)\)|(?P<line>[^\n]*))"
+)
+_PROGRAM_ARGV_NAME_RE = re.compile(rb"(?<![\w.])program_argv\b(?!\s+as\b)")
+
+
+def _imports_darnit_program_argv(source: bytes) -> bool:
+    for match in _PROGRAM_ARGV_IMPORT_RE.finditer(source):
+        if _PROGRAM_ARGV_NAME_RE.search(match.group("group") or match.group("line") or b""):
+            return True
+    return False
+
+
+def _unwrap_program_argv(node: Any | None, source: bytes) -> Any | None:
+    """``program_argv(<argv>, ...)`` has the shape of ``<argv>``.
+
+    darnit's ``darnit.core.executables.program_argv`` only replaces the
+    program with its absolute path, so a call wrapped in it is classified
+    by the command it wraps. Only when the file imports
+    it from there: a function of that name defined elsewhere could return
+    anything. A static check cannot prove the imported module is darnit's,
+    so this reduces, not prevents, a scanned repository lowering its own
+    rating; the draft is reviewed by a person either way.
+    """
+    if node is None or node.type != "call":
+        return node
+    function = node.child_by_field_name("function")
+    if function is None:
+        return node
+    called = _text(function, source)
+    if called == "darnit.core.executables.program_argv":
+        pass  # fully qualified
+    elif called != "program_argv" or not _imports_darnit_program_argv(source):
+        return node
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None:
+        return node
+    for child in arguments.named_children:
+        if child.type not in ("comment", "keyword_argument"):
+            return child
+    return node
+
+
 def _classify_subprocess_arg_shape(call_node: Any, source: bytes) -> str:
     """Classify a subprocess call into a risk tier based on argument shape.
 
@@ -684,6 +729,7 @@ def _classify_subprocess_arg_shape(call_node: Any, source: bytes) -> str:
 
     if has_shell_true:
         return "shell"
+    first_positional = _unwrap_program_argv(first_positional, source)
     if first_positional is None:
         return "dynamic"
     if first_positional.type != "list":
@@ -729,6 +775,7 @@ def _is_config_driven_subprocess(
         first_positional = child
         break
 
+    first_positional = _unwrap_program_argv(first_positional, source)
     if first_positional is None or first_positional.type != "identifier":
         return False
 
@@ -2095,6 +2142,7 @@ class DiscoveryConfig:
 def discover_all(
     repo_root: Path,
     config: DiscoveryConfig | None = None,
+    overlay_root: Path | None = None,
 ) -> DiscoveryResult:
     """Walk ``repo_root`` and produce a complete :class:`DiscoveryResult`.
 
@@ -2104,11 +2152,13 @@ def discover_all(
     """
     config = config or DiscoveryConfig()
     repo_root = Path(repo_root).resolve()
+    analysis_root = Path(overlay_root).resolve() if overlay_root is not None else repo_root
 
     scanned_files, scan_stats = walk_repo(
         repo_root,
         extra_excludes=config.extra_excludes,
         shallow_threshold=config.shallow_threshold,
+        overlay_root=overlay_root,
     )
     shallow = scan_stats.shallow_mode
     if shallow:
@@ -2118,7 +2168,7 @@ def discover_all(
             scan_stats.in_scope_files,
             scan_stats.shallow_threshold,
         )
-    dependency_names = _read_dependency_names(repo_root)
+    dependency_names = _read_dependency_names(analysis_root)
 
     entry_points: list[DiscoveredEntryPoint] = []
     data_stores: list[DiscoveredDataStore] = []
@@ -2217,7 +2267,7 @@ def discover_all(
     # Opengrep enrichment: run bundled rules for taint analysis + structural
     # pattern matching when the binary is available. On absence or failure,
     # degrade cleanly with a logged warning.
-    og_result = _run_opengrep_enrichment(repo_root)
+    og_result = _run_opengrep_enrichment(analysis_root)
     opengrep_available = og_result.available
     opengrep_degraded_reason = og_result.degraded_reason
 

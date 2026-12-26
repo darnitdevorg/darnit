@@ -83,6 +83,7 @@ def _run_ts_pipeline(
     shallow_threshold: int,
     max_findings: int,
     extra_excludes: tuple[str, ...] = (),
+    overlay_root: str | None = None,
 ) -> _TsRunOutput:
     """Run the full pipeline: discovery → ranking → grouping.
 
@@ -100,6 +101,7 @@ def _run_ts_pipeline(
                 shallow_threshold=shallow_threshold,
                 extra_excludes=extra_excludes,
             ),
+            overlay_root=Path(overlay_root) if overlay_root else None,
         )
     except Exception as exc:  # noqa: BLE001 — never break the handler
         logger.warning(
@@ -344,14 +346,22 @@ def _tracked(local_path: str, relative: str) -> bool:
     return result.returncode == 0
 
 
-def planned_file_change(local_path: str, relative: str, content: str, overwrite: bool) -> FileChange:
+def planned_file_change(
+    local_path: str,
+    relative: str,
+    content: str,
+    overwrite: bool,
+    *,
+    read_path: str | None = None,
+) -> FileChange:
     """The ``FileChange`` that puts ``content`` at ``relative``, without writing (framework-design 4.2).
 
     A missing file is created. An existing file is left alone (``already_exists``)
     unless ``overwrite`` is set, git tracks it, and its content differs; the
     executor then still refuses it when it has uncommitted changes.
     """
-    full_path = os.path.join(local_path, relative)
+    active_path = read_path or local_path
+    full_path = os.path.join(active_path, relative)
     if not os.path.lexists(full_path):
         return FileChange(path=relative, action="create", content=content)
     if not overwrite or not _tracked(local_path, relative):
@@ -433,9 +443,10 @@ def generate_threat_model_handler(
     except ValueError as e:
         return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
-    local_path = context.local_path
-    root = os.path.realpath(local_path)
-    full_path = os.path.join(local_path, path)
+    checkout_path = context.local_path
+    tree_path = context.scratch_path or checkout_path
+    root = os.path.realpath(tree_path)
+    full_path = os.path.join(tree_path, path)
     overwrite = bool(config.get("overwrite", False))
 
     shallow_threshold = int(config.get("shallow_threshold", 500))
@@ -482,11 +493,13 @@ def generate_threat_model_handler(
         )
 
     # Run the tree-sitter pipeline: discover → rank → group.
+    overlay = context.scratch_path if context.scratch_path and context.scratch_path != checkout_path else None
     ts_output = _run_ts_pipeline(
-        local_path,
+        checkout_path,
         shallow_threshold,
         max_findings,
         extra_excludes=extra_excludes,
+        overlay_root=overlay,
     )
     ts_evidence = ts_output.evidence
 
@@ -507,7 +520,7 @@ def generate_threat_model_handler(
                     **ts_evidence,
                 },
             )
-        change = planned_file_change(local_path, path, fallback_content, overwrite)
+        change = planned_file_change(checkout_path, path, fallback_content, overwrite, read_path=tree_path)
         return HandlerResult(
             status=HandlerResultStatus.PASS,
             message=f"Tree-sitter pipeline unavailable - threat model from template: {path}",
@@ -528,7 +541,7 @@ def generate_threat_model_handler(
     options = GeneratorOptions()
 
     # Compute fingerprints for all findings.
-    repo_root = Path(local_path)
+    repo_root = Path(checkout_path)
     for f in ranked:
         if not f.fingerprint:
             fp = compute_fingerprint(f, repo_root)
@@ -539,7 +552,7 @@ def generate_threat_model_handler(
     sidecar_matches: dict[str, Any] = {}
     sidecar_content: str | None = None
     try:
-        sidecar = load_sidecar(repo_root)
+        sidecar = load_sidecar(Path(tree_path))
     except ValueError as exc:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -554,7 +567,7 @@ def generate_threat_model_handler(
             sidecar_content = render_sidecar(sidecar)
 
     # Check for legacy THREAT_MODEL.md at repo root.
-    legacy_path = os.path.join(local_path, "THREAT_MODEL.md")
+    legacy_path = os.path.join(tree_path, "THREAT_MODEL.md")
     migration_note: str | None = None
     is_writing_to_legacy = os.path.abspath(full_path) == os.path.abspath(legacy_path)
     if os.path.exists(legacy_path) and not is_writing_to_legacy:
@@ -585,7 +598,7 @@ def generate_threat_model_handler(
                 result=result,
                 options=options,
                 overflow_hint=overflow_hint,
-                repo_path=local_path,
+                repo_path=checkout_path,
                 cli_families=ts_output.cli_families,
                 owner=owner,
                 repo=repo,
@@ -595,7 +608,7 @@ def generate_threat_model_handler(
                 result=result,
                 all_findings=ranked,
                 sidecar_matches=sidecar_matches,
-                repo_path=local_path,
+                repo_path=checkout_path,
                 owner=owner,
                 repo=repo,
             ),
@@ -626,14 +639,18 @@ def generate_threat_model_handler(
 
     if refused := outside(list(contents)):
         return refused
-    changes = [planned_file_change(local_path, rel, text, overwrite) for rel, text in contents.items()]
+    changes = [
+        planned_file_change(checkout_path, rel, text, overwrite, read_path=tree_path) for rel, text in contents.items()
+    ]
 
     # The generator only sets stale flags in the reviewers' sidecar; it is
     # replaced only on the same terms as any other existing file.
     sidecar_note: str | None = None
     if sidecar_content is not None:
         if _contained(root, SIDECAR_PATH):
-            changes.append(planned_file_change(local_path, SIDECAR_PATH, sidecar_content, overwrite=True))
+            changes.append(
+                planned_file_change(checkout_path, SIDECAR_PATH, sidecar_content, overwrite=True, read_path=tree_path)
+            )
         else:
             sidecar_note = f"{SIDECAR_PATH} resolves outside the repository; its stale flags were not updated"
 

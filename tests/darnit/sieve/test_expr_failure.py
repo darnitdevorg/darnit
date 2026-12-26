@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from darnit.sieve.handler_registry import HandlerResult, HandlerResultStatus
 from darnit.sieve.models import CheckContext, ControlSpec, SieveResult
 from darnit.sieve.orchestrator import SieveOrchestrator, _apply_cel_expr
 from darnit.tools.audit import _resolve_audit_context
-from tests.conftest_helpers import stand_in_tool
+from tests.conftest_helpers import program_name, stand_in_tool
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BASELINE_TOML = REPO_ROOT / "packages/darnit-baseline/src/darnit_baseline/openssf-baseline.toml"
@@ -159,7 +160,7 @@ class TestShippedZizmorControls:
         real_run = subprocess.run
 
         def run(cmd, *args, **kwargs):
-            if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "zizmor":
+            if isinstance(cmd, (list, tuple)) and cmd and program_name(cmd[0]) == "zizmor":
                 return subprocess.CompletedProcess(cmd, exit_code, stdout=stdout, stderr="")
             return real_run(cmd, *args, **kwargs)
 
@@ -487,3 +488,57 @@ class TestProjectBindingInAnAudit:
         )
 
         assert self._audit(maintained_repo)["status"] == "PASS"
+
+
+class TestExprSeesCompleteExecOutput:
+    """An expression decides on all of a command's output, not on the part the report keeps."""
+
+    def _run(self, repo: Path, expr: str, stream: str = "stdout", exit_code: int = 0, **step: Any) -> SieveResult:
+        script = f"import sys; sys.{stream}.write('a' * 5000 + 'MARKER'); sys.exit({exit_code})"
+        return _verify(_step_control(handler="exec", command=[sys.executable, "-c", script], expr=expr, **step), repo)
+
+    @pytest.mark.parametrize("stream", ["stdout", "stderr"])
+    def test_a_match_past_the_reported_part_is_seen(self, repo: Path, stream: str) -> None:
+        found = self._run(repo, f'output.{stream}.contains("MARKER")', stream, expr_decides=True)
+        absent = self._run(repo, f'!output.{stream}.contains("MARKER")', stream, expr_decides=True)
+
+        assert found.status == "PASS"
+        assert absent.status == "FAIL"
+
+    def test_a_declared_failure_code_sees_it_too(self, repo: Path) -> None:
+        result = self._run(repo, '!output.stdout.contains("MARKER")', exit_code=1, fail_exit_codes=[1])
+
+        assert result.status == "FAIL"
+
+    def test_the_report_keeps_the_first_2000_characters(self, repo: Path) -> None:
+        result = self._run(repo, 'output.stdout.contains("MARKER")', expr_decides=True)
+
+        evidence = result.pass_history[0].result.evidence
+        assert evidence["stdout"] == "a" * 2000
+
+
+class TestMistypedJsonPathIsAnError:
+    """A json_path expression JMESPath rejects is a broken measurement, not an empty result."""
+
+    def _run(self, repo: Path, path: str) -> SieveResult:
+        script = """print('{"findings": [{"severity": "high"}]}')"""
+        return _verify(
+            _step_control(
+                handler="exec",
+                command=[sys.executable, "-c", script],
+                output_format="json",
+                expr=f'json_path(output.json, "{path}") == null',
+                expr_decides=True,
+            ),
+            repo,
+        )
+
+    def test_the_finding_is_reported(self, repo: Path) -> None:
+        assert self._run(repo, "findings[0]").status == "FAIL"
+
+    def test_a_missing_bracket_does_not_pass(self, repo: Path) -> None:
+        result = self._run(repo, "findings[0")
+
+        assert result.status == "ERROR"
+        evidence = result.pass_history[0].result.evidence
+        assert "json_path cannot evaluate" in evidence["expr_error"]

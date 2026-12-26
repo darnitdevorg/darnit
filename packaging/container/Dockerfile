@@ -13,7 +13,8 @@
 #
 # Build args:
 #   VERSION — the exact darnit-mcp release version to install.
-#   dist/ — release.yml copies this run's built wheels into the Docker context.
+#   dist/ — release.yml copies this run's built wheels into the Docker context,
+#           with dist/constraints.txt exported from uv.lock.
 
 # Base image is pinned to the major-minor tag rather than a digest. Pinning
 # to a digest is stronger but requires per-release digest churn; we accept
@@ -36,15 +37,19 @@ WORKDIR /opt
 COPY dist /tmp/dist
 
 # Install the Darnit wheels produced by this release run into a venv. External
-# dependencies still resolve from PyPI, but Darnit packages never come from
-# TestPyPI during rc image builds.
+# dependencies resolve from PyPI at the versions uv.lock pins (dist/constraints.txt,
+# exported by the workflow), so the image installs what CI tested instead of the
+# newest release a constraint allows; Darnit packages never come from TestPyPI
+# during rc image builds.
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && test -f /tmp/dist/constraints.txt || (echo "ERROR: missing dist/constraints.txt (uv export)" >&2 && exit 1) \
     && for pkg in darnit-core darnit-baseline darnit-gittuf darnit-amber darnit-reproducibility darnit-mcp; do \
          test -f /tmp/dist/${pkg}/*-${VERSION}-*.whl || (echo "ERROR: missing ${pkg} wheel for ${VERSION}" >&2 && exit 1); \
        done \
     && /opt/venv/bin/pip install --no-cache-dir \
          --index-url https://pypi.org/simple/ \
+         --constraint /tmp/dist/constraints.txt \
          /tmp/dist/darnit-core/*-${VERSION}-*.whl \
          /tmp/dist/darnit-baseline/*-${VERSION}-*.whl \
          /tmp/dist/darnit-gittuf/*-${VERSION}-*.whl \

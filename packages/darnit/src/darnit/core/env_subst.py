@@ -9,8 +9,10 @@ call it directly.
 Semantics chosen to match the previous behavior of both existing call
 sites so no downstream behavior changes:
 
-* ``$VAR`` occurrences substitute the value from ``env``.
+* ``$VAR`` and ``${VAR}`` occurrences substitute the value from ``env``.
 * ``$$`` is a literal ``$`` (escape).
+* A ``$`` followed by a digit is literal, so amounts like ``$5`` and
+  ``$9.99`` stay as written; variable names cannot start with a digit.
 * Non-alphanumeric-underscore characters after ``$`` terminate the
   variable name, so ``$FOO/bar`` yields ``value(FOO) + "/bar"``.
 * When ``missing_ok=True`` (default), unset variables substitute as
@@ -76,23 +78,37 @@ def substitute_dollar_vars(
             result.append("$")
             i += 2
             continue
-        # Scan the variable name (alphanumerics + underscore)
-        end = i + 1
-        while end < n and (template[end].isalnum() or template[end] == "_"):
-            end += 1
-        if end == i + 1:
-            # Lone `$` with nothing name-like after it: keep as literal
-            result.append("$")
-            i += 1
-            continue
-        varname = template[i + 1 : end]
+        if i + 1 < n and template[i + 1] == "{":
+            # Braced `${VAR}` reference
+            end = i + 2
+            while end < n and (template[end].isalnum() or template[end] == "_"):
+                end += 1
+            if end == i + 2 or end >= n or template[end] != "}" or template[i + 2].isdigit():
+                # Empty, unclosed or digit-led `${...` -- keep `$` literal
+                result.append("$")
+                i += 1
+                continue
+            varname = template[i + 2 : end]
+            token_end = end + 1
+        else:
+            # Scan the variable name (alphanumerics + underscore)
+            end = i + 1
+            while end < n and (template[end].isalnum() or template[end] == "_"):
+                end += 1
+            if end == i + 1 or template[i + 1].isdigit():
+                # Lone `$`, or `$` before a digit (amount): keep as literal
+                result.append("$")
+                i += 1
+                continue
+            varname = template[i + 1 : end]
+            token_end = end
         if varname in env:
             result.append(env[varname])
         elif missing == "empty":
             pass  # substitute empty string
         elif missing == "leave":
-            result.append(template[i:end])  # keep `$NAME` literal
+            result.append(template[i:token_end])  # keep `$NAME` / `${NAME}` literal
         else:  # missing == "raise"
             raise KeyError(varname)
-        i = end
+        i = token_end
     return "".join(result)

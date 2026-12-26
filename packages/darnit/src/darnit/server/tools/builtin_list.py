@@ -12,6 +12,7 @@ Usage in TOML:
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from darnit.core.logging import get_logger
 
@@ -21,6 +22,7 @@ logger = get_logger("server.tools.builtin_list")
 async def builtin_list_controls(
     *,
     _framework_name: str = "",
+    _framework_path: Path | None = None,
 ) -> str:
     """List all available controls organized by level.
 
@@ -35,6 +37,7 @@ async def builtin_list_controls(
     """
     from darnit.config import (
         load_controls_from_effective,
+        load_effective_config,
         load_effective_config_by_name,
     )
     from darnit.sieve.registry import get_control_registry
@@ -44,7 +47,10 @@ async def builtin_list_controls(
 
     # Load effective config
     try:
-        config = load_effective_config_by_name(_framework_name)
+        if _framework_path is not None:
+            config = load_effective_config(_framework_path)
+        else:
+            config = load_effective_config_by_name(_framework_name)
     except Exception as e:
         return f"Error loading framework config '{_framework_name}': {e}"
 

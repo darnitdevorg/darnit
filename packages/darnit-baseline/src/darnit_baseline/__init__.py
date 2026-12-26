@@ -18,7 +18,7 @@ Usage:
     path = get_framework_path()  # Returns Path to openssf-baseline.toml
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 from pathlib import Path
 

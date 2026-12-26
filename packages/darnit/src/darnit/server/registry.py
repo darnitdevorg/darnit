@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 
@@ -26,7 +27,7 @@ class ToolSpec:
         handler: Import path in format "module.path:function_name" (or empty for builtins)
         description: Human-readable description of what the tool does
         parameters: Optional parameter overrides or metadata
-        builtin: Built-in tool name (e.g., "audit", "remediate", "list_controls")
+        builtin: Built-in tool name ("audit" or "list_controls")
     """
 
     name: str
@@ -106,7 +107,10 @@ class ToolRegistry:
         return registry
 
     def load_handler(
-        self, spec: ToolSpec, framework_name: str | None = None
+        self,
+        spec: ToolSpec,
+        framework_name: str | None = None,
+        framework_path: Path | None = None,
     ) -> Callable[..., Any]:
         """Dynamically import and return the handler function.
 
@@ -132,7 +136,7 @@ class ToolRegistry:
         """
         # Built-in tool resolution
         if spec.builtin:
-            return self._load_builtin(spec, framework_name)
+            return self._load_builtin(spec, framework_name, framework_path=framework_path)
 
         # If no colon, try to resolve from handler registry
         if ":" not in spec.handler:
@@ -154,16 +158,20 @@ class ToolRegistry:
         return resolve_module_path(spec.handler)
 
     def _load_builtin(
-        self, spec: ToolSpec, framework_name: str | None
+        self,
+        spec: ToolSpec,
+        framework_name: str | None,
+        framework_path: Path | None = None,
     ) -> Callable[..., Any]:
         """Load a built-in tool and bind it to a framework.
 
-        Built-in tools receive the framework name as a bound parameter
-        so they know which TOML config to load.
+        Built-in tools receive the framework name (and optional TOML path) as
+        bound parameters so they know which TOML config to load.
 
         Args:
             spec: Tool specification with builtin field
             framework_name: Framework name to bind
+            framework_path: Optional path to the server's framework TOML
 
         Returns:
             Callable with framework_name pre-bound
@@ -172,6 +180,7 @@ class ToolRegistry:
             ValueError: If builtin name is not recognized
         """
         import functools
+        import inspect
 
         from darnit.server.tools import BUILTIN_TOOLS
 
@@ -191,24 +200,27 @@ class ToolRegistry:
                 "Ensure [metadata] name is set in the TOML config."
             )
 
-        # Create a wrapper that injects _framework_name
+        sig = inspect.signature(base_fn)
+        accepts_path = "_framework_path" in sig.parameters
+
+        # Create a wrapper that injects _framework_name (and _framework_path when supported)
         @functools.wraps(base_fn)
         async def bound_handler(**kwargs):
             kwargs["_framework_name"] = framework_name
+            if accepts_path and framework_path is not None:
+                kwargs["_framework_path"] = framework_path
             return await base_fn(**kwargs)
 
         # functools.wraps makes inspect.signature follow __wrapped__ back to
-        # base_fn, which still lists the injected `_framework_name`. Newer
-        # FastMCP rejects any tool parameter starting with '_', so strip it
-        # from the exposed signature (same approach as _bind_tool_config).
-        import inspect
-
-        sig = inspect.signature(base_fn)
+        # base_fn, which still lists internal bound parameters. Newer FastMCP
+        # rejects any tool parameter starting with '_', so strip them from the
+        # exposed signature (same approach as _bind_tool_config).
+        hidden = {"_framework_name", "_framework_path"}
         bound_handler.__signature__ = sig.replace(
             parameters=[
                 p
                 for name, p in sig.parameters.items()
-                if name != "_framework_name"
+                if name not in hidden
             ]
         )
 

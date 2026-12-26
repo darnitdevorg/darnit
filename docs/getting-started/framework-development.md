@@ -4,7 +4,9 @@ This guide covers the darnit core framework architecture and how to contribute t
 
 ## Package Structure
 
-The project is a monorepo with three packages:
+The diagram and directory tree below show the core framework, the OpenSSF
+Baseline plugin, and the test plugin. See [the workspace configuration](../../pyproject.toml)
+for the full list of workspace packages.
 
 ```mermaid
 graph TD
@@ -34,10 +36,9 @@ packages/
 ├── darnit-baseline/         # OpenSSF Baseline implementation
 │   └── src/darnit_baseline/
 │       ├── attestation/     # In-toto attestation support
-│       ├── config/          # Project context configuration
 │       ├── formatters/      # Output formatting (Markdown, JSON, SARIF)
+│       ├── openssf-baseline.toml  # OpenSSF Baseline control definitions
 │       ├── remediation/     # Remediation orchestration
-│       ├── rules/           # SARIF rule definitions (from TOML)
 │       └── threat_model/    # Threat model generation
 │
 └── darnit-testchecks/       # Test implementation (for testing)
@@ -151,7 +152,7 @@ darnit operates at three distinct layers, each with built-in primitives and plug
 |-------|---------|----------|-----------------|
 | **1. Checking** | Verify if a control passes | `file_exists`, `exec`, `pattern`, `manual` | Custom Python handler functions |
 | **2. Remediation** | Preview, then fix failing controls | `file_create`, `exec`, `platform_setting`, `project_update`, `yaml_inject`, `manual` | Custom Python remediation functions |
-| **3. MCP Tools** | Expose to AI assistants | `audit`, `remediate`, `list_controls` | Custom Python handlers via `register_handlers()` |
+| **3. MCP Tools** | Expose to AI assistants | `audit`, `list_controls` | Custom Python handlers via `register_handlers()` |
 
 "Built-in" means different things at each layer. Don't conflate them. See `docs/IMPLEMENTATION_GUIDE.md` for the canonical reference on the three layers.
 

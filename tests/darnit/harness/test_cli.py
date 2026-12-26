@@ -9,6 +9,7 @@ per-test.
 
 from __future__ import annotations
 
+import errno
 import logging
 import re
 import subprocess
@@ -101,6 +102,36 @@ class TestExitCodes:
 
 
 class TestFailFast:
+    @pytest.mark.parametrize("suffix", ["yaml", "json"])
+    def test_invalid_utf8_answers_exits_setup_error(
+        self,
+        tmp_path: Path,
+        suffix: str,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """CLI-4: undecodable answers fail before credentials or audit execution."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        answers = tmp_path / f"answers.{suffix}"
+        answers.write_bytes(b"\xff")
+
+        exit_code, stdout, stderr, records = _invoke_cli(
+            [str(tmp_path), "--answers", str(answers)],
+            capsys,
+            caplog,
+        )
+
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert stdout == ""
+        summary = "\n".join(r.getMessage() for r in records)
+        assert "setup_error, --answers file unreadable" in summary
+        assert str(answers) in summary
+        assert "exit 2" in summary
+        assert "Traceback" not in stderr
+        assert not any(re.search(r"\[\d+/\d+\]", r.getMessage()) for r in records)
+
     def test_missing_api_key_fails_fast_before_any_control_ran(
         self,
         minimal_llm_repo_tree: Path,
@@ -255,6 +286,76 @@ class TestOutputFlag:
         content = output_path.read_text()
         assert "# Darnit Harness Report" in content
 
+    def test_output_parent_missing_exits_setup_error_before_audit(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """CLI-6: the parent of --output must exist; otherwise exit 2 and the audit does not run."""
+        output_path = tmp_path / "missing-dir" / "report.md"
+        exit_code, _stdout, _stderr, records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert mock_llm_step.calls == []
+        messages = [r.getMessage() for r in records]
+        assert any("setup_error" in m and "missing-dir" in m for m in messages), messages
+        assert not any(m.startswith("harness: complete") for m in messages)
+
+    def test_output_is_a_directory_exits_setup_error_before_audit(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A directory can never be written as the report, so the audit does not run."""
+        output_path = tmp_path / "report-dir"
+        output_path.mkdir()
+        exit_code, _stdout, _stderr, _records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.SETUP_ERROR)
+        assert mock_llm_step.calls == []
+
+    def test_output_write_failure_exits_internal_error(
+        self,
+        minimal_llm_repo_tree: Path,
+        mock_llm_step: MockLLMStep,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A report that cannot be written is exit 3, never exit 1 (AUDIT_FAILURES)."""
+        output_path = tmp_path / "report.md"
+        real_write_text = Path.write_text
+
+        def disk_full(self: Path, *args: object, **kwargs: object) -> int:
+            if self == output_path:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write_text(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "write_text", disk_full)
+        exit_code, _stdout, _stderr, records = _invoke_cli(
+            [str(minimal_llm_repo_tree), "--framework", "openssf-baseline", "--level", "1", "--output", str(output_path)],
+            capsys,
+            caplog,
+            mock_llm=mock_llm_step,
+        )
+        assert exit_code == int(HarnessExitCode.INTERNAL_ERROR)
+        assert any("internal_error" in r.getMessage() for r in records)
+
 
 # ---------------------------------------------------------------------------
 # T042: `harness` appears in `darnit --help`
@@ -364,15 +465,18 @@ class TestInteractiveFlag:
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """SC-005 variant: stdin is a TTY but /dev/tty is not openable."""
+        """SC-005 variant: stdin is a TTY but the controlling terminal is not openable."""
         import builtins
         import sys
 
+        from darnit.core.terminal import default_tty_label, default_tty_paths
+
         monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
         real_open = builtins.open
+        tty_paths = set(default_tty_paths())
 
         def _fail_open(path: object, *args: object, **kwargs: object) -> object:
-            if path == "/dev/tty":
+            if path in tty_paths:
                 raise OSError("no tty in test env")
             return real_open(path, *args, **kwargs)  # type: ignore[arg-type]
 
@@ -388,7 +492,7 @@ class TestInteractiveFlag:
 
         summary_msgs = [r.getMessage() for r in records if "setup_error" in r.getMessage()]
         assert len(summary_msgs) >= 1
-        assert any("/dev/tty not openable" in m for m in summary_msgs)
+        assert any(f"{default_tty_label()} not openable" in m for m in summary_msgs)
 
     def test_interactive_probe_succeeds_with_real_pty(
         self,
@@ -421,7 +525,34 @@ class TestInteractiveFlag:
                 mock_llm=mock_llm_step,
             )
             assert exit_code != int(HarnessExitCode.SETUP_ERROR)
-            assert not any("/dev/tty not openable" in r.getMessage() for r in records)
+            assert not any("not openable" in r.getMessage() for r in records)
         finally:
             os.close(slave_fd)
             os.close(master_fd)
+
+
+def test_the_audit_thread_never_starts_a_program_from_the_repository(
+    minimal_llm_repo_tree: Path,
+    mock_llm_step: MockLLMStep,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """cmd_harness records the repository before the audit's worker thread starts.
+
+    The thread gets a copy of the record, so a lookup there that names no
+    repository (a gh API call) still refuses a program inside it.
+    """
+    from darnit.core import executables
+    from darnit.harness.driver import HarnessRun, HarnessSetupError
+
+    seen: list[tuple[str, ...]] = []
+
+    def initial_audit(self: HarnessRun) -> None:
+        seen.append(executables._distrusted.get())
+        raise HarnessSetupError("stop after the check")
+
+    with patch.object(HarnessRun, "_initial_audit", initial_audit):
+        _invoke_cli([str(minimal_llm_repo_tree)], capsys, caplog, mock_llm=mock_llm_step)
+
+    assert len(seen) == 1, "the audit step did not run"
+    assert str(minimal_llm_repo_tree.resolve()) in seen[0]

@@ -62,11 +62,66 @@ class ContainerReport:
 _FROM = re.compile(r"^\s*FROM\s+(?P<rest>.+?)\s*$", re.IGNORECASE)
 _AS_CLAUSE = re.compile(r"\s+AS\s+(?P<name>[A-Za-z0-9._-]+)\s*$", re.IGNORECASE)
 _DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}\b")
+# A digest that ends the reference, so not one inside `${BASE:-image@sha256:...}`.
+_FINAL_DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}$")
 _VARIABLE = re.compile(r"\$\{?[A-Za-z_]")
 
 
-def _strip_comment(line: str) -> str:
-    return line.split("#", 1)[0] if line.lstrip().startswith("#") else line
+_ESCAPE_DIRECTIVE = re.compile(r"^\s*#\s*escape\s*=\s*(?P<char>[\\`])\s*$", re.IGNORECASE)
+_PARSER_DIRECTIVE = re.compile(r"^\s*#\s*[A-Za-z]+\s*=")
+_HEREDOC_INSTRUCTION = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s", re.IGNORECASE)
+_HEREDOC = re.compile(r"(?:^|\s)\d*<<(?P<dash>-?)(?P<quote>[\"']?)(?P<word>[A-Za-z0-9_.-]+)(?P=quote)(?=[\s;&|>)]|$)")
+
+
+def _escape_character(lines: list[str]) -> str:
+    """The line continuation character: a backslash unless a leading ``# escape=`` directive changes it."""
+    for line in lines:
+        if not _PARSER_DIRECTIVE.match(line):
+            break
+        if match := _ESCAPE_DIRECTIVE.match(line):
+            return match.group("char")
+    return "\\"
+
+
+def _logical_lines(text: str) -> list[str]:
+    """Dockerfile instructions, one per item, as Docker reads them.
+
+    Continued lines are joined, comment and blank lines are dropped (also inside
+    a continued instruction), and heredoc bodies are skipped: a ``FROM`` in any
+    of those is not an instruction.
+    """
+    # A UTF-8 BOM belongs to the file, not the first Dockerfile directive or instruction.
+    physical = text.removeprefix("\ufeff").splitlines()
+    escape = _escape_character(physical)
+    logical: list[str] = []
+    buffer = ""
+    index = 0
+    while index < len(physical):
+        line = physical[index].rstrip()
+        index += 1
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.endswith(escape) and not line.endswith(escape * 2):  # a doubled one is a literal character
+            buffer += line[:-1] + " "
+            continue
+        instruction = buffer + line
+        buffer = ""
+        logical.append(instruction)
+        if not _HEREDOC_INSTRUCTION.match(instruction):
+            continue
+        for heredoc in _HEREDOC.finditer(instruction):
+            end = index
+            while end < len(physical):
+                body = physical[end].lstrip("\t") if heredoc.group("dash") else physical[end]
+                if body == heredoc.group("word"):
+                    break
+                end += 1
+            if end == len(physical):
+                break  # no terminator: not a heredoc, so skip nothing
+            index = end + 1
+    if buffer:
+        logical.append(buffer)
+    return logical
 
 
 _RUN_FLAGS_WITH_ARGS: frozenset[str] = frozenset(
@@ -206,9 +261,11 @@ def _classify_reference(image: str, known_stages: set[str] | None = None) -> Pin
         return PinKind.STAGE_REF
     if image.lower() == "scratch":
         return PinKind.SCRATCH
-    if _VARIABLE.search(image):
+    if _VARIABLE.search(image) and not _FINAL_DIGEST.search(image):
         # Built from an ARG. The tool cannot see what it resolves to, and
-        # Principle II resolves doubt against the claim.
+        # Principle II resolves doubt against the claim. A literal digest that
+        # ends the reference (`python:${PY}-slim@sha256:...`) still fixes the
+        # bytes; one inside a default (`${BASE:-python@sha256:...}`) does not.
         return PinKind.INDETERMINATE
     if _DIGEST.search(image):
         return PinKind.DIGEST
@@ -228,9 +285,8 @@ def parse(text: str) -> list[ImageReference]:
     refs: list[ImageReference] = []
     known_stages: set[str] = set()
 
-    for line in text.splitlines():
-        clean = _strip_comment(line)
-        match = _FROM.match(clean)
+    for line in _logical_lines(text):
+        match = _FROM.match(line)
         if not match:
             continue
         rest = match.group("rest")

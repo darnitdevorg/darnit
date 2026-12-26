@@ -92,7 +92,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit .
+          uvx --from "git+https://github.com/darnitdevorg/darnit@v0.2.0" darnit audit .
 ```
 
 ---

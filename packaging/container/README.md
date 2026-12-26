@@ -33,7 +33,7 @@ docker run --rm -i ghcr.io/darnitdevorg/darnit:latest mcp
 docker run --rm ghcr.io/darnitdevorg/darnit:latest --version
 ```
 
-The image's `WORKDIR` is `/repo`. The entrypoint dispatches the first arg to `darnit` (for `audit`/`remediate`/`list-controls`/`plan`/`profiles`/`validate`/`--version`/`--help`), to `darnit serve` for `mcp`, or executes the user's command directly otherwise.
+The image's `WORKDIR` is `/repo`. The entrypoint dispatches the first arg to `darnit` (for `audit`/`serve`/`list`/`plan`/`profiles`/`validate`/`init`/`run`/`harness`/`config` / `install`/`--version`/`--help`), to `darnit serve` for `mcp`, or executes the user's command directly otherwise.
 
 ## Image contents
 
@@ -83,7 +83,11 @@ while IFS= read -r pkg; do
   uv build --package "$pkg" --out-dir "dist/$pkg"
 done < packaging/pypi/public-packages.txt
 
-# 2. Build the image for the current platform. VERSION must be the version
+# 2. Export the dependency versions uv.lock pins. The Dockerfile passes this
+#    file to pip as --constraint and refuses to build without it.
+uv export --frozen --no-dev --no-hashes --no-emit-workspace -o dist/constraints.txt
+
+# 3. Build the image for the current platform. VERSION must be the version
 #    of the wheels you just built.
 VERSION=$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' pyproject.toml)
 docker build \
@@ -95,7 +99,7 @@ docker build \
 docker run --rm -v "$PWD:/repo" darnit-local audit
 ```
 
-The `--build-arg VERSION` is required. The Dockerfile refuses to build without it, and fails if `dist/` has no wheel of that version for one of the darnit packages. Only the dependencies are downloaded, from PyPI.
+The `--build-arg VERSION` is required. The Dockerfile refuses to build without it, and fails if `dist/` has no wheel of that version for one of the darnit packages or no `dist/constraints.txt`. Only the dependencies are downloaded, from PyPI, at the versions `uv.lock` pins.
 
 ## Recovery from a bad image
 

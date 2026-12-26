@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, TextIO
 
-from darnit.core.terminal import TtyStreams, open_tty_streams
+from darnit.core.terminal import TtyStreams, default_tty_label, open_tty_streams
 from darnit.harness.question_resolvers import (
     Answer,
     InteractiveAborted,
@@ -75,7 +75,7 @@ class InteractiveTerminalResolver:
                 self._tty_streams = open_tty_streams()
             except OSError as exc:
                 raise HarnessSetupError(
-                    "interactive channel unavailable (/dev/tty not openable): "
+                    f"interactive channel unavailable ({default_tty_label()} not openable): "
                     f"{exc.strerror or type(exc).__name__}",
                 ) from exc
 

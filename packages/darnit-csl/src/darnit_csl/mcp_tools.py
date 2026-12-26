@@ -109,15 +109,41 @@ def _readme_links(repo: Path) -> RemediationConfig | None:
     readme = next(
         (name for name in _README_CANDIDATES if (repo / name).is_file() and within_repository(repo, name)), None
     )
-    text = (repo / readme).read_bytes().decode("utf-8") if readme else "# Specification\n"
-    if "02-scope.md" in text:
+    data = (repo / readme).read_bytes() if readme else b"# Specification\n"
+    # Checked on the bytes so a README that is not UTF-8 but already links the scope is left alone too.
+    if b"02-scope.md" in data:
         return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        # Rewriting the README would re-encode it, so the person adds the links (#964).
+        return RemediationConfig(
+            handlers=[
+                HandlerInvocation(
+                    handler="manual",
+                    steps=[
+                        f"{readme} is not UTF-8, so darnit did not change it.",
+                        f"Add links to governance/02-scope.md, governance/03-notices.md, "
+                        f"governance/04-license.md and governance/05-governance.md to {readme} by hand.",
+                    ],
+                )
+            ]
+        )
     path = readme or "README.md"
     suffix = Path(path).suffix.lower()
     block = {".rst": _RST_LINKS, ".adoc": _ASCIIDOC_LINKS}.get(suffix, _MARKDOWN_LINKS)
     return RemediationConfig(
         handlers=[HandlerInvocation(handler="file_create", path=path, content=text + block, overwrite=True)]
     )
+
+
+def _manual_steps(result: RemediationResult) -> list[str]:
+    """The steps a ``manual`` handler in ``result`` leaves for the person."""
+    return [
+        step
+        for entry in result.details.get("handlers", [])
+        for step in (entry.get("evidence") or {}).get("verification_steps", [])
+    ]
 
 
 def _preview_report(repo: Path, previews: list[tuple[str, RemediationResult]]) -> str:
@@ -141,6 +167,8 @@ def _preview_report(repo: Path, previews: list[tuple[str, RemediationResult]]) -
                     continue
                 content = (change.content or "").rstrip("\n")
                 lines += ["", f"## {cid}: {change.action} {change.path}", "", "```", content, "```"]
+        if steps := _manual_steps(preview):
+            lines += ["", f"## {cid}: manual step", ""] + [f"- {step}" for step in steps]
         if not preview.success:
             lines += ["", f"## {cid}: error", "", preview.message]
     return "\n".join(lines)
@@ -315,6 +343,7 @@ async def remediate_community_spec(
     written: list[str] = []
     not_written: list[str] = []
     needs_approval: list[str] = []
+    manual: list[str] = []
     errors: list[str] = []
     for cid, remediation in remediations:
         try:
@@ -324,6 +353,7 @@ async def remediate_community_spec(
             continue
         written += [c.path for c in res.file_changes if c.changes]
         not_written += [f"{c.path} ({c.reason})" for c in res.file_changes if c.reason == "user_changes_present"]
+        manual += [f"{cid}: {step}" for step in _manual_steps(res)]
         if res.needs_approval:
             needs_approval += [f"{cid}: approve={digest}" for digest in res.needs_approval]
             continue
@@ -343,6 +373,8 @@ async def remediate_community_spec(
     if needs_approval:
         lines += ["", "Not written (needs the person's approval of the previewed content):"]
         lines += [f"- {n}" for n in needs_approval]
+    if manual:
+        lines += ["", "Manual steps (darnit did not do these):"] + [f"- {m}" for m in manual]
     if errors:
         lines += ["", "Errors:"] + [f"- {e}" for e in errors]
     lines += ["", "## Re-audit"]
