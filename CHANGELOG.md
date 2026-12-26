@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
+- An audit filtered by tags or a profile no longer reports or attests a level as compliant from only the controls it ran: the report states each level as not assessed, with how many of its controls ran and the filter, SARIF marks every level non-compliant, and `attest=True` on a filtered audit is refused before the audit runs (fixes #981)
 
 ### Added
 
