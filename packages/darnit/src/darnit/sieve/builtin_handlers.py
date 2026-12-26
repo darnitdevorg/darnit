@@ -28,7 +28,9 @@ import subprocess
 from pathlib import Path
 from typing import IO, Any
 
+from darnit.core.env_subst import substitute_dollar_vars
 from darnit.core.error_class import ErrorClass
+from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
 from darnit.core.utils import get_file_identity, resolve_case_exact_path
 
@@ -186,17 +188,21 @@ def _log_environmental_failure(
 def _unknown_repository(
     texts: list[str], context: HandlerContext, handler: str, what: str, evidence: dict[str, Any]
 ) -> HandlerResult | None:
-    """ERROR ``unavailable`` when ``texts`` use ``$OWNER``/``$REPO`` and that value is unknown (#334).
+    """ERROR ``unavailable`` when ``texts`` use an unknown owner or repo (#334).
 
     A checkout with no remote has no owner or name (``detect_owner_repo``
     returns ""). Substituting the empty string would ask about
     ``/repos//name`` or ``--repo /``, and whatever comes back says nothing
     about this repository, so the step must not run at all.
     """
+    # Count an inserted marker to respect the substitution helper's escaping and token boundaries.
     missing = [
-        var
-        for var, val in (("$OWNER", context.owner), ("$REPO", context.repo))
-        if not val and any(var in text for text in texts)
+        f"${var}"
+        for var, val in (("OWNER", context.owner), ("REPO", context.repo))
+        if not val and any(
+            substitute_dollar_vars(text, {var: "\0"}, missing="leave").count("\0") > text.count("\0")
+            for text in texts
+        )
     ]
     if not missing:
         return None
@@ -297,6 +303,37 @@ def _record_skipped(result: HandlerResult, skipped: list[str]) -> HandlerResult:
     return result
 
 
+def _find_in_dir(dirpath: str, pattern: str, context: HandlerContext, skipped: list[str]) -> str | None:
+    """Case-exact path of ``pattern`` inside ``dirpath``, or None if absent or outside the repository."""
+    rel_dir = os.path.relpath(dirpath, context.local_path)
+    candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
+    candidate = os.path.join(context.local_path, candidate_rel)
+    if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
+        return None
+    exact = resolve_case_exact_path(candidate_rel, context.local_path)
+    return exact if exact and os.path.exists(exact) else None
+
+
+def _depth_match(
+    exact: str, files: list[str], max_depth: int, context: HandlerContext, skipped: list[str]
+) -> HandlerResult:
+    rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
+    return _record_skipped(
+        HandlerResult(
+            status=HandlerResultStatus.PASS,
+            message=f"Required file found: {rel_path}",
+            confidence=1.0,
+            evidence={
+                "found_file": exact,
+                "relative_path": rel_path,
+                "files_checked": files,
+                "max_depth": max_depth,
+            },
+        ),
+        skipped,
+    )
+
+
 def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResult:
     """Check if any file from a list of paths exists.
 
@@ -342,34 +379,13 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     skipped,
                 )
         elif max_depth > 0:
-            # Depth-limited search for nested manifests (issue #221). Walks up
-            # to `max_depth` levels under `context.local_path`, pruning noise
-            # directories. First hit wins; we report its relative path so
-            # downstream consumers (and audit reviewers) can see where it
-            # actually lives.
-            for dirpath, _depth in _walk_depth_limited(context.local_path, max_depth):
-                rel_dir = os.path.relpath(dirpath, context.local_path)
-                candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
-                candidate = os.path.join(context.local_path, candidate_rel)
-                if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
-                    continue
-                exact = resolve_case_exact_path(candidate_rel, context.local_path)
-                if exact and os.path.exists(exact):
-                    rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
-                    return _record_skipped(
-                        HandlerResult(
-                            status=HandlerResultStatus.PASS,
-                            message=f"Required file found: {rel_path}",
-                            confidence=1.0,
-                            evidence={
-                                "found_file": exact,
-                                "relative_path": rel_path,
-                                "files_checked": files,
-                                "max_depth": max_depth,
-                            },
-                        ),
-                        skipped,
-                    )
+            # Depth-limited search for nested manifests (issue #221). Here we
+            # only check the root; subdirectories are searched after every
+            # pattern has been tried at the root (below), so a shallower match
+            # always wins over a deeper one (#1056).
+            exact = _find_in_dir(context.local_path, pattern, context, skipped)
+            if exact:
+                return _depth_match(exact, files, max_depth, context, skipped)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
             if os.path.exists(cand) and not _skip_outside([cand], context, skipped):
@@ -386,6 +402,20 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                     ),
                     skipped,
                 )
+
+    if max_depth > 0:
+        # Walk subdirectories shallowest first (the walker is not strictly
+        # breadth-first past depth 2), trying every plain pattern in each one.
+        # We report the match's relative path so reviewers see where it lives.
+        plain = [p for p in files if "*" not in p]
+        nested = sorted(_walk_depth_limited(context.local_path, max_depth), key=lambda d: d[1])
+        for dirpath, depth in nested:
+            if depth == 0:
+                continue
+            for pattern in plain:
+                exact = _find_in_dir(dirpath, pattern, context, skipped)
+                if exact:
+                    return _depth_match(exact, files, max_depth, context, skipped)
 
     return _record_skipped(
         HandlerResult(
@@ -426,8 +456,8 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
 
     Evidence shape (available in orchestrator ``expr`` as ``output.*``):
         exit_code: int
-        stdout: str (truncated to 2000 chars)
-        stderr: str (truncated to 500 chars)
+        stdout: str (complete for ``expr``; the first 2000 chars in the report)
+        stderr: str (complete for ``expr``; the first 2000 chars in the report)
         json: parsed JSON if output is valid JSON, else None
 
     As a remediation step in plan mode (feature 043, framework-design 4.4)
@@ -457,16 +487,12 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
 
     # Substitute variables in command
     substitutions = {
-        "$OWNER": context.owner,
-        "$REPO": context.repo,
-        "$BRANCH": context.default_branch,
-        "$PATH": context.local_path,
+        "OWNER": context.owner,
+        "REPO": context.repo,
+        "BRANCH": context.default_branch,
+        "PATH": context.local_path,
     }
-    resolved_cmd = []
-    for arg in command:
-        for var, val in substitutions.items():
-            arg = arg.replace(var, val)
-        resolved_cmd.append(arg)
+    resolved_cmd = [substitute_dollar_vars(arg, substitutions, missing="leave") for arg in command]
 
     # Build environment. Step ``env`` overrides the parent, then an empty
     # GitHub token is dropped (#752). Remediation preview re-enters this
@@ -476,13 +502,17 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
     _drop_empty_github_tokens(env)
 
     try:
+        # Resolve the program after substitution, against the PATH it will
+        # run with, never from the audited repository.
         proc = subprocess.run(
-            resolved_cmd,
+            program_argv(resolved_cmd, context.local_path, path=env.get("PATH")),
             capture_output=True,
             text=True,
             timeout=timeout,
             cwd=cwd,
             env=env,
+            encoding="utf-8",
+            errors="replace",
         )
     except subprocess.TimeoutExpired:
         message = f"Command timed out after {timeout}s: {resolved_cmd[0]}"
@@ -504,6 +534,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
         elif isinstance(exc, FileNotFoundError):
             message = f"Command not found: {resolved_cmd[0]}"
+            if isinstance(exc, ExecutableNotFoundError) and exc.refused:
+                # Only found inside the audited repository; exc names it relative to the repository.
+                message = f"Command not used: {exc}"
             error_class = "missing_tool"
             error_evidence = {"command": resolved_cmd}
         else:
@@ -524,6 +557,9 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
         "stdout": proc.stdout[:2000] if proc.stdout else "",
         "stderr": proc.stderr[:2000] if proc.stderr else "",
     }
+    # ``expr`` decides on the whole output: a match past the cut would
+    # otherwise read as no match.
+    expr_output = {"stdout": proc.stdout or "", "stderr": proc.stderr or ""}
 
     # Parse JSON output if requested
     output_format = config.get("output_format", "text")
@@ -542,6 +578,7 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             message=f"Command passed (exit code {proc.returncode})",
             confidence=1.0,
             evidence=evidence,
+            expr_output=expr_output,
         )
     elif fail_exit_codes and proc.returncode in fail_exit_codes:
         # Declared failure code: the check RAN and concluded non-compliance.
@@ -551,6 +588,7 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             message=f"Command failed (exit code {proc.returncode})",
             confidence=1.0,
             evidence=evidence,
+            expr_output=expr_output,
         )
     else:
         # Undeclared exit code: we cannot tell whether the check concluded.
@@ -615,10 +653,16 @@ def _exec_preview(config: dict[str, Any], context: HandlerContext) -> HandlerRes
             return leaving(escaping)
         with tempfile.TemporaryDirectory(prefix="darnit-preview-") as scratch:
             working_tree.copy_files(context.local_path, scratch, paths)
+            if context.scratch_path and context.scratch_path != context.local_path:
+                scratch_paths = working_tree.visible_files(context.scratch_path)
+                if escaping := working_tree.escaping_symlinks(context.scratch_path, scratch_paths):
+                    return leaving(escaping)
+                working_tree.copy_files(context.scratch_path, scratch, scratch_paths)
+                paths = sorted(set(paths) | set(scratch_paths))
             if escaping := working_tree.escaping_symlinks(scratch, paths):
                 return leaving(escaping)
             before = working_tree.digests(scratch, paths)
-            ran = exec_handler(config, dataclasses.replace(context, local_path=scratch, mode="apply"))
+            ran = exec_handler(config, dataclasses.replace(context, local_path=scratch, scratch_path=None, mode="apply"))
             if ran.status != HandlerResultStatus.PASS:
                 return HandlerResult(
                     status=HandlerResultStatus.ERROR,
@@ -726,8 +770,11 @@ def gh_api_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRe
         [endpoint], context, "gh_api", f"Platform API call {endpoint}", {"endpoint": endpoint}
     ):
         return unknown
-    for var, val in (("$OWNER", context.owner), ("$REPO", context.repo), ("$BRANCH", context.default_branch)):
-        endpoint = endpoint.replace(var, val or "")
+    endpoint = substitute_dollar_vars(
+        endpoint,
+        {"OWNER": context.owner or "", "REPO": context.repo or "", "BRANCH": context.default_branch or ""},
+        missing="leave",
+    )
 
     body, status, error = gh_api_with_status(endpoint)
     response: dict[str, Any] = {"status_code": status, "body": body}
@@ -1491,17 +1538,23 @@ def manual_steps_handler(config: dict[str, Any], context: HandlerContext) -> Han
 # =============================================================================
 
 
+def _effective_tree(context: HandlerContext) -> str:
+    """Working tree seen by file-planning handlers (scratch overlay when previewing)."""
+    return context.scratch_path or context.local_path
+
+
 def _repo_path(path: str, context: HandlerContext) -> str:
     """``path`` relative to the repository, or ValueError if it resolves outside it (3.0.4)."""
     from darnit.core.repo_files import OutsideRepositoryError, resolve_in_repository
     from darnit.remediation.plan import normalize_repo_path
 
+    tree = _effective_tree(context)
     try:
-        resolved = resolve_in_repository(context.local_path, path)
+        resolved = resolve_in_repository(tree, path)
     except OutsideRepositoryError as e:
         raise ValueError(f"path is outside the repository: {e.entry}") from e
     if os.path.isabs(path):
-        path = os.path.relpath(resolved, os.path.realpath(context.local_path))
+        path = os.path.relpath(resolved, os.path.realpath(tree))
     return normalize_repo_path(path.replace(os.sep, "/"))
 
 
@@ -1544,7 +1597,7 @@ def file_create_handler(config: dict[str, Any], context: HandlerContext) -> Hand
     except ValueError as e:
         return HandlerResult(status=HandlerResultStatus.ERROR, message=str(e), evidence={"path": path})
 
-    full_path = os.path.join(context.local_path, relative)
+    full_path = os.path.join(_effective_tree(context), relative)
     exists = os.path.lexists(full_path)
 
     if exists and not config.get("overwrite", False):
@@ -1723,7 +1776,12 @@ def project_update_handler(config: dict[str, Any], context: HandlerContext) -> H
     from darnit.remediation.executor import plan_project_update
 
     try:
-        changes = plan_project_update(context.local_path, updates, create=config.get("create_if_missing", True))
+        changes = plan_project_update(
+            _effective_tree(context),
+            updates,
+            create=config.get("create_if_missing", True),
+            project_root=context.local_path,
+        )
     except ValueError as e:
         return HandlerResult(
             status=HandlerResultStatus.ERROR,
@@ -1768,7 +1826,7 @@ def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             message="yaml_inject requires 'files' and 'key' config fields",
         )
 
-    pattern = os.path.join(context.local_path, files_pattern)
+    pattern = os.path.join(_effective_tree(context), files_pattern)
     matched_files = sorted(glob_mod.glob(pattern))
     if not matched_files:
         return HandlerResult(
@@ -2068,8 +2126,6 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
     ``_apply_replacements`` behavior). Only the four context-derived
     tokens are substituted.
     """
-    from darnit.core.env_subst import substitute_dollar_vars
-
     replacements = {
         "OWNER": context.owner or "",
         "REPO": context.repo or "",

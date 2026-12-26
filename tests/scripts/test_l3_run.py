@@ -15,14 +15,18 @@ from scripts.l3_run import (
     Reference,
     copy_answers,
     create_run,
+    format_usage,
     gitconfig_text,
     launcher_script,
     load_reference,
+    main,
     mcp_config,
     operator_config_toml,
     plan_actions,
     run_repo_name,
+    session_usage,
     start_script,
+    transcript_dir,
 )
 
 
@@ -135,6 +139,29 @@ def test_start_script_names_the_copy(tmp_path: Path):
     assert "When darnit asks which repository, answer: l3org/wtf-frontend-l3-20261212-153005" in s
 
 
+def test_start_script_prints_the_answers_before_launch(tmp_path: Path):
+    answers = {
+        "maintainers": ["@pat", "@sam"],
+        "security_contact": "security@example.com",
+        "is_library": False,
+        "required_status_checks": [],
+    }
+    s = start_script(tmp_path, "o/r", answers)
+    printed = s[: s.index("exec env")]
+    assert "cat <<'ANSWERS'\n" in printed
+    for line in (
+        "  maintainers: @pat, @sam\n",
+        "  security_contact: security@example.com\n",
+        "  is_library: false\n",
+        "  required_status_checks: (none)\n",
+    ):
+        assert line in printed
+
+
+def test_start_script_without_answers_prints_none(tmp_path: Path):
+    assert "ANSWERS" not in start_script(tmp_path, "o/r")
+
+
 def test_launcher_disables_git_prompt():
     assert "export GIT_TERMINAL_PROMPT=0\n" in launcher_script(Path("/x/darnit"), Path("/Users/me"))
 
@@ -190,6 +217,7 @@ def test_create_run_writes_session_files(tmp_path: Path, monkeypatch):
     assert "gh auth git-credential" in (home / ".gitconfig").read_text()
     answers = json.loads((run_dir / "answers.json").read_text())
     assert answers["maintainers"] == ["@pat"] and answers["required_status_checks"] == []
+    assert "  security_contact: pat@example.org\n" in (run_dir / "start.sh").read_text()
     run = json.loads((run_dir / "run.json").read_text())
     assert run["org"] == "l3org" and run["repo"] == "wtf-frontend-l3-20261212-153005"
     assert run["commit"] == "939e838" and run["darnit_commit"].startswith("0123456789ab")
@@ -221,3 +249,66 @@ def test_create_run_refuses_existing_run_dir(tmp_path: Path, monkeypatch):
     (tmp_path / "wtf-frontend-l3-20261212-153005").mkdir()
     with pytest.raises(SystemExit, match="already exists"):
         _create(tmp_path)
+
+
+def _assistant(msg_id: str, usage: dict, content: list, ts: str = "2026-12-16T21:41:00Z") -> str:
+    message = {"id": msg_id, "model": "claude-opus-5-5", "usage": usage, "content": content}
+    return json.dumps({"type": "assistant", "timestamp": ts, "message": message})
+
+
+def _tool_result(tool_use_id: str, content) -> str:
+    message = {"content": [{"type": "tool_result", "tool_use_id": tool_use_id, "content": content}]}
+    return json.dumps({"type": "user", "message": message})
+
+
+USAGE_1 = {"input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 0, "output_tokens": 50}
+USAGE_2 = {"input_tokens": 1, "cache_creation_input_tokens": 200, "cache_read_input_tokens": 1005, "output_tokens": 70}
+
+
+def test_transcript_dir_matches_claude_code_naming():
+    run_dir = Path("/Users/me/.local/share/darnit-l3/wtf-frontend-l3-20261216-160615")
+    got = transcript_dir(run_dir, Path("/p"))
+    assert got == Path("/p/-Users-me--local-share-darnit-l3-wtf-frontend-l3-20261216-160615-repo")
+
+
+def test_session_usage_counts_each_model_call_once(tmp_path: Path):
+    f = tmp_path / "s.jsonl"
+    tool_use = {"type": "tool_use", "id": "t1", "name": "mcp__darnit__audit_openssf_baseline", "input": {}}
+    f.write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "summary"}),
+                _assistant("m1", USAGE_1, [{"type": "text", "text": "hi"}]),
+                _assistant("m1", USAGE_1, [tool_use]),
+                _tool_result("t1", [{"type": "text", "text": "x" * 300}]),
+                _assistant("m2", USAGE_2, [], ts="2026-12-16T22:00:00Z"),
+                "not json",
+            ]
+        )
+        + "\n"
+    )
+    u = session_usage(f)
+    assert u.model_calls == 2
+    assert (u.input_tokens, u.cache_write_tokens, u.cache_read_tokens, u.output_tokens) == (6, 1200, 1005, 120)
+    assert (u.first_context, u.peak_context) == (1005, 1206)
+    assert u.tool_calls == {"mcp__darnit__audit_openssf_baseline": 1}
+    assert u.tool_result_chars == {"mcp__darnit__audit_openssf_baseline": 300}
+    assert (u.started, u.ended) == ("2026-12-16T21:41:00Z", "2026-12-16T22:00:00Z")
+    text = format_usage(u)
+    assert "2 model calls" in text and "cache read 1,005" in text and "peak 1,206" in text
+
+
+def test_tokens_command_reports_missing_transcripts(tmp_path: Path, capsys):
+    assert main(["tokens", str(tmp_path / "run"), "--projects", str(tmp_path / "projects")]) == 1
+    assert "no Claude Code transcripts" in capsys.readouterr().err
+
+
+def test_tokens_command_includes_subagents(tmp_path: Path, capsys):
+    run_dir = tmp_path / "run"
+    d = transcript_dir(run_dir, tmp_path / "projects")
+    (d / "s1" / "subagents").mkdir(parents=True)
+    (d / "s1.jsonl").write_text(_assistant("m1", USAGE_1, []) + "\n")
+    (d / "s1" / "subagents" / "a1.jsonl").write_text(_assistant("m9", USAGE_2, []) + "\n")
+    assert main(["tokens", str(run_dir), "--projects", str(tmp_path / "projects")]) == 0
+    out = capsys.readouterr().out
+    assert "session s1" in out and "subagent a1" in out

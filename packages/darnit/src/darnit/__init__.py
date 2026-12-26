@@ -11,4 +11,4 @@ Usage:
         config_path = impl.get_framework_config_path()
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

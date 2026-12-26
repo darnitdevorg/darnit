@@ -37,6 +37,7 @@ from typing import Any
 
 import yaml
 
+from darnit.core.executables import program_argv
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import read_repository_text
 
@@ -444,11 +445,14 @@ class ContextSieve:
 
         try:
             result = subprocess.run(
-                [
-                    "gh", "api", f"/repos/{owner}/{repo}/collaborators",
-                    "--jq",
-                    '[.[] | select(.permissions.admin == true or .permissions.maintain == true) | .login] | unique',
-                ],
+                program_argv(
+                    [
+                        "gh", "api", f"/repos/{owner}/{repo}/collaborators",
+                        "--jq",
+                        '[.[] | select(.permissions.admin == true or .permissions.maintain == true) | .login] | unique',
+                    ],
+                    local_path,
+                ),
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -710,9 +714,7 @@ class ContextSieve:
         try:
             # Get top contributors by commit count
             result = subprocess.run(
-                [
-                    "git", "shortlog", "-sne", "--no-merges", "HEAD",
-                ],
+                program_argv(["git", "shortlog", "-sne", "--no-merges", "HEAD"], local_path),
                 cwd=local_path,
                 capture_output=True,
                 text=True,

@@ -239,12 +239,15 @@ file_extensions = [".py", ".js"]   # → config["file_extensions"]
 
 ### Handler result statuses
 
-| Status | Meaning | When to use |
-|--------|---------|-------------|
-| `PASS` | Control satisfied | Positively verified compliance |
-| `FAIL` | Control NOT satisfied | Positively verified non-compliance |
-| `INCONCLUSIVE` | Cannot determine | Let the next handler try |
-| `ERROR` | Handler malfunction | Your handler broke (not the control) |
+| Status | Meaning | Effect on control |
+|--------|---------|-------------------|
+| `PASS` | Control satisfied | Concludes `PASS` if `"pass"` is in the step's effective set; otherwise recorded as evidence |
+| `FAIL` | Control NOT satisfied | Concludes `FAIL` if `"fail"` is in the step's effective set; otherwise recorded as evidence |
+| `WARN` | Evidence read and found insufficient | Concludes `WARN` only when `"fail"` is in the step's effective set; counts as non-compliant |
+| `INCONCLUSIVE` | Cannot determine | Pipeline continues; falls through to `WARN` if no step concludes |
+| `ERROR` | Broken measurement | Pipeline continues with `error_class` set; ends `ERROR` if no later step concludes |
+
+See [How Control Results Are Concluded](../HANDLER_AUTHORING.md#8-how-control-results-are-concluded) for full details and worked examples covering outcomes, ceilings (`existence`, `concludes`, corpus `promotion`), empty scans, `when`-based `N/A` applicability, and read-only audit artifact tools.
 
 ## Entry Point Configuration
 
@@ -300,6 +303,7 @@ The OpenSSF Baseline implementation (`packages/darnit-baseline/`) is the canonic
 
 ## Next Steps
 
+- [Handler Authoring Guide](../HANDLER_AUTHORING.md) -- Writing custom handlers and [how control results are concluded](../HANDLER_AUTHORING.md#8-how-control-results-are-concluded)
 - [CEL Reference](cel-reference.md) — CEL expression syntax and pitfalls
 - [Tutorial: Add a New Control](../tutorials/add-new-control.md) — Step-by-step walkthrough
 - [Tutorial: Create a New Implementation](../tutorials/create-new-implementation.md) — Build a plugin from scratch

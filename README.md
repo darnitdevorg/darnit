@@ -42,7 +42,7 @@ Install the `darnit` command with [`uv`](https://docs.astral.sh/uv/):
 ```bash
 uv tool install git+https://github.com/darnitdevorg/darnit
 
-darnit audit /path/to/repo
+darnit audit /path/to/repo   # development/test run, not a compliance result
 darnit serve      # MCP server mode; OpenSSF Baseline by default
 ```
 
@@ -50,12 +50,12 @@ The package is `darnit-mcp`; the command it installs is `darnit` (there is no
 `darnit-mcp` command). To run darnit without installing it:
 
 ```bash
-uvx --from darnit-mcp darnit audit /path/to/repo                                       # PyPI
-uvx --from "git+https://github.com/darnitdevorg/darnit@v0.1.1" darnit audit /path/to/repo  # a tag
+uvx --from darnit-mcp darnit audit /path/to/repo                                       # PyPI; test run
+uvx --from "git+https://github.com/darnitdevorg/darnit@v0.2.0" darnit audit /path/to/repo  # a tag; test run
 ```
 
-`uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI need a release
-after 0.1.1, the first whose `darnit-mcp` provides the `darnit` command
+`uv tool install darnit-mcp` and `pipx install darnit-mcp` from PyPI work from 0.2.0,
+the first release whose `darnit-mcp` provides the `darnit` command
 ([#621](https://github.com/darnitdevorg/darnit/issues/621)). See
 [`docs/install/from-source.md`](docs/install/from-source.md) for pinning a tag,
 [`docs/install/README.md`](docs/install/README.md) for the other channels and
@@ -75,7 +75,7 @@ git clone https://github.com/darnitdevorg/darnit
 cd darnit
 uv sync
 
-uv run darnit audit /path/to/repo
+uv run darnit audit /path/to/repo                  # test run, not a compliance result
 uv run darnit serve --framework openssf-baseline   # MCP server mode
 ```
 ### Optional: Opengrep for taint analysis
@@ -146,16 +146,16 @@ See [`docs/getting-started/using-skills.md`](docs/getting-started/using-skills.m
 
 ### The CLI: dev + debug scaffolding
 
-`darnit audit`, `darnit run`, and `darnit serve` all exist for a reason, but only `darnit serve` is a product-facing command (the MCP server the skills talk to). The other two are development tools:
+Two surfaces evaluate a project: `darnit serve` (the MCP server the skills talk to) and `darnit harness` (the headless driver for CI and fleets, which dispatches model judgments itself). `darnit audit` and `darnit run` are development and test tools: they run controls without resolving model judgments, so checks that need one stay pending, and their output is labeled `run_mode: deterministic-test`. It is not a compliance result: these commands never report a level as compliant and produce no attestation.
 
 | Command | Intended use | Not for |
 |---------|--------------|---------|
 | `darnit serve` | The MCP server your coding agent connects to. Started automatically by the client's MCP integration. | Direct interactive use. |
-| `darnit audit` | Single-run local check of one repo, without the coding-agent loop. Useful when iterating on framework or TOML controls. | Fleet auditing, remediation-in-conversation, PENDING_LLM handling. |
-| `darnit run` | Batch execution for CI regression / parity testing. | Interactive daily-driver audits. |
-| `darnit harness` | Full audit driver with in-band LLM dispatch and pluggable question resolvers -- the runtime the skills-via-MCP path uses under the hood. Reachable from the CLI for testing the driver itself. | Daily-driver interactive use (invoke via a skill instead). |
+| `darnit harness` | Headless audit driver with in-band LLM dispatch and pluggable question resolvers, for CI and fleets. | Daily-driver interactive use (invoke via a skill instead). |
+| `darnit audit` | Testing handlers, passes, and controls against one repository while iterating on framework or TOML controls. | Evaluating a project: its output is not a compliance result. |
+| `darnit run` | Testing the audit, context, and remediation workflow, e.g. CI regression and parity tests. | Evaluating a project: its output is not a compliance result. |
 
-If you're evaluating darnit and just want to see something happen: `uv run darnit audit /path/to/repo` will print a report. If you're actually using darnit on real projects: install the skills.
+If you're evaluating darnit and just want to see something happen: `uv run darnit audit /path/to/repo` will print a test report, not a compliance result. If you're actually using darnit on real projects: install the skills, or use `darnit harness` in CI.
 
 ### Direction of travel
 
@@ -220,7 +220,7 @@ The project uses a plugin architecture with two main packages:
 
 The `.project.yaml` file is the canonical source of truth for your project's metadata and documentation locations.
 
-**NOTE:** This is a stopgap solution untile CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
+**NOTE:** This is a stopgap solution until CNCF's `.project/` specification is fleshed out a bit more. This `.project.yaml` is based on what has been made available for `.project/` along with additional information for Baseline conformance.
 
 ### Example `.project.yaml`
 
@@ -302,6 +302,8 @@ For implementation-level details (Python control handlers, custom MCP tools, rem
 
 ### Audit Tools
 - `audit_openssf_baseline` - Run compliance audit
+- `list_org_repos` - List repositories in a GitHub org or user account
+- `audit_org` - Audit a single repository from a GitHub org
 - `list_available_checks` - List all available controls
 - `generate_attestation` - Create signed attestation
 
@@ -427,8 +429,9 @@ You can create your own compliance framework by:
 2. **Define your framework in TOML** (`my-framework.toml`):
 
 ```toml
-[framework]
+[metadata]
 name = "my-framework"
+display_name = "My Framework"
 version = "1.0.0"
 
 [mcp]
@@ -442,7 +445,7 @@ description = "Run compliance audit"
 [controls."MY-01.01"]
 name = "MyFirstControl"
 description = "Description of the control"
-level = 1
+tags = { level = 1 }
 ```
 
 3. **Configure Claude Code to use your framework**:
@@ -465,7 +468,6 @@ The MCP server respects these environment variables:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GITHUB_TOKEN` | GitHub API token for repo checks | From `gh auth` |
-| `DARNIT_LOG_LEVEL` | Logging level (DEBUG, INFO, WARN) | INFO |
 
 ### Audit Cache Lifetime
 

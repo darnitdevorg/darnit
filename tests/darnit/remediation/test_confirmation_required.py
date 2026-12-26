@@ -102,6 +102,22 @@ class TestWhen:
         assert result.confirmation_required == "csl_governance_mode"
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_project_yaml_value_does_not_stand_in_for_an_unusable_key(self, tmp_path: Path, dry_run: bool) -> None:
+        executor = RemediationExecutor(
+            local_path=str(tmp_path),
+            owner="example-org",
+            repo="example",
+            templates={"plain": TemplateConfig(content="plain\n")},
+            project_values={"csl_governance_mode": "umbrella"},
+            unconfirmed_keys={"csl_governance_mode"},
+        )
+
+        result = executor.execute("C-1", self._config(), dry_run=dry_run)
+
+        assert result.confirmation_required == "csl_governance_mode"
+        assert list(tmp_path.iterdir()) == []
+
     def test_when_evaluates_against_usable_values(self, tmp_path: Path) -> None:
         executor = _executor(tmp_path, "unused\n", {"csl_governance_mode": "csl"}, {"csl_governance_reference"})
 
@@ -145,6 +161,22 @@ class TestBaselineRemediation:
         assert result["missing_context"] == ["security_contact"]
         assert "confirmation required: security_contact" in result["result"]
         assert "security@stored-only.example.net" not in str(result)
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_unconfirmed_license_type_in_project_yaml_requires_confirmation(
+        self, tmp_path: Path, dry_run: bool
+    ) -> None:
+        from darnit_baseline.remediation.orchestrator import _apply_control_remediation
+
+        repo = tmp_path
+        (repo / ".project").mkdir()
+        (repo / ".project" / "project.yaml").write_text("name: widget\nlicense_type: mit\n", encoding="utf-8")
+
+        result = _apply_control_remediation("OSPS-LE-03.01", str(repo), "example-org", "example", dry_run=dry_run)
+
+        assert result["status"] == "needs_confirmation"
+        assert "confirmation required: license_type" in result["result"]
+        assert not (repo / "LICENSE").exists()
 
     def test_confirmed_security_contact_is_rendered(self, tmp_path: Path) -> None:
         from darnit_baseline.remediation.orchestrator import _apply_control_remediation

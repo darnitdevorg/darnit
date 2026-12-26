@@ -27,6 +27,17 @@ from darnit.sieve.handler_registry import (
     HandlerResultStatus,
 )
 from darnit.sieve.orchestrator import _apply_cel_expr
+from tests.conftest_helpers import stand_in_tool
+
+
+@pytest.fixture(autouse=True)
+def _some_checker(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``some-checker`` program on PATH, outside the audited repository, for the mocked runs to stand for.
+
+    darnit resolves a program before starting it, so a mocked
+    ``subprocess.run`` is reached only for a program that exists.
+    """
+    stand_in_tool(monkeypatch, tmp_path_factory.mktemp("bin"), "some-checker")
 
 
 def _ctx(local_path: Path) -> HandlerContext:

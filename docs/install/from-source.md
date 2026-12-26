@@ -6,7 +6,7 @@ There are two routes: install straight from the git URL with `uv tool install` (
 
 ## One-command setup
 
-`scripts/quickstart.sh` does the steps on this page for you. It checks for git, offers to install uv and zizmor if they are missing, installs darnit with the dependency versions pinned in `uv.lock`, runs an OpenSSF Baseline level 1 audit on a repository, and offers to register the MCP server with Claude Code. It changes nothing in the audited repository.
+`scripts/quickstart.sh` does the steps on this page for you. It checks for git, offers to install uv and zizmor if they are missing, installs darnit with the dependency versions pinned in `uv.lock`, runs an OpenSSF Baseline level 1 test audit on a repository (`darnit audit`, a development/test run, not a compliance result), and offers to register the MCP server with Claude Code. It changes nothing in the audited repository.
 
 From a checkout:
 

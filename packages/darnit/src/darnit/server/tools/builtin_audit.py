@@ -28,6 +28,7 @@ async def builtin_audit(
     host: str | None = None,
     *,
     _framework_name: str = "",
+    _framework_path: Path | None = None,
 ) -> str:
     """Run a compliance audit on a repository.
 
@@ -52,16 +53,18 @@ async def builtin_audit(
 
     from darnit.config import (
         load_controls_from_effective,
+        load_effective_config,
         load_effective_config_by_name,
+        refuse_framework_inside_checkout,
     )
     from darnit.config.operator.loader import OperatorConfigError, resolve_operator_config
-    from darnit.core.discovery import get_implementation
     from darnit.server.factory import registration_scope_warning
     from darnit.sieve.registry import get_control_registry
     from darnit.tools.audit import (
         audit_report_metadata,
         calculate_compliance,
         format_results_markdown,
+        format_results_sarif,
         framework_metadata,
         run_sieve_audit,
     )
@@ -80,7 +83,11 @@ async def builtin_audit(
 
     # Load effective config (framework TOML merged with operator configuration)
     try:
-        config = load_effective_config_by_name(_framework_name, operator=operator_config.config)
+        if _framework_path is not None:
+            refuse_framework_inside_checkout(_framework_path, repo_path)
+            config = load_effective_config(_framework_path, operator=operator_config.config)
+        else:
+            config = load_effective_config_by_name(_framework_name, operator=operator_config.config)
     except Exception as e:
         return f"Error loading framework config '{_framework_name}': {e}"
 
@@ -89,8 +96,6 @@ async def builtin_audit(
         toml_controls = load_controls_from_effective(config)
     except Exception as e:
         return f"Error loading controls: {e}"
-
-    impl = get_implementation(_framework_name)
 
     # Merge Python-defined controls that aren't in TOML
     registry = get_control_registry()
@@ -147,11 +152,13 @@ async def builtin_audit(
     if warning:
         metadata.setdefault("warnings", []).append(warning)
 
-    # Format output
+    framework_info = framework_metadata(
+        _framework_name, source=config._framework_config.metadata if config._framework_config else None
+    )
     if output_format == "json":
         return json_mod.dumps(
             {
-                "metadata": framework_metadata(_framework_name),
+                "metadata": framework_info,
                 **metadata,
                 "summary": summary,
                 "results": results,
@@ -160,10 +167,28 @@ async def builtin_audit(
             default=str,
         )
 
-    # Use implementation display_name for report title
-    report_title = f"{impl.display_name} Audit Report" if impl else "Compliance Audit Report"
+    audited_levels = sorted({r.get("level") for r in results if r.get("level") in (1, 2, 3)})
+    audit_level = audited_levels[-1] if audited_levels else level
+    compliance = calculate_compliance(results, audit_level)
+    if audited_levels:
+        compliance = {lvl: v for lvl, v in compliance.items() if lvl in audited_levels}
 
-    compliance = calculate_compliance(results, level)
+    if output_format == "sarif":
+        return format_results_sarif(
+            owner=owner or "",
+            repo=repo or "",
+            results=results,
+            summary=summary,
+            compliance=compliance,
+            level=audit_level,
+            local_path=str(repo_path),
+            framework_name=_framework_name,
+            framework_info=framework_info,
+        )
+
+    display_name = framework_info["display_name"]
+    report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
+
     return format_results_markdown(
         owner=owner,
         repo=repo,
@@ -174,6 +199,7 @@ async def builtin_audit(
         local_path=str(repo_path),
         report_title=report_title,
         framework_name=_framework_name,
+        framework_info=framework_info,
         audit_metadata=metadata,
         target=target,
     )

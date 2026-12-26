@@ -91,7 +91,8 @@ class ComplianceImplementation(Protocol):
         Example:
             # In openssf-baseline implementation:
             def get_framework_config_path(self) -> Path | None:
-                return Path(__file__).parent.parent.parent / "openssf-baseline.toml"
+                from importlib.resources import files
+                return Path(str(files(__package__) / "openssf-baseline.toml"))
         """
         ...
 
@@ -110,6 +111,17 @@ class ComplianceImplementation(Protocol):
     # def get_context_handlers(self) -> dict[str, Any]: ...
     # def get_remediation_handlers(self) -> dict[str, Any]: ...
     # def get_audit_profiles(self) -> dict[str, Any] | None: ...
+    # def format_sarif(
+    #     self,
+    #     owner: str,
+    #     repo: str,
+    #     local_path: str,
+    #     level: int,
+    #     default_branch: str,
+    #     results: list[dict[str, Any]],
+    #     summary: dict[str, int],
+    #     compliance: dict[int, bool],
+    # ) -> dict[str, Any]: ...
     # -------------------------------------------------------------------------
 
 

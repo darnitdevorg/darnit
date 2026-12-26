@@ -1,4 +1,4 @@
-"""Core data models for the baseline MCP server."""
+"""Core data models for the darnit compliance framework."""
 
 from dataclasses import dataclass, field
 from enum import Enum
@@ -67,7 +67,7 @@ class ExecutionContext:
 
 @dataclass
 class AuditResult:
-    """Complete result structure for baseline audit."""
+    """Complete result structure for a compliance audit."""
 
     owner: str
     repo: str

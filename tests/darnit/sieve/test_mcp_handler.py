@@ -218,6 +218,17 @@ def test_env_curation_drops_credentials(monkeypatch):
     assert "GITHUB_TOKEN" not in env
 
 
+def test_env_passes_the_windows_program_search_backstop(monkeypatch):
+    """An MCP server does not search its current directory for programs either.
+
+    os.environ spells Windows variable names in capitals.
+    """
+    monkeypatch.setenv("NODEFAULTCURRENTDIRECTORYINEXEPATH", "1")
+    monkeypatch.setattr("sys.platform", "win32")
+    env = McpPool.build_child_env(McpServerConfig(command=["true"], env={}))
+    assert env["NODEFAULTCURRENTDIRECTORYINEXEPATH"] == "1"
+
+
 # ---------------------------------------------------------------------------
 # T029: TOML env block substitutes from parent shell
 # ---------------------------------------------------------------------------

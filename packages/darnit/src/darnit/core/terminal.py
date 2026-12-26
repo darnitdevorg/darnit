@@ -9,10 +9,26 @@ while preserving independent input and output handles on the same terminal.
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import TextIO
 
 DEFAULT_TTY_PATH = "/dev/tty"
+WINDOWS_TTY_INPUT_PATH = "CONIN$"
+WINDOWS_TTY_OUTPUT_PATH = "CONOUT$"
+
+
+def default_tty_paths() -> tuple[str, str]:
+    """Return ``(input_path, output_path)`` for the current platform's terminal."""
+    if sys.platform == "win32":
+        return WINDOWS_TTY_INPUT_PATH, WINDOWS_TTY_OUTPUT_PATH
+    return DEFAULT_TTY_PATH, DEFAULT_TTY_PATH
+
+
+def default_tty_label() -> str:
+    """Return a display label for the current platform's default terminal device."""
+    in_path, out_path = default_tty_paths()
+    return in_path if in_path == out_path else f"{in_path}/{out_path}"
 
 
 @dataclass
@@ -42,18 +58,26 @@ class TtyStreams:
 
 
 def open_tty_streams(
-    tty_path: str = DEFAULT_TTY_PATH,
+    tty_path: str | None = None,
     *,
     encoding: str = "utf-8",
 ) -> TtyStreams:
-    """Open separate read-only and write-only text streams on ``tty_path``.
+    """Open separate read-only and write-only text streams on a controlling terminal.
 
-    If opening the output stream fails, the already-opened input stream is
-    closed before the exception propagates.
+    When ``tty_path`` is ``None``, uses the platform default terminal devices
+    (``CONIN$`` / ``CONOUT$`` on Windows, ``/dev/tty`` elsewhere). When
+    ``tty_path`` is provided, both streams open that path. If opening the
+    output stream fails, the already-opened input stream is closed before the
+    exception propagates.
     """
-    tty_in = open(tty_path, encoding=encoding)  # noqa: SIM115
+    if tty_path is None:
+        in_path, out_path = default_tty_paths()
+    else:
+        in_path, out_path = tty_path, tty_path
+
+    tty_in = open(in_path, encoding=encoding)  # noqa: SIM115
     try:
-        tty_out = open(tty_path, "w", buffering=1, encoding=encoding)  # noqa: SIM115
+        tty_out = open(out_path, "w", buffering=1, encoding=encoding)  # noqa: SIM115
     except BaseException:
         try:
             tty_in.close()
@@ -63,4 +87,12 @@ def open_tty_streams(
     return TtyStreams(input=tty_in, output=tty_out)
 
 
-__all__ = ["DEFAULT_TTY_PATH", "TtyStreams", "open_tty_streams"]
+__all__ = [
+    "DEFAULT_TTY_PATH",
+    "WINDOWS_TTY_INPUT_PATH",
+    "WINDOWS_TTY_OUTPUT_PATH",
+    "TtyStreams",
+    "default_tty_label",
+    "default_tty_paths",
+    "open_tty_streams",
+]

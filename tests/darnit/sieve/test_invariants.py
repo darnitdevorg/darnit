@@ -235,11 +235,14 @@ class TestGhCliGracefulDegradation:
 
     @patch("subprocess.run")
     def test_exec_handler_does_not_blame_valid_working_directory_for_command_error(
-        self, mock_run, tmp_path
+        self, mock_run, tmp_path, tmp_path_factory, monkeypatch
     ):
         """A command error with a usable working directory is command-focused."""
         from darnit.sieve.builtin_handlers import exec_handler
+        from tests.conftest_helpers import stand_in_tool
 
+        # The program exists outside the repository; starting it is what fails.
+        stand_in_tool(monkeypatch, tmp_path_factory.mktemp("bin"), "not-executable")
         command = ["not-executable"]
         mock_run.side_effect = PermissionError(13, "Permission denied")
         ctx = HandlerContext(
