@@ -23,6 +23,7 @@ from darnit.config.merger import (
 )
 from darnit.core.action_plan import HarnessState
 from darnit.server.tools.harness_loop import run_next_action_tool, submit_action_result_tool
+from tests.conftest import symlink_or_skip
 
 REGISTERED = "hello"
 
@@ -126,7 +127,7 @@ class TestInsideCheckout:
 
     def test_symlink_outside_to_a_file_inside_is_refused(self, repo: Path, tmp_path: Path) -> None:
         link = tmp_path / "fw-link.toml"
-        link.symlink_to(repo / ".darnit" / "fw.toml")
+        symlink_or_skip(repo / ".darnit" / "fw.toml", link)
 
         with pytest.raises(FrameworkSelectionError):
             refuse_framework_inside_checkout(link, repo)
@@ -217,7 +218,7 @@ class TestOtherEntryPoints:
         from darnit.cli import main
 
         link = tmp_path / "fw-link.toml"
-        link.symlink_to(repo / ".darnit" / "fw.toml")
+        symlink_or_skip(repo / ".darnit" / "fw.toml", link)
 
         assert main(["audit", str(repo), "--framework", str(link)]) == 1
         assert not marker.exists()

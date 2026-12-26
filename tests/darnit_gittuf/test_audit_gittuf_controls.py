@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from tests.conftest import symlink_or_skip
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +92,7 @@ class TestGittufPolicyValid:
         repo = _repo(tmp_path)
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
-        os.symlink(shutil.which("git"), bin_dir / "git")
+        symlink_or_skip(Path(shutil.which("git")), bin_dir / "git")
         monkeypatch.setenv("PATH", str(bin_dir))
 
         result = _audit(repo, "GT-01.02")
