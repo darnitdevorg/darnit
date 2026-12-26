@@ -14,6 +14,7 @@ import os
 import re
 
 from darnit.core.repo_files import open_in_repository
+from darnit.core.utils import repository_glob_pattern
 from darnit.sieve.handler_registry import (
     HandlerContext,
     HandlerResult,
@@ -131,7 +132,7 @@ def ci_config_handler(
     ])
 
     for pattern in ci_patterns:
-        full_pattern = os.path.join(context.local_path, pattern)
+        full_pattern = repository_glob_pattern(context.local_path, pattern)
         matches = glob_module.glob(full_pattern)
         if matches:
             rel_paths = [os.path.relpath(m, context.local_path) for m in matches]

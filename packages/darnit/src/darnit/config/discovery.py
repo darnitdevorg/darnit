@@ -19,6 +19,7 @@ from darnit.config.schema import (
 )
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import open_in_repository
+from darnit.core.utils import repository_glob_pattern
 
 logger = get_logger("config.discovery")
 
@@ -47,7 +48,7 @@ def discover_files(
     for ref_path, patterns in file_locations.items():
         for pattern in patterns:
             if "*" in pattern or "?" in pattern:
-                full_pattern = os.path.join(local_path, pattern)
+                full_pattern = repository_glob_pattern(local_path, pattern)
                 matches = glob_module.glob(full_pattern)
                 exact_matches = [m for m in matches if resolve_case_exact_path(m, local_path)]
                 if exact_matches:
