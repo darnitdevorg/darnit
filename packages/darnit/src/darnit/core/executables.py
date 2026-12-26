@@ -16,7 +16,9 @@ Every program darnit starts goes through :func:`find_executable` (or
   searching. The audited repository is the one the caller passes, and
   every repository recorded in this run (see :func:`distrust_repository`),
   so a lookup that names no repository, such as a ``gh`` API call, is
-  still covered. It is checked three ways, against the repository as
+  still covered. The repository darnit was started in is treated the same
+  (see :func:`_start_repository`), so a lookup made before any repository
+  is recorded is covered too. It is checked three ways, against the repository as
   given and as its real path: as found, with its folder's links resolved,
   and fully resolved. So a link in the repository pointing out, a link
   outside pointing in, and a repository reached through a linked parent
@@ -70,7 +72,8 @@ class ExecutableNotFoundError(FileNotFoundError):
         self.refused = tuple(refused)
         if self.refused:
             message = (
-                f"{program} was found only inside the audited repository, which is not trusted "
+                f"{program} was found only inside the audited repository or the one darnit was started in, "
+                f"which is not trusted "
                 f"({', '.join(self.refused)}); install {program} outside the repository"
             )
         else:
@@ -134,6 +137,35 @@ def distrust_repository(repo_root: str | os.PathLike[str]) -> None:
         _distrusted.set(recorded + added)
 
 
+def _start_repository() -> str | None:
+    """The git repository containing the current directory, or ``None`` if there is none to refuse.
+
+    darnit is often started from inside a checkout, and some lookups run
+    before any repository is recorded (organization-level ``gh`` calls). It is
+    found by looking for ``.git``, not by running ``git``, which would itself
+    be such a lookup. Two repositories are not refused:
+
+    * the one darnit itself runs from (``uv run --directory``): its code is
+      already trusted, and its ``.venv`` holds the tools installed with it;
+    * one that contains the user's home folder (a home folder kept in git):
+      most programs a user installs are below it.
+    """
+    try:
+        directory = os.getcwd()
+    except OSError:  # the current directory was deleted
+        return None
+    while not os.path.lexists(os.path.join(directory, ".git")):
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
+    root = os.path.normcase(os.path.realpath(directory))
+    for own in (sys.prefix, __file__, os.path.expanduser("~")):
+        if _is_within(os.path.normcase(os.path.realpath(own)), root):
+            return None
+    return directory
+
+
 class _Search:
     """One lookup: the match, and what was refused on the way (never shared between lookups)."""
 
@@ -142,6 +174,9 @@ class _Search:
             distrust_repository(repo_root)
         roots = _root_forms(repo_root) if repo_root is not None else []
         roots += [root for root in _distrusted.get() if root not in roots]
+        start = _start_repository()
+        if start is not None:
+            roots += [root for root in _root_forms(start) if root not in roots]
         self.roots = roots
         self.refused: list[str] = []
 
@@ -165,13 +200,16 @@ class _Search:
         return None
 
     def accept(self, candidate: str) -> bool:
-        """Whether ``candidate`` may be started: anything inside the audited repository is refused."""
+        """Whether ``candidate`` may be started: anything inside a repository in ``roots`` is refused."""
         shown = self._inside(candidate)
         if shown is None:
             return True
         if shown not in self.refused:  # PATH can list the same folder twice
             self.refused.append(shown)
-        logger.warning("Not using %s: it is inside the audited repository, which is not trusted", shown)
+        logger.warning(
+            "Not using %s: it is inside the audited repository or the one darnit was started in, which is not trusted",
+            shown,
+        )
         return False
 
 
@@ -220,7 +258,8 @@ def find_executable(
     """Return an absolute path for program ``name``, or ``None``.
 
     ``repo_root`` is the audited repository: nothing inside it, or inside
-    any repository passed to :func:`distrust_repository`, is returned.
+    any repository passed to :func:`distrust_repository` or the one darnit
+    was started in, is returned.
     ``path`` is the search path to use (default: ``PATH`` of this process);
     pass the ``PATH`` of the environment the program will run with when it
     differs. ``allow_scripts`` also accepts ``.com``/``.bat``/``.cmd`` on

@@ -2384,7 +2384,8 @@ The audited repository MUST NOT supply a program that darnit runs. darnit usuall
 
 - Only absolute `PATH` entries are searched; empty, `.`, and relative entries are ignored, and a program name containing a path separator or a drive is refused unless it is absolute. An exec step's program is resolved after variable substitution, against the `PATH` of the environment it runs with.
 - A match inside the audited repository is not used, and the search continues. It is inside if, against the repository path as given or its real path, it lies inside as found, with its folder's links resolved, or fully resolved: a link or junction in the repository pointing out, one outside pointing in, and a repository reached through a linked parent folder are all inside. When nothing else is found the program is missing (`missing_tool` for an exec step), and the message names the refused path relative to the repository. A tool installed only inside the repository, for example in its `.venv`, is therefore not used.
-- The audited repository is the one a lookup names and every repository recorded in the same run (every audit, through `run_sieve_audit`; claim confirmation; the CLI's repository argument; an MCP tool's `local_path`; any repository a lookup has named), so a lookup that names none, such as a `gh` API call, applies the same rule. A run is one CLI command or one MCP tool call; a record never outlives it. A lookup that names no repository, made before any repository is recorded (for example an organization-level `gh` call), has nothing to compare against.
+- The audited repository is the one a lookup names and every repository recorded in the same run (every audit, through `run_sieve_audit`; claim confirmation; the CLI's repository argument; an MCP tool's `local_path`; any repository a lookup has named), so a lookup that names none, such as a `gh` API call, applies the same rule. A run is one CLI command or one MCP tool call; a record never outlives it.
+- The git repository containing the current directory (the nearest folder at or above it with a `.git` entry, found without running `git`) is treated like the audited repository in every lookup, whether or not another repository is recorded. This covers lookups made before any repository is recorded, for example an organization-level `gh` call. Two are excepted: a repository darnit itself runs from (for example `uv run --directory`), and one that contains the user's home folder. The exceptions do not apply to a repository that is named or recorded as audited.
 - On Windows the CLIs also set `NoDefaultCurrentDirectoryInExePath`, and MCP servers inherit it; this is a backstop, not the rule.
 - The program is started by its absolute path, so the operating system does no search of its own.
 - On Windows only `.exe` programs are started. MCP server commands, which come only from operator configuration, may also be `.com`, `.bat`, or `.cmd`.
@@ -2401,6 +2402,10 @@ The audited repository MUST NOT supply a program that darnit runs. darnit usuall
 #### Scenario: PATH entry pointing into the audited repository
 - **WHEN** a `PATH` entry is the audited repository, which contains `gh.exe`, and darnit makes a GitHub API call through `gh`
 - **THEN** the `gh` started MUST come from a `PATH` entry outside the repository, and the repository's `gh.exe` MUST NOT run
+
+#### Scenario: darnit started inside a repository it is not auditing
+- **WHEN** darnit is started inside a git repository that is an absolute `PATH` entry and contains a `gh` program, and an organization audit calls `gh` before any repository is recorded
+- **THEN** the `gh` started MUST come from a `PATH` entry outside that repository, and the same MUST hold after a cloned repository is recorded
 
 ## 15. Remediation Safety
 
