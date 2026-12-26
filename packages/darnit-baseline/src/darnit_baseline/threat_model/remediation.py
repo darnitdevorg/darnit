@@ -30,7 +30,7 @@ from darnit.sieve.handler_registry import (
 from .discovery_models import CandidateFinding, FileScanStats, FindingGroup
 from .grouping import group_by_cli_family, group_by_query_id
 from .ranking import apply_cap, assign_stride_for_cli_families
-from .renderers.common import GeneratorOptions, severity_band
+from .renderers.common import VERIFICATION_PROMPT_OPEN, GeneratorOptions, severity_band
 from .renderers.data_flow import render_data_flow
 from .renderers.group_file import render_group_file
 from .renderers.raw_json import render_raw_json
@@ -346,6 +346,19 @@ def _tracked(local_path: str, relative: str) -> bool:
     return result.returncode == 0
 
 
+def _darnit_summary(tree_path: str, relative: str) -> bool:
+    """The file at ``relative`` exists and carries darnit's verification prompt block.
+
+    Only the summary carries a marker, so a summary written by darnit is
+    what shows that the files next to it are darnit's too (#1367).
+    """
+    try:
+        with open(os.path.join(tree_path, relative), encoding="utf-8", errors="replace") as f:
+            return VERIFICATION_PROMPT_OPEN in f.read()
+    except OSError:
+        return False
+
+
 def planned_file_change(
     local_path: str,
     relative: str,
@@ -639,8 +652,16 @@ def generate_threat_model_handler(
 
     if refused := outside(list(contents)):
         return refused
+    # A file next to the summary is replaced only when the summary already
+    # there was written by darnit; otherwise an existing one is someone
+    # else's and is left alone (#1367). Read through ``tree_path`` so a
+    # preview and the apply see the same files.
+    replace_siblings = _darnit_summary(tree_path, path)
     changes = [
-        planned_file_change(checkout_path, rel, text, overwrite, read_path=tree_path) for rel, text in contents.items()
+        FileChange(path=rel, action="none", reason="already_exists")
+        if rel != path and not replace_siblings and os.path.lexists(os.path.join(tree_path, rel))
+        else planned_file_change(checkout_path, rel, text, overwrite, read_path=tree_path)
+        for rel, text in contents.items()
     ]
 
     # The generator only sets stale flags in the reviewers' sidecar; it is
