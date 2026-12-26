@@ -392,6 +392,69 @@ jobs:
           )
           PY
 
+  implementation_guide_plugin_smoke:
+    # Build and install the worked example from docs/IMPLEMENTATION_GUIDE.md
+    # as wheels in a clean environment, as a plugin author would.
+    name: Implementation guide plugin build (darnit-hello)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+
+      - name: Build framework and documented plugin wheels
+        run: |
+          uv build --wheel --package darnit-core --out-dir "$RUNNER_TEMP/plugin-dist"
+          uv build --wheel --package darnit-hello --out-dir "$RUNNER_TEMP/plugin-dist"
+
+      - name: Install wheels into a clean environment
+        run: |
+          python -m venv "$RUNNER_TEMP/plugin-venv"
+          "$RUNNER_TEMP/plugin-venv/bin/python" -m pip install \
+            "$RUNNER_TEMP"/plugin-dist/darnit_core-*.whl \
+            "$RUNNER_TEMP"/plugin-dist/darnit_hello-*.whl
+
+      - name: Smoke-test the installed implementation and framework entry points
+        run: |
+          "$RUNNER_TEMP/plugin-venv/bin/python" - <<'PY'
+          from importlib.metadata import entry_points
+
+          from darnit.core.plugin import ComplianceImplementation
+
+          implementation = next(
+              ep for ep in entry_points(group="darnit.implementations")
+              if ep.name == "hello"
+          ).load()()
+          framework = next(
+              ep for ep in entry_points(group="darnit.frameworks")
+              if ep.name == "hello"
+          ).load()()
+
+          assert isinstance(implementation, ComplianceImplementation)
+          assert implementation.name == "hello"
+          assert implementation.get_framework_config_path().is_file()
+          assert framework == implementation.get_framework_config_path()
+          print(f"Installed darnit-hello {implementation.version}: {framework}")
+          PY
+
+          "$RUNNER_TEMP/plugin-venv/bin/darnit" list 2>&1 | tee "$RUNNER_TEMP/plugin-list.txt"
+          grep -q "hello" "$RUNNER_TEMP/plugin-list.txt"
+          mkdir "$RUNNER_TEMP/plugin-repo"
+          "$RUNNER_TEMP/plugin-venv/bin/darnit" plan \
+            --framework hello "$RUNNER_TEMP/plugin-repo" \
+            2>&1 | tee "$RUNNER_TEMP/plugin-plan.txt"
+          grep -q "HELLO-01.01" "$RUNNER_TEMP/plugin-plan.txt"
+
   # Every other job installs with `uv sync`, which uses uv.lock and the dev
   # group. This one installs the built wheels with pip and a fresh, unlocked
   # dependency resolve, as a `pip install darnit-mcp` user does, and runs one
