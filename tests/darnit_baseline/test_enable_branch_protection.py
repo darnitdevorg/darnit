@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,11 @@ from darnit_baseline.tools import enable_branch_protection
 from tests.darnit.remediation.platform.conftest import PLATFORM_FIXTURES, REPO_PATH, SimulatedGitHub
 
 PROTECTION = f"{REPO_PATH}/branches/main/protection"
+
+
+@pytest.fixture(autouse=True)
+def _git_repo(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
 
 
 @pytest.fixture()

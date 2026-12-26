@@ -6,7 +6,9 @@ features for batched AskUserQuestion-based data gathering.
 """
 
 import json
+import os
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -59,6 +61,18 @@ def _parse_json_from_result(result: str) -> dict:
     """Strip directive prefix/footer and parse JSON from get_pending_data result."""
     # The directive prefix ends with "---\n", JSON starts after that
     return json.loads(result.split("\n---\n", 1)[-1])
+
+
+@pytest.fixture(autouse=True)
+def _accept_synthetic_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    def validate(local_path: str) -> tuple[str, str | None]:
+        return os.path.abspath(local_path), None
+
+    monkeypatch.setattr("darnit_baseline.tools.validate_local_path", validate)
+
+
+def _git_repo(path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
 
 
 class TestGetPendingContextPagination:
@@ -726,6 +740,7 @@ class TestConfirmProjectDataNextStep:
     ],
 )
 def test_pending_questions_use_completed_audit(results, expected_keys, tmp_path):
+    _git_repo(tmp_path)
     pending = _make_pending(2)
     with (
         patch("darnit.config.context_storage.get_pending_context", return_value=pending),
@@ -747,6 +762,7 @@ def test_pending_questions_use_completed_audit(results, expected_keys, tmp_path)
 
 
 def test_missing_audit_keeps_pending_questions(tmp_path):
+    _git_repo(tmp_path)
     with (
         patch("darnit.config.context_storage.get_pending_context", return_value=_make_pending(2)),
         patch("darnit.tools.audit.read_full_audit_cache", return_value=None),
@@ -758,6 +774,7 @@ def test_missing_audit_keeps_pending_questions(tmp_path):
 
 
 def test_shared_question_stays_when_one_control_needs_an_answer(tmp_path):
+    _git_repo(tmp_path)
     pending = _make_pending(1)
     pending[0].control_ids = ["CTRL-01", "CTRL-02"]
     with (
