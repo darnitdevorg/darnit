@@ -200,7 +200,7 @@ def _parse_pyproject_toml(repo_path: str, declared: set[str]) -> None:
             continue
 
         try:
-            data = tomllib.loads(content)
+            data = tomllib.loads(content.removeprefix("\ufeff"))
         except tomllib.TOMLDecodeError as e:
             logger.debug("could not parse %s: %s", path, e)
             continue

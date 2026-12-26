@@ -179,6 +179,12 @@ known-third-party = ["django"]
         _parse_pyproject_toml(str(tmp_path), declared)
         assert declared == {"fastapi"}
 
+    def test_parses_pyproject_with_utf8_bom(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["redis>=5"]\n', encoding="utf-8-sig")
+        declared: set[str] = set()
+        _parse_pyproject_toml(str(tmp_path), declared)
+        assert declared == {"redis"}
+
     def test_invalid_pyproject_does_not_stop_the_others(self, tmp_path: Path) -> None:
         (tmp_path / "pyproject.toml").write_text("dependencies = [", encoding="utf-8")
         nested = tmp_path / "service"
