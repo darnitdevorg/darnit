@@ -25,8 +25,9 @@ import logging
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, Literal
 
 from darnit.core.env_subst import substitute_dollar_vars
 from darnit.core.error_class import ErrorClass
@@ -280,18 +281,60 @@ def _walk_depth_limited(root: str, max_depth: int):
             yield os.path.join(dirpath, d), depth + 1
 
 
-def _skip_outside(paths: list[str], context: HandlerContext, skipped: list[str]) -> list[str]:
-    """``paths`` that resolve inside the repository; the others' entries are added to ``skipped``.
+def resolve_repo_files(
+    paths: Iterable[str],
+    context: HandlerContext,
+    *,
+    existence_check: Literal["exists", "isfile", "lexists", "none"] = "none",
+    case_exact: bool = False,
+    case_before_containment: bool = False,
+    dedupe: bool = False,
+    dedupe_before_containment: bool = False,
+    seen_file_ids: set[tuple[int, int] | str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Keep resolved paths inside the repository and collect escaping entries.
 
-    framework-design.md 3.0.4: a path that resolves outside the audited
-    repository is never read and never counts as present.
+    ``existence_check`` may be ``exists``, ``isfile``, ``lexists``, or ``none``.
+    Ordering flags retain the legacy case-check and identity-deduplication
+    semantics of the handlers using this shared containment boundary.
     """
     inside = []
+    skipped: list[str] = []
+    seen = seen_file_ids if seen_file_ids is not None else set()
     for path in paths:
+        if existence_check == "exists" and not os.path.exists(path):
+            continue
+        if existence_check == "isfile" and not os.path.isfile(path):
+            continue
+        if existence_check == "lexists" and not os.path.lexists(path):
+            continue
+        if case_exact and case_before_containment and not resolve_case_exact_path(path, context.local_path):
+            continue
+        if dedupe and dedupe_before_containment:
+            file_id = get_file_identity(path)
+            if file_id in seen:
+                continue
+            seen.add(file_id)
         if within_repository(context.local_path, path):
+            if case_exact and not case_before_containment and not resolve_case_exact_path(path, context.local_path):
+                continue
+            if dedupe and not dedupe_before_containment:
+                file_id = get_file_identity(path)
+                if file_id in seen:
+                    continue
+                seen.add(file_id)
             inside.append(path)
             continue
         entry = escaping_entry(context.local_path, path)
+        if entry not in skipped:
+            skipped.append(entry)
+    return inside, skipped
+
+
+def _skip_outside(paths: list[str], context: HandlerContext, skipped: list[str]) -> list[str]:
+    """Compatibility wrapper for callers that only need containment filtering."""
+    inside, outside = resolve_repo_files(paths, context)
+    for entry in outside:
         if entry not in skipped:
             skipped.append(entry)
     return inside
@@ -308,10 +351,11 @@ def _find_in_dir(dirpath: str, pattern: str, context: HandlerContext, skipped: l
     rel_dir = os.path.relpath(dirpath, context.local_path)
     candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
     candidate = os.path.join(context.local_path, candidate_rel)
-    if not os.path.exists(candidate) or not _skip_outside([candidate], context, skipped):
-        return None
-    exact = resolve_case_exact_path(candidate_rel, context.local_path)
-    return exact if exact and os.path.exists(exact) else None
+    inside, outside = resolve_repo_files([candidate], context, existence_check="exists", case_exact=True)
+    for entry in outside:
+        if entry not in skipped:
+            skipped.append(entry)
+    return inside[0] if inside else None
 
 
 def _depth_match(
@@ -364,8 +408,15 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
 
             # sorted() so "first match wins" is stable across filesystems.
             # Determinism Tier 1 (#418).
-            matches = _skip_outside(sorted(glob.glob(os.path.join(context.local_path, pattern))), context, skipped)
-            exact_matches = [m for m in matches if resolve_case_exact_path(m, context.local_path)]
+            exact_matches, outside = resolve_repo_files(
+                sorted(glob.glob(os.path.join(context.local_path, pattern))),
+                context,
+                existence_check="exists",
+                case_exact=True,
+            )
+            for entry in outside:
+                if entry not in skipped:
+                    skipped.append(entry)
             if exact_matches:
                 found = exact_matches[0]
                 rel_path = os.path.relpath(found, context.local_path).replace(os.sep, "/")
@@ -388,10 +439,17 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
                 return _depth_match(exact, files, max_depth, context, skipped)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
-            if os.path.exists(cand) and not _skip_outside([cand], context, skipped):
-                continue
-            exact = resolve_case_exact_path(pattern, context.local_path)
-            if exact and os.path.exists(exact) and _skip_outside([exact], context, skipped):
+            exact_matches, outside = resolve_repo_files(
+                [cand],
+                context,
+                existence_check="exists",
+                case_exact=True,
+            )
+            for entry in outside:
+                if entry not in skipped:
+                    skipped.append(entry)
+            if exact_matches:
+                exact = exact_matches[0]
                 rel_path = os.path.relpath(exact, context.local_path).replace(os.sep, "/")
                 return _record_skipped(
                     HandlerResult(
@@ -930,10 +988,7 @@ def regex_handler(config: dict[str, Any], context: HandlerContext) -> HandlerRes
         return _regex_exclude_evidence(exclude_files, context, max_depth)
 
     # --- Resolve file list ---
-    skipped: list[str] = []
-    file_paths = _resolve_regex_files(config, context, max_depth)
-    if file_paths is not None:
-        file_paths = _skip_outside(file_paths, context, skipped) or None
+    file_paths, skipped = _resolve_regex_files(config, context, max_depth)
     if file_paths is None:
         # Error result already determined
         return _record_skipped(_regex_no_files_result(config, context), skipped)
@@ -977,13 +1032,28 @@ def _regex_exclude_evidence(
     import glob as globmod
 
     found: list[str] = []
+    skipped: list[str] = []
+    seen_ids: set[tuple[int, int] | str] = set()
     for pattern in exclude_globs:
         if "*" in pattern or "?" in pattern:
             matches = globmod.glob(
                 os.path.join(context.local_path, pattern),
                 recursive=True,
             )
-            found.extend(m for m in matches if resolve_case_exact_path(m, context.local_path))
+            inside, outside = resolve_repo_files(
+                matches,
+                context,
+                existence_check="exists",
+                case_exact=True,
+                case_before_containment=True,
+                dedupe=True,
+                dedupe_before_containment=True,
+                seen_file_ids=seen_ids,
+            )
+            found.extend(inside)
+            for entry in outside:
+                if entry not in skipped:
+                    skipped.append(entry)
         elif max_depth > 0:
             # Depth-limited walk for plain filenames (no wildcards).
             # dirs.clear() at the boundary depth means directory entries AT
@@ -993,31 +1063,34 @@ def _regex_exclude_evidence(
                 rel_dir = os.path.relpath(dirpath, context.local_path)
                 candidate_rel = pattern if rel_dir == "." else os.path.join(rel_dir, pattern)
                 cand = os.path.join(context.local_path, candidate_rel)
-                if not os.path.exists(cand):
-                    continue
-                if not within_repository(
-                    context.local_path, cand
-                ) or resolve_case_exact_path(candidate_rel, context.local_path):
-                    found.append(cand)
+                inside, outside = resolve_repo_files(
+                    [cand],
+                    context,
+                    existence_check="exists",
+                    case_exact=True,
+                    dedupe=True,
+                    dedupe_before_containment=True,
+                    seen_file_ids=seen_ids,
+                )
+                found.extend(inside)
+                for entry in outside:
+                    if entry not in skipped:
+                        skipped.append(entry)
         else:
             cand = os.path.join(context.local_path, pattern) if not os.path.isabs(pattern) else pattern
-            if os.path.exists(cand) and (
-                not within_repository(context.local_path, cand)
-                or resolve_case_exact_path(pattern, context.local_path)
-            ):
-                found.append(cand)
-
-    deduped_found: list[str] = []
-    seen_ids: set[tuple[int, int] | str] = set()
-    for f in found:
-        fid = get_file_identity(f)
-        if fid not in seen_ids:
-            seen_ids.add(fid)
-            deduped_found.append(f)
-    found = deduped_found
-
-    skipped: list[str] = []
-    found = _skip_outside(found, context, skipped)
+            inside, outside = resolve_repo_files(
+                [cand],
+                context,
+                existence_check="exists",
+                case_exact=True,
+                dedupe=True,
+                dedupe_before_containment=True,
+                seen_file_ids=seen_ids,
+            )
+            found.extend(inside)
+            for entry in outside:
+                if entry not in skipped:
+                    skipped.append(entry)
     rel_paths = [os.path.relpath(f, context.local_path).replace(os.sep, "/") for f in found[:10]]
     evidence: dict[str, Any] = {
         "exclude_globs": exclude_globs,
@@ -1048,10 +1121,10 @@ def _resolve_regex_files(
     config: dict[str, Any],
     context: HandlerContext,
     max_depth: int = 0,
-) -> list[str] | None:
+) -> tuple[list[str] | None, list[str]]:
     """Resolve the list of absolute file paths to search.
 
-    Returns a list of absolute paths, or None if no files could be resolved.
+    Returns contained absolute paths (or None) and escaping repository entries.
 
     When ``max_depth > 0``, plain filename entries in ``files`` (those without
     ``*`` or ``?``) are resolved with a depth-bounded walk via
@@ -1064,8 +1137,7 @@ def _resolve_regex_files(
     # Multi-file format: files = ["README.md", "*.yml"]
     files_list = config.get("files", [])
     if files_list:
-        resolved: list[str] = []
-        seen_file_ids: set[tuple[int, int] | str] = set()
+        candidates: list[str] = []
         for file_pattern in files_list:
             if "*" in file_pattern or "?" in file_pattern:
                 # Glob patterns: always use glob.glob; max_depth does not apply.
@@ -1077,16 +1149,7 @@ def _resolve_regex_files(
                         recursive=True,
                     )
                 )
-                for m in matches:
-                    if not os.path.isfile(m):
-                        continue
-                    if not within_repository(context.local_path, m):
-                        resolved.append(m)
-                    elif resolve_case_exact_path(m, context.local_path):
-                        fid = get_file_identity(m)
-                        if fid not in seen_file_ids:
-                            seen_file_ids.add(fid)
-                            resolved.append(m)
+                candidates.extend(matches)
             elif max_depth > 0:
                 # Depth-limited walk for plain filenames (no wildcards).
                 # Only files are collected; dirs.clear() at the depth boundary
@@ -1095,44 +1158,32 @@ def _resolve_regex_files(
                     rel_dir = os.path.relpath(dirpath, context.local_path)
                     candidate_rel = file_pattern if rel_dir == "." else os.path.join(rel_dir, file_pattern)
                     cand = os.path.join(context.local_path, candidate_rel)
-                    if not os.path.isfile(cand):
-                        continue
-                    if not within_repository(context.local_path, cand):
-                        resolved.append(cand)
-                    elif resolve_case_exact_path(candidate_rel, context.local_path):
-                        fid = get_file_identity(cand)
-                        if fid not in seen_file_ids:
-                            seen_file_ids.add(fid)
-                            resolved.append(cand)
+                    candidates.append(cand)
             else:
                 cand = os.path.join(context.local_path, file_pattern) if not os.path.isabs(file_pattern) else file_pattern
-                if os.path.isfile(cand):
-                    if not within_repository(context.local_path, cand):
-                        resolved.append(cand)
-                    elif resolve_case_exact_path(file_pattern, context.local_path):
-                        fid = get_file_identity(cand)
-                        if fid not in seen_file_ids:
-                            seen_file_ids.add(fid)
-                            resolved.append(cand)
-        return resolved if resolved else None
+                candidates.append(cand)
+        resolved, skipped = resolve_repo_files(
+            candidates,
+            context,
+            existence_check="isfile",
+            case_exact=True,
+            dedupe=True,
+        )
+        return resolved or None, skipped
 
     # Legacy singular format: file = "README.md" or file = "$FOUND_FILE"
     file_path = config.get("file", "")
     if not file_path:
-        return None
+        return None, []
 
     if file_path == "$FOUND_FILE":
         file_path = context.gathered_evidence.get("found_file", "")
         if not file_path:
-            return None
+            return None, []
 
     cand = os.path.join(context.local_path, file_path) if not os.path.isabs(file_path) else file_path
-    if os.path.isfile(cand):
-        if not within_repository(context.local_path, cand):
-            return [cand]
-        if resolve_case_exact_path(file_path, context.local_path):
-            return [cand]
-    return None
+    resolved, skipped = resolve_repo_files([cand], context, existence_check="isfile", case_exact=True)
+    return resolved or None, skipped
 
 
 def _regex_no_files_result(
@@ -1362,10 +1413,19 @@ def llm_eval_handler(config: dict[str, Any], context: HandlerContext) -> Handler
         if not resolved or len(file_contents) >= 5:
             return
         cand = os.path.join(context.local_path, resolved) if not os.path.isabs(resolved) else resolved
-        if not os.path.lexists(cand) or not _skip_outside([cand], context, skipped):
+        inside, outside = resolve_repo_files(
+            [cand],
+            context,
+            existence_check="lexists",
+            case_exact=True,
+        )
+        for entry in outside:
+            if entry not in skipped:
+                skipped.append(entry)
+        if not inside:
             return
-        full = resolve_case_exact_path(resolved, context.local_path)
-        if not full or not os.path.isfile(full):
+        full = inside[0]
+        if not os.path.isfile(full):
             return
         file_id = get_file_identity(full)
         if file_id in seen_file_ids:

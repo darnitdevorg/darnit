@@ -895,11 +895,29 @@ class TestRegexHandler:
         f = tmp_path / "SECURITY.md"
         f.write_text("security content")
 
-        resolved = _resolve_regex_files(
+        resolved, skipped = _resolve_regex_files(
             {"files": ["SECURITY.md", "SECURITY.md"]},
             HandlerContext(local_path=str(tmp_path)),
         )
         assert resolved == [str(f)]
+        assert skipped == []
+
+    def test_resolve_regex_files_separates_outside_paths(self, tmp_path):
+        """The resolver never returns an existing path outside the repository."""
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        inside = repo / "README.md"
+        inside.write_text("inside")
+        outside = tmp_path / "outside.md"
+        outside.write_text("outside")
+
+        resolved, skipped = _resolve_regex_files(
+            {"files": [str(outside), "README.md"]},
+            HandlerContext(local_path=str(repo)),
+        )
+
+        assert resolved == [str(inside)]
+        assert skipped == [str(outside)]
 
     def test_regex_exclude_max_depth_slash_containing_entry(self, tmp_path, ctx):
         """Exclude mode with slash-containing entry and max_depth finds candidate (fixes #645)."""

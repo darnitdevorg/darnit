@@ -22,6 +22,7 @@ from darnit.core.repo_files import (
     within_repository,
 )
 from darnit.sieve.builtin_handlers import (
+    _resolve_regex_files,
     file_create_handler,
     file_exists_handler,
     llm_eval_handler,
@@ -141,6 +142,12 @@ class TestFileExists:
 
 
 class TestRegex:
+    def test_resolver_returns_only_contained_paths_and_separate_skips(self, ctx: HandlerContext, repo: Path) -> None:
+        resolved, skipped = _resolve_regex_files({"files": ["SECURITY.md", "README.md"]}, ctx)
+
+        assert resolved == [str(repo / "README.md")]
+        assert skipped == ["SECURITY.md"]
+
     def test_link_outside_is_not_read(self, ctx: HandlerContext) -> None:
         result = regex_handler({"files": ["SECURITY.md"], "pattern": r"Report to \S+"}, ctx)
         assert result.status == HandlerResultStatus.INCONCLUSIVE
