@@ -32,7 +32,7 @@ from darnit.core.env_subst import substitute_dollar_vars
 from darnit.core.error_class import ErrorClass
 from darnit.core.executables import ExecutableNotFoundError, program_argv
 from darnit.core.repo_files import escaping_entry, open_in_repository, within_repository
-from darnit.core.utils import get_file_identity, resolve_case_exact_path
+from darnit.core.utils import get_file_identity, repository_glob_pattern, resolve_case_exact_path
 
 from .handler_registry import (
     HandlerContext,
@@ -364,7 +364,7 @@ def file_exists_handler(config: dict[str, Any], context: HandlerContext) -> Hand
 
             # sorted() so "first match wins" is stable across filesystems.
             # Determinism Tier 1 (#418).
-            matches = _skip_outside(sorted(glob.glob(os.path.join(context.local_path, pattern))), context, skipped)
+            matches = _skip_outside(sorted(glob.glob(repository_glob_pattern(context.local_path, pattern))), context, skipped)
             exact_matches = [m for m in matches if resolve_case_exact_path(m, context.local_path)]
             if exact_matches:
                 found = exact_matches[0]
@@ -980,7 +980,7 @@ def _regex_exclude_evidence(
     for pattern in exclude_globs:
         if "*" in pattern or "?" in pattern:
             matches = globmod.glob(
-                os.path.join(context.local_path, pattern),
+                repository_glob_pattern(context.local_path, pattern),
                 recursive=True,
             )
             found.extend(m for m in matches if resolve_case_exact_path(m, context.local_path))
@@ -1073,7 +1073,7 @@ def _resolve_regex_files(
                 # Determinism Tier 1 (#418).
                 matches = sorted(
                     globmod.glob(
-                        os.path.join(context.local_path, file_pattern),
+                        repository_glob_pattern(context.local_path, file_pattern),
                         recursive=True,
                     )
                 )
@@ -1473,7 +1473,7 @@ def llm_extract_handler(config: dict[str, Any], context: HandlerContext) -> Hand
     seen_file_ids: set[tuple[int, int] | str] = set()
     for pattern in globs[:5]:  # cap breadth
         matches = globmod.glob(
-            os.path.join(context.local_path, pattern),
+            repository_glob_pattern(context.local_path, pattern),
             recursive=True,
         )
         for m in _skip_outside(matches, context, skipped)[:5]:  # cap depth per glob
@@ -1826,7 +1826,7 @@ def yaml_inject_handler(config: dict[str, Any], context: HandlerContext) -> Hand
             message="yaml_inject requires 'files' and 'key' config fields",
         )
 
-    pattern = os.path.join(_effective_tree(context), files_pattern)
+    pattern = repository_glob_pattern(_effective_tree(context), files_pattern)
     matched_files = sorted(glob_mod.glob(pattern))
     if not matched_files:
         return HandlerResult(

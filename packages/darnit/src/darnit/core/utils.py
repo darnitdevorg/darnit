@@ -645,10 +645,15 @@ def detect_owner_repo(
 def file_exists(local_path: str, *patterns: str) -> bool:
     """Check if any file matching the patterns exists inside the repository (framework-design.md 3.0.4)."""
     for pattern in patterns:
-        matches = glob_module.glob(os.path.join(local_path, pattern), recursive=True)
+        matches = glob_module.glob(repository_glob_pattern(local_path, pattern), recursive=True)
         if any(within_repository(local_path, m) for m in matches):
             return True
     return False
+
+
+def repository_glob_pattern(local_path: str, pattern: str) -> str:
+    """Join a repository path and glob while treating the repository path literally."""
+    return os.path.join(glob_module.escape(local_path), pattern)
 
 
 def read_file(local_path: str, filename: str) -> str | None:

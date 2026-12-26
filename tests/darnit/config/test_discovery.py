@@ -89,6 +89,19 @@ class TestDiscoverFiles:
 
         assert "security.policy" in result
 
+    def test_glob_pattern_matches_when_repository_path_contains_brackets(self, temp_dir):
+        repo = temp_dir / "repo[brackets]"
+        docs = repo / "docs"
+        docs.mkdir(parents=True)
+        (docs / "security.md").write_text("# Security")
+
+        result = discover_files(
+            str(repo),
+            {"security.policy": ["docs/*.md"]},
+        )
+
+        assert result == {"security.policy": os.path.normpath("docs/security.md")}
+
     def test_case_mismatch_not_discovered(self, temp_dir):
         from darnit.core.utils import clear_dir_entries_cache
 

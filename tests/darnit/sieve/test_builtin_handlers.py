@@ -602,6 +602,29 @@ class TestRegexHandler:
         assert result.status == HandlerResultStatus.PASS
         assert result.evidence["any_match"] is True
 
+    def test_glob_matches_when_repository_path_contains_brackets(self, tmp_path):
+        repo = tmp_path / "repo[brackets]"
+        workflows = repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text("runs-on: ubuntu-latest")
+        context = HandlerContext(
+            local_path=str(repo),
+            owner="testorg",
+            repo="testrepo",
+            default_branch="main",
+            control_id="TEST-01",
+        )
+
+        result = regex_handler(
+            {
+                "files": [".github/workflows/*.yml"],
+                "pattern": {"patterns": {"runner": "runs-on"}},
+            },
+            context,
+        )
+
+        assert result.status == HandlerResultStatus.PASS
+
     def test_inconclusive_when_pattern_not_found(self, tmp_path, ctx):
         """Feature 041 (FR-004): a miss is inconclusive unless fail_on_miss."""
         (tmp_path / "SECURITY.md").write_text("No contact info here")

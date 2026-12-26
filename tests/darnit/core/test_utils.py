@@ -90,6 +90,16 @@ class TestFileExists:
         assert file_exists(str(temp_dir), "**/*.md") is True
 
     @pytest.mark.unit
+    def test_file_exists_glob_with_brackets_in_repository_path(self, temp_dir: Path):
+        """Repository brackets are literal while pattern wildcards remain active."""
+        repo = temp_dir / "repo[brackets]"
+        docs = repo / "docs"
+        docs.mkdir(parents=True)
+        (docs / "guide.md").write_text("# Guide")
+
+        assert file_exists(str(repo), "**/*.md") is True
+
+    @pytest.mark.unit
     def test_file_exists_nested(self, temp_dir: Path):
         """Test file_exists with nested directories."""
         github_dir = temp_dir / ".github"
