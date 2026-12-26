@@ -1,0 +1,32 @@
+name: Windows tests
+
+on:
+  schedule:
+    - cron: "23 6 * * 1" # Mondays at 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Full test suite (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
+        with:
+          version: "0.5.0"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run the full test suite
+        run: uv run pytest tests/ -v --tb=short
