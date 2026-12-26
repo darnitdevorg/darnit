@@ -50,6 +50,7 @@ from .generator import (
 from .git import (
     get_git_commit,
     get_git_ref,
+    get_git_status,
 )
 
 # Predicate building
@@ -70,6 +71,7 @@ __all__ = [
     # Git helpers
     "get_git_commit",
     "get_git_ref",
+    "get_git_status",
     # Predicate
     "build_assessment_predicate",
     # Signing

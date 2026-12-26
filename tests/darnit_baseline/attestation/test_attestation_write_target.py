@@ -56,7 +56,10 @@ def test_a_committed_symlink_is_not_followed(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
-def test_a_fifo_at_the_path_is_refused_without_blocking(tmp_path: Path) -> None:
+def test_a_fifo_at_the_path_is_refused_without_blocking(tmp_path: Path, monkeypatch) -> None:
+    import darnit_baseline.attestation.generator as generator
+
+    monkeypatch.setattr(generator, "get_git_status", lambda _path: "")
     os.mkfifo(tmp_path / ATTESTATION_NAME)
 
     result = generate_attestation_from_results(_audit_result(tmp_path), sign=False)

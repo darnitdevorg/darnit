@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from darnit.core.logging import get_logger
 
+from .git import get_git_status
 from .predicate import build_assessment_predicate
 from .signing import ATTESTATION_AVAILABLE, sign_attestation
 
@@ -86,6 +87,14 @@ def generate_attestation_from_results(
     if not audit_result.commit:
         return json.dumps({
             "error": "Could not determine git commit. Is this a git repository?"
+        }, indent=2)
+
+    worktree_status = get_git_status(audit_result.local_path)
+    if worktree_status is None:
+        return json.dumps({"error": "Could not verify git working-tree status; refusing to attest."}, indent=2)
+    if worktree_status:
+        return json.dumps({
+            "error": "Repository has uncommitted changes; commit or discard them before generating an attestation."
         }, indent=2)
 
     trust = getattr(audit_result, "trust", None)

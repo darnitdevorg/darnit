@@ -7,8 +7,12 @@ from unittest.mock import MagicMock
 
 
 class TestAttestationStoreWritePath:
-    def test_store_receives_bundle(self, tmp_path: Path):
+    def test_store_receives_bundle(self, tmp_path: Path, monkeypatch):
         from darnit_testchecks.stores import InMemoryAttestationStore
+
+        import darnit_baseline.attestation.generator as gen
+
+        monkeypatch.setattr(gen, "get_git_status", lambda _path: "")
 
         from darnit_baseline.attestation.generator import (
             generate_attestation_from_results,
@@ -42,8 +46,11 @@ class TestAttestationStoreWritePath:
         # Function still returns the payload JSON string.
         assert '"predicateType"' in result
 
-    def test_store_sigstore_content_type_when_signed(self, tmp_path: Path):
+    def test_store_sigstore_content_type_when_signed(self, tmp_path: Path, monkeypatch):
         """Signed bundle uses the Sigstore content-type."""
+        import darnit_baseline.attestation.generator as gen
+
+        monkeypatch.setattr(gen, "get_git_status", lambda _path: "")
         from darnit_baseline.attestation.generator import ATTESTATION_AVAILABLE
         if not ATTESTATION_AVAILABLE:
             import pytest
@@ -52,8 +59,6 @@ class TestAttestationStoreWritePath:
         # We only care about the write-side branch, not the signing;
         # test via monkeypatch to skip actual signing.
         from darnit_testchecks.stores import InMemoryAttestationStore
-
-        import darnit_baseline.attestation.generator as gen
 
         store = InMemoryAttestationStore()
         audit_result = MagicMock()

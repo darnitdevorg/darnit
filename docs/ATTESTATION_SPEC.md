@@ -390,7 +390,7 @@ result = generate_attestation(
 
 ## Security Considerations
 
-1. **Commit verification**: Always verify the git commit exists and matches the working directory before attesting
+1. **Commit verification**: Attestation generation refuses to proceed when Git status cannot be read or the working tree has staged, unstaged, or untracked changes. The audit may still report its findings, but those working-tree results are never attributed to `HEAD`.
 2. **OIDC identity**: The signer's identity is bound to the attestation; use CI service accounts for automation
 3. **Timestamp accuracy**: Use server time; don't trust client-provided timestamps
 4. **Evidence handling**: Sensitive evidence (API keys, internal paths) should be redacted

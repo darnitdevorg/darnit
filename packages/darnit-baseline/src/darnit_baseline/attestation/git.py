@@ -35,6 +35,23 @@ def get_git_commit(local_path: str) -> str | None:
     return None
 
 
+def get_git_status(local_path: str) -> str | None:
+    """Get porcelain status for the working tree, or None if it cannot be read."""
+    try:
+        result = subprocess.run(
+            program_argv(["git", "status", "--porcelain", "--untracked-files=all"], local_path),
+            cwd=local_path,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return result.stdout
+    except (subprocess.SubprocessError, FileNotFoundError, OSError):
+        pass
+    logger.warning("Could not determine git working-tree status for %s", local_path)
+    return None
+
+
 def get_git_ref(local_path: str) -> str | None:
     """Get the current git ref (branch or tag).
 
@@ -73,5 +90,6 @@ def get_git_ref(local_path: str) -> str | None:
 
 __all__ = [
     "get_git_commit",
+    "get_git_status",
     "get_git_ref",
 ]

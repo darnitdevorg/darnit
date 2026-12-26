@@ -44,6 +44,10 @@ class TestBuildUnsignedStatement:
 class TestGenerateAttestationFromResults:
     """Tests for generate_attestation_from_results function."""
 
+    @pytest.fixture(autouse=True)
+    def clean_worktree(self, monkeypatch):
+        monkeypatch.setattr(generator, "get_git_status", lambda _path: "")
+
     @pytest.fixture
     def sample_audit_result(self, temp_dir: Path):
         """Create a sample audit result."""
@@ -90,6 +94,20 @@ class TestGenerateAttestationFromResults:
         parsed = json.loads(result)
         assert "error" in parsed
         assert "git commit" in parsed["error"].lower()
+
+    @pytest.mark.unit
+    def test_dirty_worktree_is_not_attested(self, sample_audit_result, temp_dir: Path, monkeypatch):
+        monkeypatch.setattr(generator, "get_git_status", lambda _path: " M SECURITY.md\n")
+        output_path = temp_dir / "dirty.intoto.json"
+
+        result = generate_attestation_from_results(
+            audit_result=sample_audit_result,
+            sign=False,
+            output_path=str(output_path),
+        )
+
+        assert "uncommitted changes" in json.loads(result)["error"].lower()
+        assert not output_path.exists()
 
     @pytest.mark.unit
     def test_unsigned_attestation(self, sample_audit_result, temp_dir: Path):
