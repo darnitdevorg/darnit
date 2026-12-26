@@ -1598,6 +1598,8 @@ class MyImplementation:
 
 All control definitions MUST originate from the framework TOML and be loaded by the framework's TOML control loader. The protocol has no method that returns or registers controls, SARIF rules, or remediations; the framework reads all three from the TOML. The only supported extension point for custom checking logic is `register_handlers()`, which registers named step types callable from TOML pass definitions.
 
+An implementation may supply local facts for `darnit run` through `get_remediation_scan_values(local_path)`. Before rendering any preview or applying changes, the CLI calls this optional method once and passes its `scan.*` string keys to templates and handler conditions. If the method is absent or the scan fails, the scan namespace is empty. Scan values cannot replace confirmed context.
+
 #### Scenario: Plugin still defines a removed protocol method
 - **WHEN** a discovered implementation defines `get_all_controls`, `get_controls_by_level`, `get_rules_catalog`, `get_remediation_registry`, or `register_controls` in addition to the five required members
 - **THEN** discovery MUST accept it
