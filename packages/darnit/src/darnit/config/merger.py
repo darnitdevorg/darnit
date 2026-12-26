@@ -157,6 +157,12 @@ def merge_control(
     if framework_control.security_severity is not None:
         tags["security_severity"] = framework_control.security_severity
 
+    on_pass = framework_control.on_pass
+    if on_pass is None:
+        from .control_loader import _auto_derive_on_pass
+
+        on_pass = _auto_derive_on_pass(framework_control)
+
     effective = EffectiveControl(
         control_id=control_id,
         name=framework_control.name,
@@ -170,7 +176,7 @@ def merge_control(
         when=framework_control.when,
         depends_on=framework_control.depends_on,
         inferred_from=framework_control.inferred_from,
-        on_pass=framework_control.on_pass.model_dump() if framework_control.on_pass else None,
+        on_pass=on_pass.model_dump() if on_pass else None,
     )
 
     # Apply framework remediation config

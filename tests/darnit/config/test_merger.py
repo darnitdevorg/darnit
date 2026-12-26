@@ -11,6 +11,8 @@ from darnit.config.framework_schema import (
     ControlConfig,
     FrameworkConfig,
     FrameworkMetadata,
+    HandlerInvocation,
+    LocatorConfig,
     OnPassConfig,
 )
 from darnit.config.merger import (
@@ -413,6 +415,30 @@ class TestSieveGatingMetadataPreservation:
         assert "depends_on" not in spec.metadata
         assert "inferred_from" not in spec.metadata
         assert "on_pass" not in spec.metadata
+
+    def test_merge_control_auto_derives_on_pass_for_effective_config(self):
+        """Merged loading must preserve the proposal derived from locator metadata."""
+        framework_control = ControlConfig(
+            name="SecurityPolicy",
+            description="A security policy exists",
+            level=1,
+            locator=LocatorConfig(
+                project_path="security.policy.path",
+                discover=["SECURITY.md"],
+            ),
+            passes=[HandlerInvocation(handler="file_exists")],
+        )
+
+        effective = merge_control("OSPS-AC-01.01", framework_control)
+        spec = control_from_effective("OSPS-AC-01.01", effective)
+
+        expected = {
+            "project_update": {
+                "security.policy.path": "$EVIDENCE.relative_path",
+            }
+        }
+        assert effective.on_pass == expected
+        assert spec.metadata["on_pass"] == expected
 
 
 class TestLoadFrameworkConfig:
