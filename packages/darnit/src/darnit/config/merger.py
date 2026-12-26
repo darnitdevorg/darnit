@@ -268,7 +268,24 @@ def merge_configs(
             effective.controls[control_id].steps_from_operator = True
         for control_id, override in operator.controls.items():
             if override.passes is not None and control_id in effective.controls:
-                effective.controls[control_id].passes_config = [p.model_dump() for p in override.passes]
+                from .control_loader import _resolve_handler_invocations
+
+                source_control = (
+                    operator.custom_controls[control_id]
+                    if control_id in operator.custom_controls
+                    else framework.controls.get(control_id)
+                )
+                locator_discover = (
+                    source_control.locator.discover
+                    if source_control and source_control.locator and source_control.locator.discover
+                    else None
+                )
+                resolved = _resolve_handler_invocations(
+                    override.passes,
+                    locator_discover,
+                    control_id,
+                )
+                effective.controls[control_id].passes_config = [p.model_dump() for p in resolved]
                 effective.controls[control_id].steps_from_operator = True
 
     return effective

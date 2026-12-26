@@ -9,6 +9,7 @@ from darnit.config.framework_schema import (
     FrameworkConfig,
     FrameworkMetadata,
     HandlerInvocation,
+    LocatorConfig,
     McpServerConfig,
     StoreBlock,
     StoresConfig,
@@ -58,6 +59,98 @@ def test_operator_passes_replace_control_passes() -> None:
     assert [p["handler"] for p in passes] == ["file_exists"]
     assert passes[0]["files"] == ["OPERATOR.md"]
     assert effective.controls["TEST-02"].passes_config is None
+
+
+@pytest.mark.unit
+def test_operator_passes_resolve_use_locator_from_framework_control() -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["README.md"])
+    operator = _operator(controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True}]}})
+
+    effective = merge_configs(framework, operator=operator)
+    control = effective.controls["TEST-01"]
+    assert control.steps_from_operator is True
+    passes = control.passes_config
+    assert passes is not None
+    assert len(passes) == 1
+    assert passes[0]["handler"] == "file_exists"
+    assert passes[0]["files"] == ["README.md"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("files", [["EXPLICIT.md"], []])
+def test_operator_passes_explicit_files_override_locator(files: list[str]) -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["README.md"])
+    operator = _operator(
+        controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True, "files": files}]}}
+    )
+
+    control = merge_configs(framework, operator=operator).controls["TEST-01"]
+    assert control.steps_from_operator is True
+    passes = control.passes_config
+    assert passes is not None
+    assert len(passes) == 1
+    assert passes[0]["handler"] == "file_exists"
+    assert passes[0]["files"] == files
+
+
+@pytest.mark.unit
+def test_operator_passes_resolve_use_locator_from_custom_control() -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["FRAMEWORK.md"])
+    operator = _operator(
+        custom_controls={
+            "TEST-01": {
+                "name": "Custom",
+                "description": "Replaces framework control",
+                "level": 1,
+                "domain": "OP",
+                "locator": {"discover": ["CUSTOM.md"]},
+                "passes": [{"handler": "manual"}],
+            }
+        },
+        controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True}]}},
+    )
+
+    control = merge_configs(framework, operator=operator).controls["TEST-01"]
+    assert control.steps_from_operator is True
+    passes = control.passes_config
+    assert passes is not None
+    assert len(passes) == 1
+    assert passes[0]["handler"] == "file_exists"
+    assert passes[0]["files"] == ["CUSTOM.md"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("locator", [None, {"discover": []}])
+def test_operator_passes_use_custom_control_locator_without_framework_fallback(
+    locator: dict[str, list[str]] | None,
+) -> None:
+    framework = _framework()
+    framework.controls["TEST-01"].locator = LocatorConfig(discover=["FRAMEWORK.md"])
+    custom_control: dict[str, object] = {
+        "name": "Custom",
+        "description": "Replaces framework control",
+        "level": 1,
+        "domain": "OP",
+        "passes": [{"handler": "manual"}],
+    }
+    if locator is not None:
+        custom_control["locator"] = locator
+    operator = _operator(
+        custom_controls={"TEST-01": custom_control},
+        controls={"TEST-01": {"passes": [{"handler": "file_exists", "use_locator": True}]}},
+    )
+
+    control = merge_configs(framework, operator=operator).controls["TEST-01"]
+    assert control.steps_from_operator is True
+    passes = control.passes_config
+    assert passes is not None
+    assert len(passes) == 1
+    assert passes[0]["handler"] == "file_exists"
+    assert passes[0]["use_locator"] is True
+    assert "files" not in passes[0]
 
 
 @pytest.mark.unit
