@@ -2143,9 +2143,15 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
-- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results (assuming no commit change)
+- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results only when the version, scope, TTL, commit and working-tree checks pass
 - **AND** audit failure (exception before completing) SHALL NOT write to the cache
 - **AND** a post-remediation re-check (`run_sieve_audit(controls=..., write_cache=False)`, section 15.5) SHALL NOT write to the cache
+
+#### Requirement: Ignored files prevent cache reuse
+- **WHEN** Git reports any ignored file or directory in the checkout
+- **THEN** the cache SHALL treat its working-tree state as unknown, at both write and read time
+- **AND** a cached audit or retained pending-question snapshot SHALL be a miss, because an ignored file may be an audit input even when ordinary `git status` reports a clean tree
+- **AND** envelopes written before this rule SHALL be rejected by the cache version check
 
 #### Requirement: Only FAIL controls are remediated
 - **WHEN** remediation tools consume audit results (cached or fresh)

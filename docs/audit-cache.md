@@ -47,10 +47,16 @@ The cache reader checks these conditions in order:
 | Scope | The requested framework, level, or repository trust target differs. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
-| Working tree | The checkout changed between clean and dirty, or the saved or current state is unknown because Git could not determine it. |
+| Working tree | The checkout changed between clean and dirty, Git could not determine its state, or ignored files are present. |
 
 For example, a new commit or a clean checkout becoming dirty makes the cache
 stale. A level-1 audit cannot supply cached results for level-3 remediation.
+
+Ignored files may be audit inputs even though ordinary `git status` does not
+report them. If any ignored file or directory is present, the cache reader
+misses, including for retained pending-question snapshots. This also applies
+when an ignored file existed at cache-write time but has since been removed.
+Older cache entries are discarded because they did not record this state.
 
 The working-tree check compares a boolean, not file contents. Editing an
 already-dirty checkout does not by itself invalidate the cache. Changes to
