@@ -117,7 +117,7 @@ rules:
       algorithm: HMAC
     pattern: hmac.New(...)
 
-  - id: darnit.pqc.go.mlkem
+  - id: darnit.pqc.go.mlkem768
     languages: [go]
     severity: INFO
     message: "Go crypto/mlkem post-quantum KEM usage"
@@ -126,6 +126,7 @@ rules:
     pattern-either:
       - pattern: mlkem.GenerateKey768(...)
       - pattern: mlkem.NewEncapsulationKey768(...)
+      - pattern: mlkem.NewDecapsulationKey768(...)
 
   - id: darnit.pqc.go.mldsa44
     languages: [go]
@@ -135,7 +136,7 @@ rules:
       algorithm: ML-DSA-44
     pattern-either:
       - pattern: mldsa.MLDSA44()
-      - pattern: mldsa.GenerateKey44(...)
+      - pattern: mldsa44.GenerateKey(...)
 
   - id: darnit.pqc.go.mldsa65
     languages: [go]
@@ -145,7 +146,7 @@ rules:
       algorithm: ML-DSA-65
     pattern-either:
       - pattern: mldsa.MLDSA65()
-      - pattern: mldsa.GenerateKey65(...)
+      - pattern: mldsa65.GenerateKey(...)
 
   - id: darnit.pqc.go.mldsa87
     languages: [go]
@@ -155,7 +156,7 @@ rules:
       algorithm: ML-DSA-87
     pattern-either:
       - pattern: mldsa.MLDSA87()
-      - pattern: mldsa.GenerateKey87(...)
+      - pattern: mldsa87.GenerateKey(...)
 
   - id: darnit.pqc.go.tls
     languages: [go]
@@ -168,3 +169,14 @@ rules:
       - pattern: tls.Config{...}
       - pattern: tls.Dial(...)
       - pattern: tls.Listen(...)
+
+  - id: darnit.pqc.go.mlkem1024
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mlkem ML-KEM-1024 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: mlkem.GenerateKey1024(...)
+      - pattern: mlkem.NewEncapsulationKey1024(...)
+      - pattern: mlkem.NewDecapsulationKey1024(...)

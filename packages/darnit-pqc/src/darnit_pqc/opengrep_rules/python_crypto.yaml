@@ -14,13 +14,11 @@ rules:
   - id: darnit.pqc.python.ecdsa
     languages: [python]
     severity: INFO
-    message: "ECDSA / elliptic-curve asymmetric cryptography usage"
+    message: "ECDSA signature usage"
     metadata:
       algorithm: ECDSA
     pattern-either:
-      - pattern: ec.generate_private_key(...)
       - pattern: ec.ECDSA(...)
-      - pattern: ECC.generate(...)
 
   - id: darnit.pqc.python.ecdh
     languages: [python]
@@ -50,6 +48,9 @@ rules:
       - pattern: ed25519.Ed25519PrivateKey.generate(...)
       - pattern: ed25519.Ed25519PrivateKey.from_private_bytes(...)
       - pattern: ed25519.Ed25519PublicKey.from_public_bytes(...)
+      - pattern: Ed25519PrivateKey.generate(...)
+      - pattern: Ed25519PrivateKey.from_private_bytes(...)
+      - pattern: Ed25519PublicKey.from_public_bytes(...)
 
   - id: darnit.pqc.python.x25519
     languages: [python]
@@ -61,6 +62,9 @@ rules:
       - pattern: x25519.X25519PrivateKey.generate(...)
       - pattern: x25519.X25519PrivateKey.from_private_bytes(...)
       - pattern: x25519.X25519PublicKey.from_public_bytes(...)
+      - pattern: X25519PrivateKey.generate(...)
+      - pattern: X25519PrivateKey.from_private_bytes(...)
+      - pattern: X25519PublicKey.from_public_bytes(...)
 
   - id: darnit.pqc.python.dh
     languages: [python]
@@ -187,3 +191,83 @@ rules:
     pattern-either:
       - pattern: ssl.SSLContext(...)
       - pattern: ssl.create_default_context(...)
+
+  - id: darnit.pqc.python.ec
+    languages: [python]
+    severity: INFO
+    message: "Elliptic-curve key generation"
+    metadata:
+      algorithm: EC
+    pattern-either:
+      - pattern: ec.generate_private_key(...)
+      - pattern: ECC.generate(...)
+
+  - id: darnit.pqc.python.mldsa44
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-44 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-44
+    pattern-either:
+      - pattern: mldsa.MLDSA44PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA44PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA44PrivateKey.generate(...)
+      - pattern: MLDSA44PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA44PublicKey.from_public_bytes(...)
+      - pattern: MLDSA44PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mldsa65
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-65 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-65
+    pattern-either:
+      - pattern: mldsa.MLDSA65PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA65PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA65PrivateKey.generate(...)
+      - pattern: MLDSA65PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA65PublicKey.from_public_bytes(...)
+      - pattern: MLDSA65PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mldsa87
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-87 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-87
+    pattern-either:
+      - pattern: mldsa.MLDSA87PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA87PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA87PrivateKey.generate(...)
+      - pattern: MLDSA87PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA87PublicKey.from_public_bytes(...)
+      - pattern: MLDSA87PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mlkem768
+    languages: [python]
+    severity: INFO
+    message: "ML-KEM-768 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+    pattern-either:
+      - pattern: mlkem.MLKEM768PrivateKey.generate(...)
+      - pattern: mlkem.MLKEM768PrivateKey.from_seed_bytes(...)
+      - pattern: MLKEM768PrivateKey.generate(...)
+      - pattern: MLKEM768PrivateKey.from_seed_bytes(...)
+      - pattern: mlkem.MLKEM768PublicKey.from_public_bytes(...)
+      - pattern: MLKEM768PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mlkem1024
+    languages: [python]
+    severity: INFO
+    message: "ML-KEM-1024 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: mlkem.MLKEM1024PrivateKey.generate(...)
+      - pattern: mlkem.MLKEM1024PrivateKey.from_seed_bytes(...)
+      - pattern: MLKEM1024PrivateKey.generate(...)
+      - pattern: MLKEM1024PrivateKey.from_seed_bytes(...)
+      - pattern: mlkem.MLKEM1024PublicKey.from_public_bytes(...)
+      - pattern: MLKEM1024PublicKey.from_public_bytes(...)

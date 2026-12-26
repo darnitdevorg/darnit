@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from darnit.core.repo_files import within_repository
+from darnit.core.repo_files import read_repository_text, within_repository
 
 from .catalog import CYCLONEDX_PRIMITIVES, lookup_algorithm
 from .opengrep_runner import OpengrepResult, SourceCoverage, collect_source_coverage, run_opengrep
@@ -18,6 +20,30 @@ DEFAULT_CBOM_CANDIDATES: tuple[str, ...] = (
     "sbom.cdx.json",
     "bom.cdx.json",
     ".project/cbom.json",
+)
+
+# Marks the components export_pqc_cbom writes.
+EXPORT_SOURCE_PROPERTY = "darnit:pqc:source"
+
+# CycloneDX 1.6 enums. Other values in an external CBOM are dropped, so an export stays valid.
+_ASSET_TYPES = frozenset({"algorithm", "certificate", "protocol", "related-crypto-material"})
+_MODES = frozenset({"cbc", "ecb", "ccm", "gcm", "cfb", "ofb", "ctr", "other", "unknown"})
+_CRYPTO_FUNCTIONS = frozenset(
+    {
+        "generate",
+        "keygen",
+        "encrypt",
+        "decrypt",
+        "digest",
+        "tag",
+        "keyderive",
+        "sign",
+        "verify",
+        "encapsulate",
+        "decapsulate",
+        "other",
+        "unknown",
+    }
 )
 
 
@@ -118,94 +144,113 @@ def _discover_cbom_files(repo_root: Path, configured_paths: list[str] | None) ->
     return found
 
 
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _components(bom: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Every component of ``bom``, including those nested in other components."""
+    pending = [bom.get("components")]
+    while pending:
+        items = pending.pop()
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict):
+                yield item
+                pending.append(item.get("components"))
+
+
+def is_own_export(component: dict[str, Any]) -> bool:
+    """Whether ``component`` was written by ``export_pqc_cbom``."""
+    properties = component.get("properties")
+    return isinstance(properties, list) and any(
+        isinstance(p, dict) and p.get("name") == EXPORT_SOURCE_PROPERTY for p in properties
+    )
+
+
 def _read_external_cbom(
     cbom_path: Path, repo_root: Path
-) -> list[tuple[tuple[Any, ...], dict[str, Any], AssetOccurrence | None]]:
+) -> tuple[list[tuple[tuple[Any, ...], dict[str, Any], AssetOccurrence]], str | None]:
+    """Parse the cryptographic assets of a CycloneDX BOM.
+
+    Returns the assets and, when there are none, why the file is not a source.
+    Components from an earlier export are left out, since the code may have changed.
+    """
     try:
-        data = json.loads(cbom_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return []
+        data = json.loads(read_repository_text(repo_root, cbom_path))
+    except (OSError, ValueError, RecursionError):
+        return [], "unreadable"
     if not isinstance(data, dict) or data.get("bomFormat") != "CycloneDX":
-        return []
+        return [], "not_cyclonedx"
 
     rel_cbom = _rel_posix(repo_root, str(cbom_path))
-    parsed: list[tuple[tuple[Any, ...], dict[str, Any], AssetOccurrence | None]] = []
-    for comp in data.get("components", []) or []:
-        if not isinstance(comp, dict) or comp.get("type") != "cryptographic-asset":
+    source = f"external_cbom:{rel_cbom}"
+    parsed: list[tuple[tuple[Any, ...], dict[str, Any], AssetOccurrence]] = []
+    own_export = False
+    for comp in _components(data):
+        if comp.get("type") != "cryptographic-asset":
             continue
-        crypto_props = comp.get("cryptoProperties") or {}
-        if not isinstance(crypto_props, dict):
+        if is_own_export(comp):
+            own_export = True
             continue
-        asset_type = str(crypto_props.get("assetType") or "algorithm")
-        raw_algo_props = crypto_props.get("algorithmProperties")
-        algo_props = raw_algo_props if isinstance(raw_algo_props, dict) else {}
-        name = str(comp.get("name") or "unknown")
+        name = _text(comp.get("name"))
+        crypto_props = _dict(comp.get("cryptoProperties"))
+        asset_type = crypto_props.get("assetType")
+        if name is None or not isinstance(asset_type, str) or asset_type not in _ASSET_TYPES:
+            continue
+        algo_props = _dict(crypto_props.get("algorithmProperties"))
+        oid = _text(crypto_props.get("oid"))
         raw_funcs = algo_props.get("cryptoFunctions")
-        crypto_funcs = tuple(str(x) for x in raw_funcs) if isinstance(raw_funcs, list) else ()
-        spec = lookup_algorithm(
-            name,
-            metadata={
-                "oid": crypto_props.get("oid"),
-                "primitive": algo_props.get("primitive", "unknown"),
-                "crypto_functions": crypto_funcs,
-            },
+        crypto_funcs = (
+            tuple(f for f in raw_funcs if isinstance(f, str) and f in _CRYPTO_FUNCTIONS)
+            if isinstance(raw_funcs, list)
+            else ()
         )
-        primitive = str(algo_props.get("primitive") or spec.primitive)
+        spec = lookup_algorithm(name, metadata={"oid": oid, "crypto_functions": crypto_funcs})
+        primitive = _text(algo_props.get("primitive")) or spec.primitive
         if primitive not in CYCLONEDX_PRIMITIVES:
             primitive = "unknown"
-        key = (
-            spec.name if asset_type == "algorithm" else name,
-            asset_type,
-            primitive,
-            crypto_props.get("oid") or spec.oid,
-            algo_props.get("parameterSetIdentifier") or spec.parameter_set,
-            algo_props.get("curve") or spec.curve,
-        )
+        mode = _text(algo_props.get("mode")) or spec.mode
+        level = algo_props.get("nistQuantumSecurityLevel")
+        if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 6:
+            level = spec.nist_quantum_security_level
         meta_dict = {
             "name": spec.name if asset_type == "algorithm" else name,
             "asset_type": asset_type,
             "primitive": primitive,
-            "oid": crypto_props.get("oid") or spec.oid,
-            "parameter_set": algo_props.get("parameterSetIdentifier") or spec.parameter_set,
-            "curve": algo_props.get("curve") or spec.curve,
-            "mode": algo_props.get("mode") or spec.mode,
+            "oid": oid or spec.oid,
+            "parameter_set": _text(algo_props.get("parameterSetIdentifier")) or spec.parameter_set,
+            "curve": _text(algo_props.get("curve")) or spec.curve,
+            "mode": mode if mode in _MODES else None,
             "crypto_functions": crypto_funcs or spec.crypto_functions,
             "quantum_status": spec.quantum_status,
-            "nist_quantum_security_level": (
-                algo_props.get("nistQuantumSecurityLevel")
-                if isinstance(algo_props.get("nistQuantumSecurityLevel"), int)
-                else spec.nist_quantum_security_level
-            ),
+            "nist_quantum_security_level": level,
         }
-        evidence_obj = comp.get("evidence")
-        occ_list = evidence_obj.get("occurrences") if isinstance(evidence_obj, dict) else None
-        added_occurrence = False
-        if isinstance(occ_list, list):
-            for item in occ_list:
-                if isinstance(item, dict) and item.get("location"):
-                    line_val = item.get("line")
-                    parsed.append(
-                        (
-                            key,
-                            meta_dict,
-                            AssetOccurrence(
-                                location=str(item["location"]),
-                                line=line_val if isinstance(line_val, int) and line_val > 0 else None,
-                                rule_id=None,
-                                source=f"external_cbom:{rel_cbom}",
-                            ),
-                        )
-                    )
-                    added_occurrence = True
-        if not added_occurrence:
-            parsed.append(
-                (
-                    key,
-                    meta_dict,
-                    AssetOccurrence(location=rel_cbom, line=None, rule_id=None, source=f"external_cbom:{rel_cbom}"),
-                )
+        key = _asset_key(meta_dict)
+        occurrences = _dict(comp.get("evidence")).get("occurrences")
+        located = [
+            AssetOccurrence(
+                location=item["location"],
+                line=item["line"] if type(item.get("line")) is int and item["line"] > 0 else None,
+                source=source,
             )
-    return parsed
+            for item in (occurrences if isinstance(occurrences, list) else [])
+            if isinstance(item, dict) and _text(item.get("location"))
+        ]
+        for occ in located or [AssetOccurrence(location=rel_cbom, source=source)]:
+            parsed.append((key, meta_dict, occ))
+    if parsed:
+        return parsed, None
+    return [], "own_export" if own_export else "no_cryptographic_assets"
+
+
+def _asset_key(meta: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(meta[k] for k in ("name", "asset_type", "primitive", "oid", "parameter_set", "curve"))
 
 
 def _clean_rule_id(check_id: str) -> str:
@@ -221,6 +266,18 @@ def _clean_rule_id(check_id: str) -> str:
     return check_id
 
 
+def _source_lines(repo_root: Path, rel: str, finding: dict[str, Any]) -> str:
+    start = (finding.get("start") or {}).get("line")
+    end = (finding.get("end") or {}).get("line") or start
+    if not isinstance(start, int) or not isinstance(end, int):
+        return ""
+    try:
+        text = read_repository_text(repo_root, rel, encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return ""
+    return "\n".join(text.splitlines()[start - 1 : end])
+
+
 def _parse_opengrep_finding(
     finding: dict[str, Any], repo_root: Path
 ) -> tuple[tuple[Any, ...], dict[str, Any], AssetOccurrence] | None:
@@ -230,12 +287,14 @@ def _parse_opengrep_finding(
     check_id = str(finding.get("check_id") or "")
     extra = finding.get("extra") or {}
     metadata = extra.get("metadata") or {}
+    rel = _rel_posix(repo_root, str(path_str))
     lines_snippet = str(extra.get("lines") or "")
+    if lines_snippet in ("", "requires login"):  # what semgrep prints without an account
+        lines_snippet = _source_lines(repo_root, rel, finding)
     raw_algo = str(metadata.get("algorithm") or check_id.rsplit(".", 1)[-1])
     spec = lookup_algorithm(raw_algo, snippet=lines_snippet, metadata=metadata)
     asset_type = str(metadata.get("asset_type") or "algorithm")
 
-    rel = _rel_posix(repo_root, str(path_str))
     start_line = (finding.get("start") or {}).get("line")
     occ = AssetOccurrence(
         location=rel,
@@ -243,7 +302,6 @@ def _parse_opengrep_finding(
         rule_id=_clean_rule_id(check_id) or None,
         source="opengrep",
     )
-    key = (spec.name, asset_type, spec.primitive, spec.oid, spec.parameter_set, spec.curve)
     meta_dict = {
         "name": spec.name,
         "asset_type": asset_type,
@@ -256,7 +314,7 @@ def _parse_opengrep_finding(
         "quantum_status": spec.quantum_status,
         "nist_quantum_security_level": spec.nist_quantum_security_level,
     }
-    return key, meta_dict, occ
+    return _asset_key(meta_dict), meta_dict, occ
 
 
 def build_inventory(
@@ -265,8 +323,13 @@ def build_inventory(
     cbom_paths: list[str] | None = None,
     coverage_threshold: float = 0.5,
     timeout_s: int = 120,
+    exclude_cbom: Path | None = None,
 ) -> InventoryResult:
-    """Collect and normalize cryptographic assets and coverage for ``local_path``."""
+    """Collect and normalize cryptographic assets and coverage for ``local_path``.
+
+    ``exclude_cbom`` is a BOM that is not read as a source: the file an export
+    is about to write to.
+    """
     if not 0.0 <= coverage_threshold <= 1.0:
         raise ValueError(f"coverage_threshold must be between 0.0 and 1.0; got {coverage_threshold}")
 
@@ -287,7 +350,9 @@ def build_inventory(
                 "opengrep_binary": None,
                 "opengrep_version": None,
                 "external_cboms_read": [],
+                "external_cboms_skipped": {},
                 "rule_errors": 0,
+                "files_with_errors": [],
                 "degraded_reason": f"repository directory not found: {repo_root}",
             },
             reason="repository_not_found",
@@ -296,23 +361,14 @@ def build_inventory(
         )
 
     source_cov: SourceCoverage = collect_source_coverage(repo_root)
-    external_files = _discover_cbom_files(repo_root, cbom_paths)
-
-    og_result: OpengrepResult
-    if source_cov.supported_files > 0:
-        og_result = run_opengrep(repo_root, _rules_dir(), timeout_s=timeout_s)
-    else:
-        # Still check tool availability so a repo with unsupported-only code reports honestly.
-        og_result = (
-            run_opengrep(repo_root, _rules_dir(), timeout_s=timeout_s)
-            if not external_files
-            else OpengrepResult(available=True)
-        )
+    external_files = [p for p in _discover_cbom_files(repo_root, cbom_paths) if p != exclude_cbom]
+    og_result: OpengrepResult = run_opengrep(repo_root, _rules_dir(), timeout_s=timeout_s)
+    scan_ok = og_result.available and og_result.degraded_reason is None
 
     grouped: dict[tuple[Any, ...], dict[str, Any]] = {}
     sources_used: list[str] = []
 
-    if og_result.available and og_result.degraded_reason is None:
+    if scan_ok:
         if source_cov.supported_files > 0 or og_result.findings:
             sources_used.append(og_result.binary_used or "opengrep")
         for finding in og_result.findings:
@@ -325,19 +381,22 @@ def build_inventory(
             entry["occurrences"].append(occ)
 
     external_read: list[str] = []
+    external_skipped: dict[str, str] = {}
     for cbom_file in external_files:
-        items = _read_external_cbom(cbom_file, repo_root)
+        items, skipped = _read_external_cbom(cbom_file, repo_root)
         rel_cbom = _rel_posix(repo_root, str(cbom_file))
+        if skipped is not None:
+            external_skipped[rel_cbom] = skipped
+            continue
         external_read.append(rel_cbom)
         sources_used.append(f"external_cbom:{rel_cbom}")
         for key, meta, cbom_occ in items:
             entry = grouped.setdefault(key, {**meta, "sources": set(), "occurrences": []})
             entry["sources"].add("external_cbom")
-            if cbom_occ is not None:
-                entry["occurrences"].append(cbom_occ)
+            entry["occurrences"].append(cbom_occ)
 
     assets: list[CryptoAsset] = []
-    for key in sorted(grouped, key=lambda k: (str(k[0]), str(k[2]), str(k[4] or ""))):
+    for key in sorted(grouped, key=lambda k: tuple(str(part or "") for part in k)):
         entry = grouped[key]
         dedup_occs = sorted(
             {(o.location, o.line, o.rule_id, o.source): o for o in entry["occurrences"]}.values(),
@@ -360,18 +419,12 @@ def build_inventory(
             )
         )
 
-    if og_result.available and og_result.degraded_reason is None:
-        if og_result.paths_scanned:
-            files_scanned = len(og_result.paths_scanned)
-        else:
-            files_scanned = source_cov.supported_files
-    else:
-        files_scanned = 0
-    total_files = max(source_cov.total_source_files, files_scanned)
-    if total_files > 0:
-        coverage_ratio = round(min(files_scanned, total_files) / total_files, 4)
-    else:
-        coverage_ratio = 1.0 if external_read else 0.0
+    # Only first-party files the scanner read in full count as covered.
+    files_with_errors = sorted({_rel_posix(repo_root, p) for p in og_result.files_with_errors})
+    scanned = {_rel_posix(repo_root, p) for p in og_result.paths_scanned} if scan_ok else set()
+    files_scanned = len((scanned & source_cov.supported_paths) - set(files_with_errors))
+    total_files = source_cov.total_source_files
+    coverage_ratio = round(files_scanned / total_files, 4) if total_files else 0.0
 
     coverage: dict[str, Any] = {
         "sources": sources_used,
@@ -386,54 +439,45 @@ def build_inventory(
         "opengrep_binary": og_result.binary_used,
         "opengrep_version": og_result.version,
         "external_cboms_read": external_read,
+        "external_cboms_skipped": external_skipped,
         "rule_errors": len(og_result.rule_errors),
+        "files_with_errors": files_with_errors,
         "degraded_reason": og_result.degraded_reason,
     }
 
-    if not og_result.available and not external_read:
-        return InventoryResult(
-            assets=tuple(assets),
-            coverage=coverage,
-            reason="no_scanner_available",
-            error_class="missing_tool",
-            summary_message="No cryptographic inventory collected: neither opengrep/semgrep nor an external CycloneDX CBOM was available.",
-        )
+    result = partial(InventoryResult, assets=tuple(assets), coverage=coverage)
 
-    if og_result.available and og_result.degraded_reason and not external_read and not assets:
-        return InventoryResult(
-            assets=tuple(assets),
-            coverage=coverage,
+    if not scan_ok and not external_read:
+        if not og_result.available:
+            return result(
+                reason="no_scanner_available",
+                error_class="missing_tool",
+                summary_message=(
+                    "No cryptographic inventory collected: neither opengrep/semgrep nor an external "
+                    "CycloneDX CBOM with cryptographic assets was available."
+                ),
+            )
+        return result(
             reason="scanner_error",
-            error_class="crashed" if "malformed" in og_result.degraded_reason else "unexpected_exit",
+            error_class=og_result.error_class or "crashed",
             summary_message=f"Cryptographic scan failed: {og_result.degraded_reason}",
         )
 
-    if not external_read and total_files == 0:
-        return InventoryResult(
-            assets=tuple(assets),
-            coverage=coverage,
+    if total_files == 0 and not external_read:
+        return result(
             reason="incomplete_evidence",
             summary_message="No recognized source files or external CBOMs found to inventory (0/0 source files).",
         )
 
-    if not external_read and (og_result.degraded_reason is not None or coverage_ratio < coverage_threshold):
-        return InventoryResult(
-            assets=tuple(assets),
-            coverage=coverage,
-            reason="incomplete_evidence",
-            summary_message=(
-                f"Collected {len(assets)} cryptographic asset(s) with partial coverage "
-                f"({files_scanned}/{total_files} source files, ratio {coverage_ratio:.2f})."
-            ),
-        )
-
-    return InventoryResult(
-        assets=tuple(assets),
-        coverage=coverage,
-        reason=None,
-        summary_message=(
-            f"Collected {len(assets)} cryptographic asset(s) across "
-            f"{files_scanned}/{total_files} supported source file(s)"
-            + (f" and {len(external_read)} external CBOM(s)." if external_read else ".")
-        ),
+    summary = (
+        f"Collected {len(assets)} cryptographic asset(s) from {files_scanned}/{total_files} source file(s) scanned"
     )
+    if external_read:
+        summary += f" and {len(external_read)} external CBOM(s)"
+    if files_with_errors:
+        summary += f"; {len(files_with_errors)} file(s) could not be fully parsed"
+
+    # An external CBOM adds assets, not coverage: it does not say what it scanned.
+    if not scan_ok or og_result.rule_errors or total_files == 0 or coverage_ratio < coverage_threshold:
+        return result(reason="incomplete_evidence", summary_message=f"{summary} (coverage {coverage_ratio:.2f}).")
+    return result(summary_message=f"{summary}.")

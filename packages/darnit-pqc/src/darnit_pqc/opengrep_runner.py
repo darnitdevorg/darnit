@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from darnit.core.executables import find_executable, program_argv
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import within_repository
 
@@ -90,13 +90,20 @@ KNOWN_UNSUPPORTED_LANGUAGES: dict[str, str] = {
 
 @dataclass(frozen=True)
 class OpengrepResult:
-    """Outcome of invoking ``opengrep`` or ``semgrep`` against a target checkout."""
+    """Outcome of invoking ``opengrep`` or ``semgrep`` against a target checkout.
+
+    ``degraded_reason`` is set only when the scan produced no usable result.
+    A file the scanner could not fully parse is listed in ``files_with_errors``;
+    findings from the other files, and from the rest of that file, are kept.
+    """
 
     available: bool
     findings: list[dict[str, Any]] = field(default_factory=list)
     rule_errors: list[dict[str, Any]] = field(default_factory=list)
+    files_with_errors: tuple[str, ...] = ()
     paths_scanned: tuple[str, ...] = ()
     degraded_reason: str | None = None
+    error_class: str | None = None
     binary_used: str | None = None
     version: str | None = None
     scan_duration_s: float | None = None
@@ -112,20 +119,22 @@ class SourceCoverage:
     languages_detected: tuple[str, ...]
     languages_supported: tuple[str, ...]
     skipped_symlinks: int = 0
+    supported_paths: frozenset[str] = frozenset()
 
 
-def _detect_binary() -> tuple[str, str] | None:
+def _detect_binary(repo_root: Path) -> tuple[str, str] | None:
+    """Return ``(path, name)`` of the scanner, never one inside the scanned repository."""
     for candidate in ("opengrep", "semgrep"):
-        path = shutil.which(candidate)
+        path = find_executable(candidate, repo_root)
         if path:
             return path, candidate
     return None
 
 
-def _capture_version(binary_path: str) -> str | None:
+def _capture_version(binary_path: str, repo_root: Path) -> str | None:
     try:
         proc = subprocess.run(
-            [binary_path, "--version"],
+            program_argv([binary_path, "--version"], repo_root),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -143,7 +152,7 @@ def collect_source_coverage(root: Path) -> SourceCoverage:
     """Count recognized first-party source files inside ``root`` without escaping symlinks."""
     resolved_root = root.resolve()
     counts: dict[str, int] = {}
-    supported_files = 0
+    supported_paths: set[str] = set()
     total_source_files = 0
     skipped_symlinks = 0
 
@@ -171,7 +180,7 @@ def collect_source_coverage(root: Path) -> SourceCoverage:
             if ext in SUPPORTED_LANGUAGES:
                 lang = SUPPORTED_LANGUAGES[ext]
                 counts[lang] = counts.get(lang, 0) + 1
-                supported_files += 1
+                supported_paths.add(candidate.relative_to(resolved_root).as_posix())
                 total_source_files += 1
             elif ext in KNOWN_UNSUPPORTED_LANGUAGES:
                 lang = KNOWN_UNSUPPORTED_LANGUAGES[ext]
@@ -182,11 +191,12 @@ def collect_source_coverage(root: Path) -> SourceCoverage:
     supported_langs = tuple(sorted({lang for lang in counts if lang in SUPPORTED_LANGUAGES.values()}))
     return SourceCoverage(
         files_by_language=dict(sorted(counts.items())),
-        supported_files=supported_files,
+        supported_files=len(supported_paths),
         total_source_files=total_source_files,
         languages_detected=detected,
         languages_supported=supported_langs,
         skipped_symlinks=skipped_symlinks,
+        supported_paths=frozenset(supported_paths),
     )
 
 
@@ -196,15 +206,16 @@ def run_opengrep(
     timeout_s: int = 120,
 ) -> OpengrepResult:
     """Run ``opengrep`` (or ``semgrep`` fallback) with ``rules_dir`` on ``target``."""
-    detected = _detect_binary()
+    detected = _detect_binary(target)
     if detected is None:
         return OpengrepResult(
             available=False,
+            error_class="missing_tool",
             degraded_reason="opengrep/semgrep binary not installed on PATH",
         )
 
     binary_path, binary_name = detected
-    version = _capture_version(binary_path)
+    version = _capture_version(binary_path, target)
 
     if not rules_dir.is_dir():
         return OpengrepResult(
@@ -212,6 +223,7 @@ def run_opengrep(
             binary_used=binary_name,
             version=version,
             degraded_reason=f"rules directory not found: {rules_dir}",
+            error_class="not_found",
         )
 
     argv = [
@@ -219,6 +231,8 @@ def run_opengrep(
         "scan",
         "--json",
         "--quiet",
+        # A comment in the audited repository must not hide a finding.
+        "--disable-nosem",
     ]
     if binary_name == "semgrep":
         argv.append("--disable-version-check")
@@ -238,7 +252,7 @@ def run_opengrep(
     start = time.perf_counter()
     try:
         proc = subprocess.run(
-            argv,
+            program_argv(argv, target),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -254,14 +268,16 @@ def run_opengrep(
             binary_used=binary_name,
             version=version,
             degraded_reason=f"{binary_name} timed out after {timeout_s}s",
+            error_class="timeout",
             scan_duration_s=time.perf_counter() - start,
         )
-    except (OSError, FileNotFoundError) as exc:
+    except OSError as exc:
         return OpengrepResult(
             available=True,
             binary_used=binary_name,
             version=version,
             degraded_reason=f"{binary_name} failed to start: {exc}",
+            error_class="missing_tool" if isinstance(exc, FileNotFoundError) else "unavailable",
         )
 
     duration = time.perf_counter() - start
@@ -272,40 +288,47 @@ def run_opengrep(
             binary_used=binary_name,
             version=version,
             degraded_reason=f"{binary_name} exited {proc.returncode}: {stderr_snippet}",
+            error_class="unexpected_exit",
             scan_duration_s=duration,
         )
 
     try:
-        data = json.loads(proc.stdout) if proc.stdout else {}
-    except json.JSONDecodeError as exc:
+        data = json.loads(proc.stdout)
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+    except ValueError as exc:
         return OpengrepResult(
             available=True,
             binary_used=binary_name,
             version=version,
             degraded_reason=f"malformed JSON from {binary_name}: {exc}",
+            error_class="crashed",
             scan_duration_s=duration,
         )
 
     findings = data.get("results", []) or []
-    rule_errors = data.get("errors", []) or []
-    scanned = tuple(data.get("paths", {}).get("scanned", []) or [])
+    scanned = tuple((data.get("paths") or {}).get("scanned", []) or [])
 
-    degraded_reason: str | None = None
-    if rule_errors:
-        degraded_reason = f"{len(rule_errors)} scanner error(s) reported during scan"
-        for err in rule_errors:
-            logger.warning(
-                "opengrep rule error type=%s msg=%s",
-                err.get("type"),
-                err.get("long_msg") or err.get("message"),
-            )
+    rule_errors: list[dict[str, Any]] = []
+    files_with_errors: set[str] = set()
+    for err in data.get("errors", []) or []:
+        if err.get("path"):
+            files_with_errors.add(str(err["path"]))
+        else:
+            rule_errors.append(err)
+        logger.warning(
+            "%s reported type=%s msg=%s",
+            binary_name,
+            err.get("type"),
+            err.get("long_msg") or err.get("message"),
+        )
 
     return OpengrepResult(
         available=True,
         findings=findings,
         rule_errors=rule_errors,
+        files_with_errors=tuple(sorted(files_with_errors)),
         paths_scanned=scanned,
-        degraded_reason=degraded_reason,
         binary_used=binary_name,
         version=version,
         scan_duration_s=duration,

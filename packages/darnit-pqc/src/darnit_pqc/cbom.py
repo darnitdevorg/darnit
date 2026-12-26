@@ -8,8 +8,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from .inventory import CryptoAsset, InventoryResult
+from .inventory import EXPORT_SOURCE_PROPERTY, CryptoAsset, InventoryResult, is_own_export
 
+# Versions that stay valid when marked 1.6.
+MERGEABLE_SPEC_VERSIONS = frozenset({"1.4", "1.5", "1.6"})
 CYCLONEDX_SCHEMA_URL = "http://cyclonedx.org/schema/bom-1.6.schema.json"
 
 
@@ -63,7 +65,7 @@ def asset_to_component(asset: CryptoAsset) -> dict[str, Any]:
         "name": asset.name,
         "cryptoProperties": crypto_props,
         "properties": [
-            {"name": "darnit:pqc:source", "value": ",".join(asset.sources) or "unknown"},
+            {"name": EXPORT_SOURCE_PROPERTY, "value": ",".join(asset.sources) or "unknown"},
             {"name": "darnit:pqc:quantum-status", "value": asset.quantum_status},
         ],
     }
@@ -107,6 +109,7 @@ def build_cbom(inventory: InventoryResult, *, project_name: str | None = None) -
                 "value": ",".join(cov.get("languages_supported", ())),
             },
             {"name": "darnit:pqc:sources", "value": ",".join(cov.get("sources", ()))},
+            {"name": "darnit:pqc:inventory-status", "value": inventory.reason or "threshold_met"},
         ],
     }
     if project_name:
@@ -143,9 +146,12 @@ def _component_identity(comp: dict[str, Any]) -> tuple[str, ...]:
 
 
 def merge_cbom(existing_bom: dict[str, Any], new_cbom: dict[str, Any]) -> dict[str, Any]:
-    """Merge ``new_cbom`` cryptographic components into ``existing_bom`` without overwriting existing software BOM entries."""
+    """Merge ``new_cbom`` cryptographic components into ``existing_bom``.
+
+    Components from an earlier export are replaced; every other component is kept.
+    """
     merged = dict(existing_bom)
-    merged.setdefault("$schema", CYCLONEDX_SCHEMA_URL)
+    merged["$schema"] = CYCLONEDX_SCHEMA_URL
     merged["bomFormat"] = "CycloneDX"
     merged["specVersion"] = "1.6"
     if isinstance(existing_bom.get("version"), int):
@@ -154,7 +160,9 @@ def merge_cbom(existing_bom: dict[str, Any], new_cbom: dict[str, Any]) -> dict[s
         merged["version"] = 1
     merged.setdefault("serialNumber", new_cbom["serialNumber"])
 
-    existing_components = list(existing_bom.get("components") or [])
+    existing_components = [
+        c for c in existing_bom.get("components") or [] if not (isinstance(c, dict) and is_own_export(c))
+    ]
     by_id: dict[tuple[str, ...], int] = {}
     for idx, comp in enumerate(existing_components):
         if isinstance(comp, dict):
@@ -178,7 +186,7 @@ def merge_cbom(existing_bom: dict[str, Any], new_cbom: dict[str, Any]) -> dict[s
     ]
     existing_props.extend(new_cbom["metadata"]["properties"])
     existing_meta["properties"] = existing_props
-    existing_meta.setdefault("timestamp", new_cbom["metadata"]["timestamp"])
+    existing_meta["timestamp"] = new_cbom["metadata"]["timestamp"]
     merged["metadata"] = existing_meta
 
     return merged

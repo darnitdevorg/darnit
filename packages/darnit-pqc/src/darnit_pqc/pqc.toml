@@ -7,7 +7,7 @@ name = "pqc"
 display_name = "Post-Quantum Cryptography Readiness"
 version = "0.1.0"
 schema_version = "0.1.0-alpha"
-spec_version = "NIST IR 8547 (draft)"
+spec_version = "NIST IR 8547 (October 2026)"
 description = "Evidence-based cryptographic inventory and post-quantum transition checks"
 url = "https://github.com/darnitdevorg/darnit/issues/840"
 
@@ -25,7 +25,7 @@ description = "List controls in the pqc compliance framework."
 
 [mcp.tools.export_pqc_cbom]
 handler = "darnit_pqc.mcp_tools:export_pqc_cbom"
-description = "Collect the cryptographic inventory for a repository and write or merge a CycloneDX 1.6 JSON CBOM at an explicit output_path."
+description = "Collect the cryptographic inventory for a repository as a CycloneDX 1.6 JSON CBOM: returned, or written or merged at output_path when one is given."
 
 # =============================================================================
 # Controls

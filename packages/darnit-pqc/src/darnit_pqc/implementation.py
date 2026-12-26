@@ -26,7 +26,7 @@ class PQCImplementation:
 
     @property
     def spec_version(self) -> str:
-        return "NIST IR 8547 (draft)"
+        return "NIST IR 8547 (October 2026)"
 
     def get_framework_config_path(self) -> Path | None:
         from importlib.resources import files

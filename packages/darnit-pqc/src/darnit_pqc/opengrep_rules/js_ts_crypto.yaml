@@ -91,8 +91,6 @@ rules:
     metadata:
       algorithm: ECDSA
     pattern-either:
-      - pattern: crypto.generateKeyPair("ec", ...)
-      - pattern: crypto.generateKeyPairSync("ec", ...)
       - pattern: '{ ..., name: "ECDSA", ... }'
 
   - id: darnit.pqc.js.ecdh
@@ -114,7 +112,7 @@ rules:
     pattern-either:
       - pattern: crypto.generateKeyPair("ed25519", ...)
       - pattern: crypto.generateKeyPairSync("ed25519", ...)
-      - pattern: '{ ..., name: "Ed25519" }'
+      - pattern: '{ ..., name: "Ed25519", ... }'
 
   - id: darnit.pqc.js.x25519
     languages: [javascript, typescript]
@@ -125,7 +123,7 @@ rules:
     pattern-either:
       - pattern: crypto.generateKeyPair("x25519", ...)
       - pattern: crypto.generateKeyPairSync("x25519", ...)
-      - pattern: '{ ..., name: "X25519" }'
+      - pattern: '{ ..., name: "X25519", ... }'
 
   - id: darnit.pqc.js.aes-gcm
     languages: [javascript, typescript]
@@ -147,7 +145,7 @@ rules:
     pattern-either:
       - pattern: crypto.pbkdf2(...)
       - pattern: crypto.pbkdf2Sync(...)
-      - pattern: '{ ..., name: "PBKDF2" }'
+      - pattern: '{ ..., name: "PBKDF2", ... }'
 
   - id: darnit.pqc.js.hkdf
     languages: [javascript, typescript]
@@ -160,6 +158,18 @@ rules:
       - pattern: crypto.hkdfSync(...)
       - pattern: '{ ..., name: "HKDF", ... }'
 
+  - id: darnit.pqc.js.ec
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript elliptic-curve key generation"
+    metadata:
+      algorithm: EC
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ec", ...)
+      - pattern: crypto.generateKeyPairSync("ec", ...)
+      - pattern: generateKeyPair("ec", ...)
+      - pattern: generateKeyPairSync("ec", ...)
+
   - id: darnit.pqc.js.mldsa44
     languages: [javascript, typescript]
     severity: INFO
@@ -167,8 +177,13 @@ rules:
     metadata:
       algorithm: ML-DSA-44
     pattern-either:
-      - pattern: '{ ..., name: "ML-DSA-44" }'
-      - pattern: crypto.generateKeyPair("ML-DSA-44", ...)
+      - pattern: crypto.generateKeyPair("ml-dsa-44", ...)
+      - pattern: crypto.generateKeyPairSync("ml-dsa-44", ...)
+      - pattern: generateKeyPair("ml-dsa-44", ...)
+      - pattern: generateKeyPairSync("ml-dsa-44", ...)
+      - pattern: '{ ..., name: "ML-DSA-44", ... }'
+      - pattern: $SUBTLE.generateKey("ML-DSA-44", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-DSA-44", ...)
 
   - id: darnit.pqc.js.mldsa65
     languages: [javascript, typescript]
@@ -177,8 +192,13 @@ rules:
     metadata:
       algorithm: ML-DSA-65
     pattern-either:
-      - pattern: '{ ..., name: "ML-DSA-65" }'
-      - pattern: crypto.generateKeyPair("ML-DSA-65", ...)
+      - pattern: crypto.generateKeyPair("ml-dsa-65", ...)
+      - pattern: crypto.generateKeyPairSync("ml-dsa-65", ...)
+      - pattern: generateKeyPair("ml-dsa-65", ...)
+      - pattern: generateKeyPairSync("ml-dsa-65", ...)
+      - pattern: '{ ..., name: "ML-DSA-65", ... }'
+      - pattern: $SUBTLE.generateKey("ML-DSA-65", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-DSA-65", ...)
 
   - id: darnit.pqc.js.mldsa87
     languages: [javascript, typescript]
@@ -187,5 +207,199 @@ rules:
     metadata:
       algorithm: ML-DSA-87
     pattern-either:
-      - pattern: '{ ..., name: "ML-DSA-87" }'
-      - pattern: crypto.generateKeyPair("ML-DSA-87", ...)
+      - pattern: crypto.generateKeyPair("ml-dsa-87", ...)
+      - pattern: crypto.generateKeyPairSync("ml-dsa-87", ...)
+      - pattern: generateKeyPair("ml-dsa-87", ...)
+      - pattern: generateKeyPairSync("ml-dsa-87", ...)
+      - pattern: '{ ..., name: "ML-DSA-87", ... }'
+      - pattern: $SUBTLE.generateKey("ML-DSA-87", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-DSA-87", ...)
+
+  - id: darnit.pqc.js.mlkem512
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-KEM-512 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-512
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ml-kem-512", ...)
+      - pattern: crypto.generateKeyPairSync("ml-kem-512", ...)
+      - pattern: generateKeyPair("ml-kem-512", ...)
+      - pattern: generateKeyPairSync("ml-kem-512", ...)
+      - pattern: '{ ..., name: "ML-KEM-512", ... }'
+      - pattern: $SUBTLE.generateKey("ML-KEM-512", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-KEM-512", ...)
+
+  - id: darnit.pqc.js.mlkem768
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-KEM-768 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ml-kem-768", ...)
+      - pattern: crypto.generateKeyPairSync("ml-kem-768", ...)
+      - pattern: generateKeyPair("ml-kem-768", ...)
+      - pattern: generateKeyPairSync("ml-kem-768", ...)
+      - pattern: '{ ..., name: "ML-KEM-768", ... }'
+      - pattern: $SUBTLE.generateKey("ML-KEM-768", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-KEM-768", ...)
+
+  - id: darnit.pqc.js.mlkem1024
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript ML-KEM-1024 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: crypto.generateKeyPair("ml-kem-1024", ...)
+      - pattern: crypto.generateKeyPairSync("ml-kem-1024", ...)
+      - pattern: generateKeyPair("ml-kem-1024", ...)
+      - pattern: generateKeyPairSync("ml-kem-1024", ...)
+      - pattern: '{ ..., name: "ML-KEM-1024", ... }'
+      - pattern: $SUBTLE.generateKey("ML-KEM-1024", ...)
+      - pattern: $SUBTLE.importKey($FMT, $KEY, "ML-KEM-1024", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-128s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-128s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-128s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-128s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-128s", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-128s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-128s", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-128f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-128f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-128f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-128f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-128f", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-128f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-128f", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-192s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-192s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-192s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-192s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-192s", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-192s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-192s", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-192f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-192f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-192f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-192f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-192f", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-192f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-192f", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-256s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-256s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-256s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-256s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-256s", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-256s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-256s", ...)
+
+  - id: darnit.pqc.js.slhdsa-sha2-256f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHA2-256f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHA2-256f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-sha2-256f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-sha2-256f", ...)
+      - pattern: generateKeyPair("slh-dsa-sha2-256f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-sha2-256f", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-128s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-128s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-128s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-128s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-128s", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-128s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-128s", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-128f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-128f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-128f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-128f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-128f", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-128f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-128f", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-192s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-192s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-192s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-192s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-192s", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-192s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-192s", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-192f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-192f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-192f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-192f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-192f", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-192f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-192f", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-256s
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-256s post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-256s
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-256s", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-256s", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-256s", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-256s", ...)
+
+  - id: darnit.pqc.js.slhdsa-shake-256f
+    languages: [javascript, typescript]
+    severity: INFO
+    message: "JavaScript/TypeScript SLH-DSA-SHAKE-256f post-quantum signature usage"
+    metadata:
+      algorithm: SLH-DSA-SHAKE-256f
+    pattern-either:
+      - pattern: crypto.generateKeyPair("slh-dsa-shake-256f", ...)
+      - pattern: crypto.generateKeyPairSync("slh-dsa-shake-256f", ...)
+      - pattern: generateKeyPair("slh-dsa-shake-256f", ...)
+      - pattern: generateKeyPairSync("slh-dsa-shake-256f", ...)

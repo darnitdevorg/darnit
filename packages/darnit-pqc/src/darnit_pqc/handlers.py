@@ -50,9 +50,6 @@ def pqc_inventory_handler(config: dict[str, Any], context: HandlerContext) -> Ha
             error_class=inv.error_class,
         )
 
-    # Evidence-only handler (ceiling=set()): always returns INCONCLUSIVE rather than
-    # PASS or WARN so incomplete_evidence is never misreported as WARN and PQ-01
-    # never implies an inventory is complete.
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
         message=inv.summary_message,
