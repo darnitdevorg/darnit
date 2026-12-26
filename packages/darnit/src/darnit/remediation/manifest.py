@@ -275,11 +275,25 @@ def load_run(
     return None
 
 
+def load_runs(repository: str, *, checkout: str | Path | None = None) -> list[RunManifest]:
+    """Load all valid runs for ``repository``, newest first."""
+    directory = runs_dir(repository)
+    if _inside(directory, checkout) or not directory.is_dir():
+        return []
+    runs = []
+    for candidate in sorted((p for p in directory.glob("*.json") if _RUN_ID.match(p.stem)), reverse=True):
+        run = _read(candidate)
+        if run is not None and run.repository == repository:
+            runs.append(run)
+    return runs
+
+
 __all__ = [
     "LOCAL_HOST",
     "ManifestFile",
     "RunManifest",
     "load_run",
+    "load_runs",
     "manifest_path",
     "new_run_id",
     "record_change_set",

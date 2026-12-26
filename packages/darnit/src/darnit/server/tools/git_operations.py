@@ -246,7 +246,8 @@ def commit_remediation_changes_impl(
         host: Host of the repository owner and repo name, when not github.com
 
     Returns:
-        Success message listing every committed file, or error
+        Success message listing every committed file and any earlier runs with
+        files still eligible for commit, or error
     """
     resolved_path, error = validate_local_path(local_path)
     if error:
@@ -384,6 +385,21 @@ def _report_commit(
         if unexpected
         else ""
     )
+    try:
+        stale_runs = _earlier_uncommitted_runs(resolved_path, repository, run, branch)
+        stale_run_lines = [
+            f'{stale_run.run_id}: {", ".join(files)}; '
+            f'commit_remediation_changes(run_id="{stale_run.run_id}")'
+            for stale_run, files in stale_runs
+        ]
+        stale_runs_note = (
+            "\n\n**Warning:** earlier remediation runs still have uncommitted files:\n"
+            f"{_bullets(stale_run_lines)}"
+            if stale_runs
+            else ""
+        )
+    except (OSError, GitStateError, ValueError) as e:
+        stale_runs_note = f"\n\n**Warning:** could not check earlier remediation runs for uncommitted files: {e}"
 
     return f"""Changes committed successfully
 
@@ -393,11 +409,40 @@ def _report_commit(
 **Files:** {len(committed)} file(s) committed
 
 **Committed files:**
-{_bullets(committed)}{ignored_note}{unexpected_note}
+{_bullets(committed)}{ignored_note}{unexpected_note}{stale_runs_note}
 
 **Next step:**
 Create a pull request: `create_remediation_pr(local_path="{resolved_path}", run_id="{run.run_id}"{repo_args})`
 """
+
+
+def _earlier_uncommitted_runs(
+    resolved_path: str,
+    repository: str,
+    committed_run: manifest.RunManifest,
+    branch: str | None,
+) -> list[tuple[manifest.RunManifest, list[str]]]:
+    """Find earlier runs with files still safe to commit on the current branch."""
+    stale_runs = []
+    for run in manifest.load_runs(repository, checkout=resolved_path):
+        if run.run_id >= committed_run.run_id:
+            continue
+        if run.branch not in (None, branch):
+            continue
+        uncommitted = []
+        for entry in run.files:
+            if is_ignored(resolved_path, entry.path):
+                continue
+            try:
+                with open(os.path.join(resolved_path, entry.path), "rb") as f:
+                    current = f.read()
+            except FileNotFoundError:
+                continue
+            if content_digest(current) == entry.after_digest and has_uncommitted_changes(resolved_path, entry.path):
+                uncommitted.append(entry.path)
+        if uncommitted:
+            stale_runs.append((run, sorted(uncommitted)))
+    return stale_runs
 
 
 def _pr_body(changed_files: list[str]) -> str:
