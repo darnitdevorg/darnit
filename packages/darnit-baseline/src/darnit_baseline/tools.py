@@ -266,6 +266,9 @@ def audit_openssf_baseline(
             tags_list = list(tags)
 
     default_branch = _detect_default_branch(repo_path)
+    initial_attestation_worktree_error = (
+        _attestation_worktree_error(repo_path) if attest and owner and repo else None
+    )
 
     # Delegate to canonical audit pipeline
     results, summary = run_sieve_audit(
@@ -352,7 +355,7 @@ def audit_openssf_baseline(
         )
 
     if attest:
-        attest_note = _attest_audit(
+        attest_note = initial_attestation_worktree_error or _attest_audit(
             owner, repo, repo_path, level, default_branch,
             results, summary, sign=sign_attestation, staging=staging,
             trust=metadata["trust"], repository_url=repository_url,
@@ -386,6 +389,10 @@ def _attest_audit(
     if not owner or not repo:
         return "❌ Attestation skipped: owner/repo could not be determined."
 
+    worktree_error = _attestation_worktree_error(repo_path)
+    if worktree_error:
+        return worktree_error
+
     try:
         from darnit.tools.audit import calculate_compliance
         from darnit_baseline.attestation import generate_attestation_from_results
@@ -403,6 +410,18 @@ def _attest_audit(
         return first_line if first_line.startswith("✅") else message
     except Exception as e:
         return f"❌ Attestation failed: {e}"
+
+
+def _attestation_worktree_error(repo_path: Path) -> str | None:
+    """Refuse to bind working-tree results to a commit when the tree is dirty."""
+    from darnit_baseline.attestation import get_git_status
+
+    status = get_git_status(str(repo_path))
+    if status is None:
+        return "❌ Attestation skipped: could not verify git working-tree status."
+    if status:
+        return "❌ Attestation skipped: repository has uncommitted changes; commit or discard them before generating an attestation."
+    return None
 
 
 def list_available_checks(profile: str | None = None) -> str:
@@ -1424,6 +1443,9 @@ def generate_attestation(
     if not owner or not repo:
         return "❌ Error: owner/repo could not be determined. Pass them explicitly."
     repository_url = _repository_url(target, owner, repo, detected)
+    worktree_error = _attestation_worktree_error(repo_path)
+    if worktree_error:
+        return worktree_error
 
     try:
         from darnit.config.operator.loader import resolve_operator_config
@@ -1443,6 +1465,10 @@ def generate_attestation(
             operator_config=operator_config,
             target=target,
         )
+        worktree_error = _attestation_worktree_error(repo_path)
+        if worktree_error:
+            return worktree_error
+
         compliance = calculate_compliance(results, level)
         audit_result = _build_audit_result(
             owner, repo, repo_path, level, default_branch,

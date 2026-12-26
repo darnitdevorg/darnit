@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from darnit.core.executables import program_argv
-from darnit_baseline.attestation.git import get_git_commit, get_git_ref
+from darnit_baseline.attestation.git import get_git_commit, get_git_ref, get_git_status
 
 
 @pytest.mark.unit
@@ -136,3 +136,27 @@ class TestRealGitRepoIntegration:
 
         ref = get_git_ref(str(repo_dir))
         assert ref in ("main", "master")
+
+    def test_git_status_reports_dirty_files(self, tmp_path: Path) -> None:
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        subprocess.run(["git", "init", "--quiet"], cwd=repo_dir, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_dir, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo_dir, check=True)
+
+        tracked = repo_dir / "tracked.txt"
+        tracked.write_text("committed\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tracked.txt"], cwd=repo_dir, check=True)
+        subprocess.run(["git", "commit", "--quiet", "-m", "initial"], cwd=repo_dir, check=True)
+        assert get_git_status(str(repo_dir)) == ""
+
+        tracked.write_text("modified\n", encoding="utf-8")
+        (repo_dir / "staged.txt").write_text("staged\n", encoding="utf-8")
+        subprocess.run(["git", "add", "staged.txt"], cwd=repo_dir, check=True)
+        (repo_dir / "untracked.txt").write_text("new\n", encoding="utf-8")
+
+        status = get_git_status(str(repo_dir))
+        assert status is not None
+        assert "tracked.txt" in status
+        assert "staged.txt" in status
+        assert "untracked.txt" in status

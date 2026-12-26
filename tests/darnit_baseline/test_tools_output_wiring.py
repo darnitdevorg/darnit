@@ -6,6 +6,8 @@ These guard two previously-silent failures:
 """
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +26,15 @@ def fake_audit(monkeypatch):
         return FAKE_RESULTS, FAKE_SUMMARY
 
     monkeypatch.setattr(audit_mod, "run_sieve_audit", _fake_run_sieve_audit)
+
+
+def _init_git_repo(path: Path) -> None:
+    subprocess.run(["git", "init", "--quiet"], cwd=path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True)
+    (path / "SECURITY.md").write_text("committed policy\n", encoding="utf-8")
+    subprocess.run(["git", "add", "SECURITY.md"], cwd=path, check=True)
+    subprocess.run(["git", "commit", "--quiet", "-m", "initial"], cwd=path, check=True)
 
 
 class TestSarifOutputFormat:
@@ -67,6 +78,7 @@ class TestAttestWiring:
         import darnit_baseline.attestation as attestation_pkg
         from darnit_baseline.tools import audit_openssf_baseline
 
+        _init_git_repo(tmp_path)
         captured = {}
 
         def _fake_generate(audit_result, sign=True, staging=False, **kwargs):
@@ -90,6 +102,52 @@ class TestAttestWiring:
         assert captured["sign"] is False
         assert captured["audit_result"].owner == "acme"
         assert captured["audit_result"].all_results == FAKE_RESULTS
+
+    def test_attestation_refuses_a_dirty_worktree_before_audit(self, tmp_path, monkeypatch):
+        import darnit.tools.audit as audit_mod
+        from darnit_baseline.tools import generate_attestation
+
+        _init_git_repo(tmp_path)
+        (tmp_path / "SECURITY.md").write_text("uncommitted policy\n", encoding="utf-8")
+        monkeypatch.setattr("darnit_baseline.tools.distrust_repository", lambda _path: None)
+
+        def unexpected_audit(*_args, **_kwargs):
+            raise AssertionError("attestation must not audit a dirty working tree")
+
+        monkeypatch.setattr(audit_mod, "run_sieve_audit", unexpected_audit)
+        output = generate_attestation(
+            owner="acme",
+            repo="widget",
+            local_path=str(tmp_path),
+            level=1,
+            sign=False,
+        )
+
+        assert "uncommitted changes" in output.lower()
+
+    def test_audit_runs_but_skips_attestation_for_a_dirty_worktree(self, fake_audit, tmp_path, monkeypatch):
+        import darnit_baseline.attestation as attestation_pkg
+        from darnit_baseline.tools import audit_openssf_baseline
+
+        _init_git_repo(tmp_path)
+        (tmp_path / "SECURITY.md").write_text("uncommitted policy\n", encoding="utf-8")
+        monkeypatch.setattr(
+            attestation_pkg,
+            "generate_attestation_from_results",
+            lambda *_args, **_kwargs: pytest.fail("must not generate an attestation"),
+        )
+
+        output = audit_openssf_baseline(
+            owner="acme",
+            repo="widget",
+            local_path=str(tmp_path),
+            level=1,
+            attest=True,
+            sign_attestation=False,
+        )
+
+        assert "OpenSSF Baseline Audit Report" in output
+        assert "uncommitted changes" in output.lower()
 
     def test_attest_skipped_without_owner_repo(self, fake_audit, tmp_path):
         from darnit_baseline.tools import audit_openssf_baseline
@@ -125,6 +183,8 @@ class TestGenerateAttestationToolImports:
     def test_tool_uses_existing_attestation_api(self, fake_audit, tmp_path, monkeypatch):
         import darnit_baseline.attestation as attestation_pkg
         from darnit_baseline.tools import generate_attestation
+
+        _init_git_repo(tmp_path)
 
         def _fake_generate(audit_result, **kwargs):
             return "✅ Attestation saved to: /tmp/fake.intoto.json"
