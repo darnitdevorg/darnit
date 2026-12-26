@@ -139,8 +139,10 @@ def _is_self_reference(line: str) -> bool:
             body = body[len(prefix) :].strip()
             break
     else:
-        # Not editable. A bare local path is still a self-reference.
-        return body in (".", "..") or body.startswith(("./", "../"))
+        # Not editable. A bare local path (including extras like `.[dev]` or
+        # Windows-style `.\` / `..\`) is still a self-reference.
+        normalized = body.replace("\\", "/")
+        return normalized in (".", "..") or normalized.startswith((".[", "..[", "./", "../"))
     return "://" not in body and "+" not in body
 
 
