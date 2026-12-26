@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Release smoke tests no longer check the binary, Homebrew and Claude Code plugin channels or a container SBOM
+  attestation, none of which `release.yml` produces yet, and the container docs no longer describe that SBOM (#593).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
 - RE-02.01 (`darnit-amber`) enforces repository containment across its CI and build file collectors using `within_repository` and skips symlinks during nested and `scripts/` traversal (fixes #1369).
