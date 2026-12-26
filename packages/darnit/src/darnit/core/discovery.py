@@ -171,6 +171,13 @@ def register_implementation_handlers(framework_name: str | None) -> bool:
     if not methods:
         return False
 
+    from darnit.sieve.handler_registry import get_sieve_handler_registry
+
+    # What the hook registers is this implementation's whether or not it sets
+    # its plugin context: otherwise it is taken for core and may replace a
+    # core or another plugin's step type (framework-design 3.0.3).
+    registry = get_sieve_handler_registry()
+    previous = registry.set_hook_plugin(framework_name)
     try:
         for method in methods:
             method()
@@ -183,6 +190,8 @@ def register_implementation_handlers(framework_name: str | None) -> bool:
             err,
         )
         return False
+    finally:
+        registry.set_hook_plugin(previous)
 
     _registration_errors.pop(framework_name, None)
     logger.debug("Registered handlers for '%s'", framework_name)
