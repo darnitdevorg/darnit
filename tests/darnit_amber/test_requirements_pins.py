@@ -177,3 +177,12 @@ class TestFileClassification:
         report = classify(f"-e git+https://x/y@{SHA1}\n")
         assert len(report.lines) == 1
         assert report.classification is FileClassification.VERSION_PINNED
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize("self_ref", [".[dev]", "..[test,lint]", r".\sub", r"..\local"])
+    def test_non_editable_local_extras_and_windows_paths_are_self_references(self, self_ref: str) -> None:
+        """Non-editable `.[dev]` and Windows relative paths skip as self-references."""
+        text = f"{self_ref}\nnumpy==1.0 --hash=sha256:{HASH}\n"
+        report = classify(text)
+        assert report.classification is FileClassification.HASH_PINNED
+        assert len(report.lines) == 1
