@@ -2,9 +2,9 @@ name: CI Tests
 
 on:
   push:
-    branches: [ main ]
+    branches: [ << BRANCH >> ]
   pull_request:
-    branches: [ main ]
+    branches: [ << BRANCH >> ]
 
 permissions:
   contents: read

@@ -683,7 +683,7 @@ def get_git_commit(local_path: str) -> str | None:
 
 
 def detect_default_branch(repo_path: str | Path) -> str:
-    """Read the full default branch name from origin/HEAD, falling back to main."""
+    """Read the default branch from origin/HEAD, then the current branch, then main."""
     try:
         result = subprocess.run(
             program_argv(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], repo_path),
@@ -700,6 +700,18 @@ def detect_default_branch(repo_path: str | Path) -> str:
         prefix = "refs/remotes/origin/"
         if ref.startswith(prefix):
             return ref.removeprefix(prefix)
+    try:
+        result = subprocess.run(
+            program_argv(["git", "symbolic-ref", "--short", "HEAD"], repo_path),
+            capture_output=True,
+            text=True,
+            cwd=repo_path,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "main"
+    if result.returncode == 0 and result.stdout.strip():
+        return result.stdout.strip()
     return "main"
 
 
