@@ -20,6 +20,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from darnit.sieve.builtin_handlers import llm_eval_handler
+from darnit.sieve.handler_registry import HandlerContext
+
 try:
     import tomllib
 except ImportError:  # Python 3.10
@@ -46,6 +49,45 @@ def _iter_llm_eval_passes():
 
 
 class TestLLMEvalFilesToInclude:
+    def test_qa0401_includes_security_insights_ahead_of_resolved_docs(self, tmp_path):
+        """Security Insights repository lists reach the LLM despite a full docs list (#1429)."""
+        paths = [
+            "security-insights.yml",
+            "SECURITY-INSIGHTS.yml",
+            ".github/security-insights.yml",
+            ".gitlab/security-insights.yml",
+            "$RESOLVED_FILES",
+        ]
+        control_pass = next(
+            p for control_id, _, p in _iter_llm_eval_passes() if control_id == "OSPS-QA-04.01"
+        )
+        assert control_pass["files_to_include"] == paths
+
+        insights = tmp_path / ".github" / "security-insights.yml"
+        insights.parent.mkdir()
+        insights.write_text("project:\n  repositories:\n    - https://github.com/org/repo\n", encoding="utf-8")
+        doc_paths = ["README.md", *(f"docs/doc{i}.md" for i in range(4))]
+        for doc_path in doc_paths:
+            path = tmp_path / doc_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"Documentation: {doc_path}", encoding="utf-8")
+
+        context = HandlerContext(
+            local_path=str(tmp_path),
+            owner="testorg",
+            repo="testrepo",
+            default_branch="main",
+            control_id="OSPS-QA-04.01",
+            gathered_evidence={"resolved_files": [str(tmp_path / path) for path in doc_paths]},
+        )
+        result = llm_eval_handler(control_pass, context)
+        file_contents = result.details["consultation_request"]["file_contents"]
+
+        assert file_contents[".github/security-insights.yml"].find("https://github.com/org/repo") >= 0
+        assert "README.md" in file_contents
+        assert len(file_contents) == 5
+        assert "docs/doc3.md" not in file_contents
+
     def test_no_pass_ships_lone_found_file(self):
         """FR: `files_to_include` MUST enumerate real candidate paths.
 

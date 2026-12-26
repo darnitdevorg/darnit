@@ -2126,7 +2126,13 @@ prompt = """Evaluate whether this documentation lists the codebases (repositorie
 1. Is there an explicit list of the repositories or subprojects?
 2. Does each entry identify where the codebase lives?
 Mentions of the words module or package without a list MUST fail."""
-files_to_include = ["README.md", "$RESOLVED_FILES"]
+files_to_include = [
+    "security-insights.yml",
+    "SECURITY-INSIGHTS.yml",
+    ".github/security-insights.yml",
+    ".gitlab/security-insights.yml",
+    "$RESOLVED_FILES",
+]
 confidence_threshold = 0.7
 analysis_hints = [
     "A table or bullet list of repositories or workspace members counts",
