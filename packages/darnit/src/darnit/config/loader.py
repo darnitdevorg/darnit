@@ -26,7 +26,13 @@ from darnit.config.schema import (
     ProjectConfig,
 )
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import OutsideRepositoryError, open_in_repository
+from darnit.core.repo_files import (
+    OutsideRepositoryError,
+    escaping_entry,
+    open_in_repository,
+    resolve_in_repository,
+    within_repository,
+)
 
 logger = get_logger("config.loader")
 
@@ -194,6 +200,12 @@ def _validation_errors(exc: ValidationError) -> tuple[str, ...]:
 
 
 def _check_file(root: str, path: str, model: type, *, empty_is_valid: bool) -> ProjectFile:
+    # Check containment before existence: a symlinked .project directory or a
+    # dangling symlink pointing outside the repository is not an absent file.
+    # It is repository content that would redirect reads and writes outside.
+    if not within_repository(root, path):
+        entry = escaping_entry(root, path)
+        return ProjectFile(path, "invalid", errors=(f"{entry} resolves outside the repository",))
     if not os.path.exists(path):
         return ProjectFile(path, "absent")
     try:
@@ -311,7 +323,8 @@ def _write_yaml_file(path: str, data: dict[str, Any], header_lines: list[str]) -
 def save_project_config(config: ProjectConfig, local_path: str) -> str:
     """Save project configuration to .project/ directory.
 
-    Creates project.yaml and extension files as needed.
+    Creates project.yaml and extension files as needed. Refuses to follow a
+    symlink that resolves outside the repository.
 
     Args:
         config: ProjectConfig to save
@@ -319,8 +332,13 @@ def save_project_config(config: ProjectConfig, local_path: str) -> str:
 
     Returns:
         Path to the saved project.yaml file
+
+    Raises:
+        OutsideRepositoryError: .project/ or one of its files resolves outside
+            the repository.
     """
     project_dir = os.path.join(local_path, PROJECT_DIR)
+    resolve_in_repository(local_path, project_dir)
     os.makedirs(project_dir, exist_ok=True)
 
     # Export config to dict
@@ -336,13 +354,13 @@ def save_project_config(config: ProjectConfig, local_path: str) -> str:
 
     # Write project.yaml (CNCF standard fields)
     project_path = os.path.join(project_dir, PROJECT_FILE)
-    _write_yaml_file(project_path, project_data, PROJECT_FILE_HEADER)
+    _write_yaml_file(resolve_in_repository(local_path, project_path), project_data, PROJECT_FILE_HEADER)
 
     # Write each extension file
     for ext in EXTENSION_REGISTRY:
         if ext.filename in extension_files:
             ext_path = os.path.join(project_dir, ext.filename)
-            _write_yaml_file(ext_path, extension_files[ext.filename], ext.header)
+            _write_yaml_file(resolve_in_repository(local_path, ext_path), extension_files[ext.filename], ext.header)
             logger.debug(f"Wrote extension file {ext.filename}")
 
     return project_path
@@ -371,29 +389,50 @@ def _block_indentation(text: str) -> tuple[int, int]:
     return mapping or 2, offset or 0
 
 
-def update_yaml_file(path: str, mutate: Callable[[Any], Any], header_lines: list[str] | None = None) -> bool:
+def _write_target(path: str, root: str | None) -> str:
+    """``path`` resolved inside ``root`` when one is given, so a symlink cannot escape it."""
+    return resolve_in_repository(root, path) if root is not None else path
+
+
+def update_yaml_file(
+    path: str,
+    mutate: Callable[[Any], Any],
+    header_lines: list[str] | None = None,
+    *,
+    root: str | None = None,
+) -> bool:
     """Round-trip ``path`` through ruamel.yaml, changing only what ``mutate`` changes.
 
     Comments, ordering, indentation, and keys ``mutate`` does not touch are
     preserved. A new file starts with ``header_lines`` as comments. Nothing
     is written when ``mutate`` returns False; returns whether the file was written.
+    When ``root`` is given, ``path`` must resolve inside it (raises
+    :class:`OutsideRepositoryError` otherwise).
     """
-    text = render_yaml_update(path, mutate, header_lines)
+    target = _write_target(path, root)
+    text = render_yaml_update(target, mutate, header_lines)
     if text is None:
         return False
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
         f.write(text)
     return True
 
 
-def render_yaml_update(path: str, mutate: Callable[[Any], Any], header_lines: list[str] | None = None) -> str | None:
+def render_yaml_update(
+    path: str,
+    mutate: Callable[[Any], Any],
+    header_lines: list[str] | None = None,
+    *,
+    root: str | None = None,
+) -> str | None:
     """The text :func:`update_yaml_file` would write to ``path``, or None when it would write nothing."""
     from io import StringIO
 
     from ruamel.yaml import YAML
     from ruamel.yaml.comments import CommentedMap
 
+    path = _write_target(path, root)
     yaml_rt = YAML()
     yaml_rt.preserve_quotes = True
     yaml_rt.width = 4096
@@ -426,7 +465,7 @@ def update_extension_file(local_path: str, mutate: Callable[[Any], None]) -> str
     """Round-trip update of ``.project/darnit.yaml``; returns its path."""
     extension = get_default_extension()
     path = os.path.join(local_path, PROJECT_DIR, extension.filename)
-    update_yaml_file(path, mutate, extension.header)
+    update_yaml_file(path, mutate, extension.header, root=local_path)
     return path
 
 
@@ -520,7 +559,7 @@ def render_project_config_update(
     ):
         if not targets:
             continue
-        text = render_yaml_update(path, _set_paths(targets), header)
+        text = render_yaml_update(path, _set_paths(targets), header, root=local_path)
         if text is not None:
             rendered[path] = text
     return rendered
