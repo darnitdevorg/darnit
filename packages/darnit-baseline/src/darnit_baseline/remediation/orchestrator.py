@@ -339,6 +339,7 @@ def _apply_control_remediation(
     local_path: str,
     owner: str | None = None,
     repo: str | None = None,
+    default_branch: str | None = None,
     dry_run: bool = True,
     enhance_with_llm: bool = False,
     target: str | None = None,
@@ -401,6 +402,11 @@ def _apply_control_remediation(
             "message": f"No remediation handlers defined for {control_id}",
         }
 
+    if default_branch is None:
+        from darnit.core.utils import detect_default_branch
+
+        default_branch = detect_default_branch(local_path)
+
     # --- Context validation (regardless of dry_run) ---
     if remediation.requires_context:
         check_result = check_context_requirements(
@@ -437,6 +443,7 @@ def _apply_control_remediation(
             local_path=local_path,
             owner=owner,
             repo=repo,
+            default_branch=default_branch,
             dry_run=dry_run,
             description=description,
             requires_api=remediation_config.requires_api,
@@ -481,6 +488,7 @@ def _apply_declarative_remediation(
     local_path: str,
     owner: str | None,
     repo: str | None,
+    default_branch: str,
     dry_run: bool,
     description: str = "",
     requires_api: bool = False,
@@ -579,6 +587,7 @@ def _apply_declarative_remediation(
             local_path=local_path,
             owner=owner,
             repo=repo,
+            default_branch=default_branch,
             host=_named_host(target),
             templates=templates or {},
             context_values=context_values,
@@ -1422,13 +1431,14 @@ def run_remediation(
         return RemediationReport(f"Error: {path_error}")
     local_path = resolved_path
 
-    from darnit.core.utils import detect_owner_repo
+    from darnit.core.utils import detect_default_branch, detect_owner_repo
 
     # Auto-detect owner/repo (origin first)
     if not owner or not repo:
         detected_owner, detected_repo = detect_owner_repo(local_path)
         owner = owner or detected_owner
         repo = repo or detected_repo
+    default_branch = detect_default_branch(local_path)
 
     # Load framework config (needed for control discovery)
     framework = _get_framework_config()
@@ -1685,6 +1695,7 @@ def run_remediation(
                 local_path=local_path,
                 owner=owner,
                 repo=repo,
+                default_branch=default_branch,
                 dry_run=dry_run,
                 enhance_with_llm=enhance_with_llm,
                 target=target,

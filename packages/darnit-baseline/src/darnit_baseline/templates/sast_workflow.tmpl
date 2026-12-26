@@ -2,9 +2,9 @@ name: SAST Scan
 
 on:
   push:
-    branches: [ main ]
+    branches: [ << BRANCH >> ]
   pull_request:
-    branches: [ main ]
+    branches: [ << BRANCH >> ]
   schedule:
     - cron: '0 6 * * 1'  # Weekly on Monday
 
