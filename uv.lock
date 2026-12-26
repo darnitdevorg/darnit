@@ -21,6 +21,7 @@ members = [
     "darnit-gittuf",
     "darnit-hello",
     "darnit-mcp",
+    "darnit-pqc",
     "darnit-reproducibility",
     "darnit-testchecks",
 ]
@@ -629,6 +630,7 @@ parity-tier2 = [
 dev = [
     { name = "darnit-csl" },
     { name = "darnit-hello" },
+    { name = "darnit-pqc" },
     { name = "darnit-testchecks" },
     { name = "jsonschema" },
     { name = "mypy" },
@@ -661,6 +663,7 @@ provides-extras = ["attestation", "dev", "parity-tier2"]
 dev = [
     { name = "darnit-csl", editable = "packages/darnit-csl" },
     { name = "darnit-hello", editable = "packages/darnit-hello" },
+    { name = "darnit-pqc", editable = "packages/darnit-pqc" },
     { name = "darnit-testchecks", editable = "packages/darnit-testchecks" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mypy", specifier = ">=1.8.0" },
@@ -670,6 +673,17 @@ dev = [
     { name = "syrupy", specifier = ">=4.0.0" },
     { name = "zizmor", specifier = "==1.33.1" },
 ]
+
+[[package]]
+name = "darnit-pqc"
+version = "0.1.0"
+source = { editable = "packages/darnit-pqc" }
+dependencies = [
+    { name = "darnit-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "darnit-core", editable = "packages/darnit" }]
 
 [[package]]
 name = "darnit-reproducibility"

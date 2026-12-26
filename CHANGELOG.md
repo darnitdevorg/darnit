@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Experimental `darnit-pqc` workspace plugin (#840): `PQ-01` inventories the cryptographic algorithms used by
+  first-party code, with scan coverage, as evidence only (it never concludes PASS). It runs bundled Opengrep rules
+  for Python, Go, JavaScript, TypeScript, C and C++, and reads CycloneDX CBOMs in the repository. `export_pqc_cbom`
+  writes or merges a CycloneDX 1.6 CBOM at an explicit path.
 - `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
   `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
   local file path in addition to Git checkouts, unpack safely against path

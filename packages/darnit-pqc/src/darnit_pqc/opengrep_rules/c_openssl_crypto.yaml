@@ -1,0 +1,133 @@
+rules:
+  - id: darnit.pqc.c.rsa
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL RSA usage"
+    metadata:
+      algorithm: RSA
+    pattern-either:
+      - pattern: RSA_generate_key_ex(...)
+      - pattern: EVP_PKEY_RSA
+
+  - id: darnit.pqc.c.ec
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL elliptic-curve usage"
+    metadata:
+      algorithm: EC
+    pattern-either:
+      - pattern: EC_KEY_new_by_curve_name(...)
+      - pattern: EVP_PKEY_EC
+
+  - id: darnit.pqc.c.aes-gcm
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL AES-GCM usage"
+    metadata:
+      algorithm: AES-GCM
+    pattern-either:
+      - pattern: EVP_aes_256_gcm()
+      - pattern: EVP_aes_128_gcm()
+
+  - id: darnit.pqc.c.sha256
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL SHA-256 usage"
+    metadata:
+      algorithm: SHA-256
+    pattern-either:
+      - pattern: EVP_sha256()
+      - pattern: SHA256(...)
+
+  - id: darnit.pqc.c.tls
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL TLS context setup"
+    metadata:
+      algorithm: TLS
+      asset_type: protocol
+    pattern-either:
+      - pattern: SSL_CTX_new(...)
+      - pattern: TLS_method()
+
+  - id: darnit.pqc.c.x25519
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL X25519 usage"
+    metadata:
+      algorithm: X25519
+    pattern-either:
+      - pattern: EVP_PKEY_X25519
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "X25519", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "X25519", $PROPQ)
+
+  - id: darnit.pqc.c.ed25519
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL Ed25519 usage"
+    metadata:
+      algorithm: Ed25519
+    pattern-either:
+      - pattern: EVP_PKEY_ED25519
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ED25519", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ED25519", $PROPQ)
+
+  - id: darnit.pqc.c.mldsa44
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-DSA-44 usage"
+    metadata:
+      algorithm: ML-DSA-44
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-DSA-44", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-DSA-44", $PROPQ)
+
+  - id: darnit.pqc.c.mldsa65
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-DSA-65 usage"
+    metadata:
+      algorithm: ML-DSA-65
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-DSA-65", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-DSA-65", $PROPQ)
+
+  - id: darnit.pqc.c.mldsa87
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-DSA-87 usage"
+    metadata:
+      algorithm: ML-DSA-87
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-DSA-87", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-DSA-87", $PROPQ)
+
+  - id: darnit.pqc.c.mlkem512
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-KEM-512 usage"
+    metadata:
+      algorithm: ML-KEM-512
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-KEM-512", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-KEM-512", $PROPQ)
+
+  - id: darnit.pqc.c.mlkem768
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-KEM-768 usage"
+    metadata:
+      algorithm: ML-KEM-768
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-KEM-768", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-KEM-768", $PROPQ)
+
+  - id: darnit.pqc.c.mlkem1024
+    languages: [c, cpp]
+    severity: INFO
+    message: "OpenSSL ML-KEM-1024 usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: EVP_PKEY_Q_keygen($LIB, $PROPQ, "ML-KEM-1024", ...)
+      - pattern: EVP_PKEY_CTX_new_from_name($LIB, "ML-KEM-1024", $PROPQ)
