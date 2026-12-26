@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traversal and escaping links, record the archive's SHA-256 digest in the
   statement's subject (`sha256`), skip the Witness Git attestor (`--attestations
   product`), and refuse `rerun` when the archive digest differs (fixes #746).
+- `darnit-amber`'s RE-01.02 finds container images in README `docker run` and `docker pull` commands split over several lines with backslashes (#1435).
 
 ## [0.2.0] - 2026-12-23
 
