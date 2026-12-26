@@ -393,7 +393,7 @@ def result_to_sarif_result(
     location = get_location_for_control(control_id, local_path)
 
     # Generate fingerprint for alert deduplication
-    fingerprint = _generate_fingerprint(control_id, repo, status)
+    fingerprint = _generate_fingerprint(control_id, repo)
 
     sarif_result = {
         "ruleId": control_id,
@@ -523,18 +523,17 @@ def get_location_for_control(
     }
 
 
-def _generate_fingerprint(control_id: str, repo: str, status: str) -> str:
+def _generate_fingerprint(control_id: str, repo: str) -> str:
     """Generate stable fingerprint for alert deduplication.
 
     Args:
         control_id: OSPS control ID
         repo: Repository name
-        status: Check status
 
     Returns:
         16-character hex fingerprint
     """
-    content = f"{control_id}:{repo}:{status}"
+    content = f"{control_id}:{repo}"
     return hashlib.sha256(content.encode()).hexdigest()[:16]
 
 
