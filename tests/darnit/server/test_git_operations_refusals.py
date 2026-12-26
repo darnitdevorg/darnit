@@ -296,6 +296,29 @@ class TestConflicts:
         run = manifest.load_run(IDENTITY, result.run_id)
         assert run is not None and run.commit is None
 
+    def test_default_commit_warns_about_earlier_uncommitted_runs(self, r_dirty: DirtyRepo) -> None:
+        repo = r_dirty.path
+        earlier = _apply(repo, SECURITY)
+        latest = _apply(repo, CONTRIBUTING)
+
+        commit = commit_changes(local_path=str(repo))
+
+        assert commit.startswith(SUCCESS), commit
+        assert git(repo, "diff-tree", "-r", "--no-commit-id", "--name-only", "HEAD").stdout.split() == [
+            "CONTRIBUTING.md"
+        ]
+        assert "earlier remediation runs still have uncommitted files" in commit
+        assert earlier.run_id in commit
+        assert "SECURITY.md" in commit
+        assert f'commit_remediation_changes(run_id="{earlier.run_id}")' in commit
+        assert latest.run_id in commit
+
+        earlier_commit = commit_changes(local_path=str(repo), run_id=earlier.run_id)
+        assert earlier_commit.startswith(SUCCESS), earlier_commit
+        assert git(repo, "diff-tree", "-r", "--no-commit-id", "--name-only", "HEAD").stdout.split() == [
+            "SECURITY.md"
+        ]
+
     def test_user_staged_changes_are_not_committed(self, r_dirty: DirtyRepo) -> None:
         repo = r_dirty.path
         git(repo, "add", "README.md")

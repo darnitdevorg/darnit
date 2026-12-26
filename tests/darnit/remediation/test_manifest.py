@@ -187,6 +187,26 @@ class TestLoadRun:
 
 
 @pytest.mark.unit
+class TestLoadRuns:
+    def test_loads_runs_newest_first_and_only_for_the_repository(
+        self, data_root: Path, checkout: Path
+    ) -> None:
+        first = manifest.start_run(REPO, checkout=checkout)
+        other = manifest.start_run("github.com/example-org/other", checkout=checkout)
+        latest = manifest.start_run(REPO, checkout=checkout)
+
+        assert manifest.load_runs(REPO, checkout=checkout) == [latest, first]
+        assert other not in manifest.load_runs(REPO, checkout=checkout)
+
+    def test_does_not_read_a_store_inside_the_checkout(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        root = tmp_path / "data"
+        monkeypatch.setattr(manifest, "user_data_root", lambda: root)
+        manifest.start_run(REPO, checkout=tmp_path / "elsewhere")
+
+        assert manifest.load_runs(REPO, checkout=tmp_path) == []
+
+
+@pytest.mark.unit
 class TestRepositoryIdentity:
     def test_operator_named_owner_and_repo(self, tmp_path: Path) -> None:
         assert manifest.repository_identity(tmp_path, "Example-Org", "Example") == REPO
