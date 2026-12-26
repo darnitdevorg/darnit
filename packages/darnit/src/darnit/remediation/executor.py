@@ -665,12 +665,16 @@ class RemediationExecutor:
         return False
 
     def _simulate_write_to_scratch(self, change: FileChange) -> None:
-        if self.scratch_path and change.changes and change.content is not None:
+        if self.scratch_path and change.changes:
             root = os.path.realpath(self.scratch_path)
             full_path = os.path.join(root, change.path)
             if within_repository(root, full_path):
-                os.makedirs(os.path.dirname(full_path), exist_ok=True)
-                _write_bytes_atomic(full_path, change.content.encode("utf-8"))
+                if change.action == "delete":
+                    if os.path.lexists(full_path) and not os.path.islink(full_path) and os.path.isfile(full_path):
+                        os.unlink(full_path)
+                elif change.content is not None:
+                    os.makedirs(os.path.dirname(full_path), exist_ok=True)
+                    _write_bytes_atomic(full_path, change.content.encode("utf-8"))
 
     def _approved_digests(self) -> frozenset[str]:
         platform = self.platform.approvals if self.platform is not None else frozenset()
@@ -860,6 +864,27 @@ class RemediationExecutor:
         """
         if not change.changes:
             return change
+        if change.action == "delete":
+            tree = self.scratch_path or self.local_path
+            root = os.path.realpath(tree)
+            full_path = os.path.join(tree, change.path)
+            if not within_repository(root, full_path):
+                raise WriteRefused(f"{change.path} resolves outside the repository")
+            if os.path.islink(full_path):
+                return FileChange(path=change.path, action="none", reason="symbolic_link")
+            if not os.path.lexists(full_path):
+                return FileChange(path=change.path, action="none", reason="already_exists")
+            if not os.path.isfile(full_path):
+                return FileChange(path=change.path, action="none", reason="not_regular_file")
+            try:
+                if not git_state.is_tracked(self.local_path, change.path):
+                    return FileChange(path=change.path, action="none", reason="not_tracked")
+                with open(full_path, "rb") as f:
+                    current = f.read()
+            except (OSError, git_state.GitStateError) as e:
+                raise WriteRefused(f"{change.path} cannot be checked: {e}") from e
+            if content_digest(current) != change.before_digest:
+                return FileChange(path=change.path, action="none", reason="digest_mismatch")
         change = self._real_change(change)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
@@ -931,12 +956,43 @@ class RemediationExecutor:
         if not within_repository(root, full_path):
             raise WriteRefused(f"{change.path} resolves outside the repository")
         planned_path, exists = change.path, os.path.lexists(full_path)
+        if change.action == "delete":
+            if os.path.islink(full_path):
+                return FileChange(path=change.path, action="none", reason="symbolic_link")
+            if not exists:
+                return FileChange(path=change.path, action="none", reason="already_exists")
+            if not os.path.isfile(full_path):
+                return FileChange(path=change.path, action="none", reason="not_regular_file")
         change = self._real_change(change)
-        assert change.content is not None
         full_path = os.path.join(root, change.path)
         user_changes, ignored = self._vcs_state(change.path)
         if user_changes:
             return FileChange(path=change.path, action="none", reason="user_changes_present")
+        if change.action == "delete":
+            try:
+                if not git_state.is_tracked(self.local_path, change.path):
+                    return FileChange(path=change.path, action="none", reason="not_tracked")
+                with open(full_path, "rb") as f:
+                    current = f.read()
+            except (OSError, git_state.GitStateError) as e:
+                raise WriteRefused(f"{change.path} cannot be checked: {e}") from e
+            if content_digest(current) != change.before_digest:
+                return FileChange(path=change.path, action="none", reason="digest_mismatch")
+            repository, run_id = self._ensure_run()
+            os.unlink(full_path)
+            manifest.record_file(
+                repository,
+                run_id,
+                change.path,
+                change.before_digest or "",
+                checkout=self.local_path,
+                deleted=True,
+            )
+            from darnit.core.utils import clear_dir_entries_cache
+
+            clear_dir_entries_cache()
+            return change
+        assert change.content is not None
         if change.action == "create" and exists:
             raise WriteRefused(f"{planned_path} exists; it was planned as a new file")
         if change.action == "modify":

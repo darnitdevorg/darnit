@@ -143,6 +143,8 @@ def _file_lines(change: FileChange, root: str | Path | None) -> list[str]:
     missing final newline is marked, so a change only in whitespace or line
     endings is never an empty diff.
     """
+    if change.action == "delete":
+        return [f"  delete {_printable(change.path)} (the file will be removed)"]
     current = _current_text(root, change) if change.action == "modify" else None
     if current is None:
         note = "; the current file cannot be read, so the full resulting content follows" if change.action == "modify" else ""

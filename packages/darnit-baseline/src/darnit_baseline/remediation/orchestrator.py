@@ -1913,7 +1913,7 @@ def _settled_outcome(r: dict[str, Any]) -> RemediationOutcome | None:
     if written or applied:
         return None
     unchanged = [FileChange.model_validate(c) for c in r.get("file_changes", []) if c.get("action") == "none"]
-    reasons = [c.reason for c in unchanged if c.reason]
+    reasons: list[str] = [c.reason for c in unchanged if c.reason]
     reasons += [p["reason"] for p in platform_results if p.get("reason")]
     reasons += [
         f"{h['handler']} returned {h['status']}: {h['message']}"
@@ -2029,7 +2029,7 @@ def _file_lines(changes: list[FileChange], *, preview: bool) -> list[str]:
         if change.action == "none":
             lines.append(f"- `{change.path}`: not written ({change.not_written_because()})")
             continue
-        verb = {"create": "created", "modify": "modified"}[change.action]
+        verb = {"create": "created", "modify": "modified", "delete": "deleted"}[change.action]
         lines.append(f"- `{change.path}`: {'would be ' + verb if preview else verb}")
         if change.ignored:
             lines.append("  - ignored by the repository's ignore rules; it is never committed")

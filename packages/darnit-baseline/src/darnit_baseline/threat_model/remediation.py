@@ -12,6 +12,7 @@ executor writes them and records them in the run manifest.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import posixpath
@@ -30,7 +31,7 @@ from darnit.sieve.handler_registry import (
 from .discovery_models import CandidateFinding, FileScanStats, FindingGroup
 from .grouping import group_by_cli_family, group_by_query_id
 from .ranking import apply_cap, assign_stride_for_cli_families
-from .renderers.common import VERIFICATION_PROMPT_OPEN, GeneratorOptions, severity_band
+from .renderers.common import VERIFICATION_PROMPT_OPEN, GeneratorOptions, query_id_to_slug, severity_band
 from .renderers.data_flow import render_data_flow
 from .renderers.group_file import render_group_file
 from .renderers.raw_json import render_raw_json
@@ -344,6 +345,30 @@ def _tracked(local_path: str, relative: str) -> bool:
     except OSError:
         return False
     return result.returncode == 0
+
+
+def _previous_finding_slugs(local_path: str, relative: str) -> set[str]:
+    """Slugs named by the committed raw findings file, or an empty set on the first run."""
+    if not _tracked(local_path, relative):
+        return set()
+    from darnit.remediation import git_state
+
+    result = git_state.run_git(local_path, "show", f"HEAD:{relative}")
+    if result.returncode != 0:
+        return set()
+    data = json.loads(result.stdout)
+    findings = data.get("findings") if isinstance(data, dict) else None
+    if not isinstance(findings, list):
+        raise ValueError(f"{relative} does not contain a findings list")
+    slugs: set[str] = set()
+    for finding in findings:
+        query_id = finding.get("query_id") if isinstance(finding, dict) else None
+        if not isinstance(query_id, str):
+            raise ValueError(f"{relative} contains a finding without a string query_id")
+        slug = query_id_to_slug(query_id)
+        if slug and slug not in {".", ".."} and "/" not in slug and "\\" not in slug:
+            slugs.add(slug)
+    return slugs
 
 
 def _darnit_summary(tree_path: str, relative: str) -> bool:
@@ -663,6 +688,50 @@ def generate_threat_model_handler(
         else planned_file_change(checkout_path, rel, text, overwrite, read_path=tree_path)
         for rel, text in contents.items()
     ]
+    if overwrite and replace_siblings:
+        raw_path = posixpath.join(output_dir, "raw-findings.json")
+        from darnit.remediation import git_state
+
+        try:
+            previous_slugs = _previous_finding_slugs(checkout_path, raw_path)
+        except (OSError, ValueError, git_state.GitStateError) as exc:
+            return HandlerResult(
+                status=HandlerResultStatus.ERROR,
+                message=f"Cannot read previous threat model findings: {exc}",
+                evidence={"path": path, "error": str(exc), **ts_evidence},
+            )
+        current_pages = {posixpath.join(output_dir, "findings", f"{group.slug}.md") for group in groups}
+        for slug in sorted(previous_slugs):
+            relative = posixpath.join(output_dir, "findings", f"{slug}.md")
+            if relative in current_pages:
+                continue
+            if refused := outside([relative]):
+                return refused
+            full_path = os.path.join(tree_path, relative)
+            if not os.path.lexists(full_path):
+                continue
+            if os.path.islink(full_path):
+                changes.append(FileChange(path=relative, action="none", reason="symbolic_link"))
+                continue
+            if not os.path.isfile(full_path):
+                changes.append(FileChange(path=relative, action="none", reason="not_regular_file"))
+                continue
+            if not _tracked(checkout_path, relative):
+                changes.append(FileChange(path=relative, action="none", reason="not_tracked"))
+                continue
+            try:
+                if git_state.has_uncommitted_changes(checkout_path, relative):
+                    changes.append(FileChange(path=relative, action="none", reason="user_changes_present"))
+                    continue
+                with open(full_path, "rb") as page_file:
+                    old_content = page_file.read()
+            except (OSError, git_state.GitStateError) as exc:
+                return HandlerResult(
+                    status=HandlerResultStatus.ERROR,
+                    message=f"Cannot check stale finding page {relative}: {exc}",
+                    evidence={"path": path, "error": str(exc), **ts_evidence},
+                )
+            changes.append(FileChange(path=relative, action="delete", before_digest=content_digest(old_content)))
 
     # The generator only sets stale flags in the reviewers' sidecar; it is
     # replaced only on the same terms as any other existing file.

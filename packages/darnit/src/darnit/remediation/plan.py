@@ -26,8 +26,17 @@ _FORBID = ConfigDict(extra="forbid")
 
 DIGEST_PREFIX = "sha256:"
 
-FileChangeAction = Literal["create", "modify", "none"]
-FileChangeReason = Literal["already_exists", "user_changes_present", "when_not_met", "created_by_other_control"]
+FileChangeAction = Literal["create", "modify", "delete", "none"]
+FileChangeReason = Literal[
+    "already_exists",
+    "user_changes_present",
+    "when_not_met",
+    "created_by_other_control",
+    "not_tracked",
+    "symbolic_link",
+    "not_regular_file",
+    "digest_mismatch",
+]
 OutcomeKind = Literal[
     "fixed",
     "changed_not_passing",
@@ -131,6 +140,12 @@ class FileChange(BaseModel):
             raise ValueError(f"a FileChange with action {self.action!r} has no reason")
         if self.created_by is not None:
             raise ValueError(f"a FileChange with action {self.action!r} has no created_by")
+        if self.action == "delete":
+            if self.content is not None or self.after_digest is not None:
+                raise ValueError("a deleted file has no resulting content or after_digest")
+            if self.before_digest is None:
+                raise ValueError("a deleted file needs the before_digest it was planned against")
+            return self
         if self.content is None:
             raise ValueError(f"a FileChange with action {self.action!r} needs its resulting content")
         if self.action == "create" and self.before_digest is not None:

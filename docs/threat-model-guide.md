@@ -24,6 +24,8 @@ docs/threatmodel/
 
 Without `output_path`, the MCP tool writes nothing and returns the report as text. An `output_path` named `SUMMARY.md` with `output_format="markdown"` (the default) gets this multi-file layout; any other path, and any `json` or `sarif` output, gets a single file in that format. A file next to `SUMMARY.md` (`data-flow.md`, `raw-findings.json`, `findings/*.md`) that already exists is replaced only when the `SUMMARY.md` already there was written by darnit; otherwise it is left as it is and reported as not written.
 
+On regeneration, Darnit also removes a stale `findings/<slug>.md` page only when the previous committed `raw-findings.json` listed that finding class, the current run no longer does, and the page is tracked, unchanged, not a symbolic link, and still has the content digest checked during planning. A page edited by hand or not tracked is kept and reported. Pages not listed by the previous committed raw findings, including hand-written notes, are never removed. Without a previous committed `raw-findings.json`, no findings pages are deleted.
+
 Commit both `docs/threatmodel/` and `.project/threatmodel/mitigations.yaml` to version control so threat model updates and mitigation decisions go through normal pull request review.
 
 ## Reviewing a generated report

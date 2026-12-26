@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -644,6 +645,28 @@ def test_every_report_names_the_creating_control():
     assert plain.not_written_because() == "already_exists"
 
 
+def test_preview_and_apply_reports_name_planned_deletions() -> None:
+    from darnit.cli import _remediation_lines
+    from darnit_baseline.remediation.orchestrator import _file_lines
+
+    deleted = FileChange(path="findings/old.md", action="delete", before_digest="sha256:" + "0" * 64)
+    item: dict[str, Any] = {
+        "step": "generate_threat_model[0]",
+        "file_changes": [deleted.model_dump(mode="json")],
+        "commands": [],
+        "previewable": True,
+        "requires_individual_approval": False,
+        "digest": "plan",
+    }
+    result: dict[str, Any] = {"control_id": "OSPS-SA-03.02", "plan": [item]}
+
+    assert "    delete findings/old.md" in _remediation_lines([result], applied=False)
+    result["file_changes"] = item["file_changes"]
+    assert "    deleted findings/old.md" in _remediation_lines([result], applied=True)
+    assert _file_lines([deleted], preview=True) == ["- `findings/old.md`: would be deleted"]
+    assert _file_lines([deleted], preview=False) == ["- `findings/old.md`: deleted"]
+
+
 @pytest.mark.unit
 class TestRefuseChangedPreview:
     """Apply refuses previewable items whose fresh plan differs from the approved preview."""
@@ -741,3 +764,44 @@ class TestRefuseChangedPreview:
         assert executor._item_is_approved(item, approvals=["sha256:other"]) is False
         assert executor._item_is_approved(item, approvals=["sha256:expected"]) is True
         assert executor._item_is_approved(item, approvals=[item.digest]) is True
+
+
+@pytest.mark.unit
+class TestDeleteChanges:
+    def test_delete_refuses_a_page_whose_digest_changed_after_planning(self, repo: Path, data_root: Path) -> None:
+        from darnit.remediation.plan import content_digest
+
+        page = repo / "findings" / "old.md"
+        page.parent.mkdir()
+        page.write_text("before\n", encoding="utf-8")
+        _git(repo, "init", "-q")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "initial page")
+        planned = FileChange(path="findings/old.md", action="delete", before_digest=content_digest("before\n"))
+        page.write_text("changed after plan\n", encoding="utf-8")
+        _git(repo, "add", "findings/old.md")
+        _git(repo, "commit", "-q", "-m", "change page after plan")
+
+        applied = _executor(repo)._write(planned)
+
+        assert (applied.action, applied.reason) == ("none", "digest_mismatch")
+        assert page.read_text(encoding="utf-8") == "changed after plan\n"
+        assert not data_root.exists()
+
+    def test_delete_refuses_a_symbolic_link(self, repo: Path, data_root: Path) -> None:
+        target = repo / "target.md"
+        target.write_text("target\n", encoding="utf-8")
+        page = repo / "findings" / "old.md"
+        page.parent.mkdir()
+        page.symlink_to(target)
+        _git(repo, "init", "-q")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "initial symlink")
+        planned = FileChange(path="findings/old.md", action="delete", before_digest="sha256:" + "0" * 64)
+
+        applied = _executor(repo)._write(planned)
+
+        assert (applied.action, applied.reason) == ("none", "symbolic_link")
+        assert page.is_symlink()
+        assert target.read_text(encoding="utf-8") == "target\n"
+        assert not data_root.exists()

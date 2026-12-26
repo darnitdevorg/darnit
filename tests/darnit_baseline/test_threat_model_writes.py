@@ -143,6 +143,20 @@ def _recorded(repo: Path) -> set[str]:
     return {f.path for f in run.files}
 
 
+def _add_stale_finding(repo: Path) -> str:
+    relative = "docs/threatmodel/findings/python-obsolete_rule.md"
+    raw_path = repo / "docs" / "threatmodel" / "raw-findings.json"
+    data = json.loads(raw_path.read_text(encoding="utf-8"))
+    data["findings"].append({"query_id": "python.obsolete_rule"})
+    raw_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    page = repo / relative
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("# Old finding\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "add old finding page")
+    return relative
+
+
 class TestOutputFormatAndPath:
     """The format asked for is the format written, and files next to it are left alone (#1367)."""
 
@@ -212,7 +226,14 @@ class TestOutputFormatAndPath:
         assert pages
         companions = {"docs/threatmodel/data-flow.md", "docs/threatmodel/raw-findings.json", *pages}
         for relative in companions:
-            (repo / relative).write_text("stale\n", encoding="utf-8")
+            path = repo / relative
+            if relative.endswith("raw-findings.json"):
+                path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            else:
+                path.write_text("stale\n", encoding="utf-8")
+        (repo / "docs" / "threatmodel" / "SUMMARY.md").write_text(
+            "stale\n\n<!-- darnit:verification-prompt-block -->\n", encoding="utf-8"
+        )
         _git(repo, "commit", "-q", "--no-gpg-sign", "-am", "stale companions")
 
         output = generate_threat_model(
@@ -222,6 +243,72 @@ class TestOutputFormatAndPath:
         assert "Not written" not in output, output
         assert companions <= _recorded(repo)
         assert all((repo / relative).read_text(encoding="utf-8") != "stale\n" for relative in companions)
+
+    def test_regeneration_deletes_a_stale_page_and_commit_records_removal(self, repo: Path) -> None:
+        generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "initial threat model")
+        stale = _add_stale_finding(repo)
+
+        output = generate_threat_model(
+            owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md"
+        )
+
+        assert f"Deleted 1 file(s) in {repo}: {stale}" in output
+        assert "Wrote " in output
+        assert not (repo / stale).exists()
+        run = manifest.load_run(manifest.repository_identity(str(repo), "o", "r"), checkout=repo)
+        assert run is not None
+        assert any(entry.path == stale and entry.deleted for entry in run.files)
+
+        committed = commit_remediation_changes(local_path=str(repo), run_id=run.run_id, owner="o", repo="r")
+
+        assert "Error" not in committed, committed
+        assert f"- {stale}" in committed
+        assert f"D\t{stale}" in _git(repo, "show", "--name-status", "--format=", "HEAD")
+
+    def test_dirty_stale_page_is_reported_and_not_recorded(self, repo: Path) -> None:
+        generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "initial threat model")
+        stale = _add_stale_finding(repo)
+        edited = "# Old finding\n\nUncommitted review note.\n"
+        (repo / stale).write_text(edited, encoding="utf-8")
+
+        output = generate_threat_model(
+            owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md"
+        )
+
+        assert (repo / stale).read_text(encoding="utf-8") == edited
+        assert f"Not written: {stale} (user_changes_present" in output
+        assert stale not in _recorded(repo)
+
+    def test_preview_includes_planned_stale_page_deletion(self, repo: Path) -> None:
+        from darnit.config.framework_schema import HandlerInvocation, RemediationConfig
+
+        generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path="docs/threatmodel/SUMMARY.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "initial threat model")
+        stale = _add_stale_finding(repo)
+        config = RemediationConfig(
+            handlers=[
+                HandlerInvocation.model_validate(
+                    {
+                        "handler": "generate_threat_model",
+                        "path": "docs/threatmodel/SUMMARY.md",
+                        "overwrite": True,
+                    }
+                )
+            ]
+        )
+
+        preview = RemediationExecutor(local_path=str(repo), owner="o", repo="r").execute(
+            "OSPS-SA-03.02", config, dry_run=True
+        )
+
+        planned = [change for item in preview.plan for change in item.file_changes]
+        assert any(change.path == stale and change.action == "delete" for change in planned)
+        assert (repo / stale).exists()
 
     def test_remediation_leaves_a_hand_written_file_next_to_its_summary(self, repo: Path) -> None:
         companion = repo / "docs" / "threatmodel" / "data-flow.md"

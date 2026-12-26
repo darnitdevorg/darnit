@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
-from darnit.remediation.plan import FileChange
+from darnit.remediation.plan import FileChange, content_digest
 from darnit.sieve.handler_registry import (
     HandlerContext,
     HandlerResult,
@@ -43,8 +43,11 @@ def _run(config: dict, context: HandlerContext) -> HandlerResult:
     for change in _planned(result).values():
         if change.changes:
             target = root / change.path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(change.content or "", encoding="utf-8")
+            if change.action == "delete":
+                target.unlink()
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(change.content or "", encoding="utf-8")
     return result
 
 
@@ -216,6 +219,95 @@ class TestFilesNextToTheSummary:
         assert snapshot(repo) == before, "the handler must not write"
         assert result.status == HandlerResultStatus.PASS, result.message
         return _planned(result)
+
+    def _seed_stale_page(self, repo: Path, query_id: str = "python.obsolete.old") -> str:
+        slug = query_id.replace(".", "-")
+        raw_path = repo / "docs" / "threatmodel" / "raw-findings.json"
+        data = json.loads(raw_path.read_text(encoding="utf-8"))
+        data["findings"].append({"query_id": query_id})
+        raw_path.write_text(json.dumps(data), encoding="utf-8")
+        stale = repo / "docs" / "threatmodel" / "findings" / f"{slug}.md"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_text("# Old finding\n", encoding="utf-8")
+        _commit_all(repo)
+        return f"docs/threatmodel/findings/{slug}.md"
+
+    def test_removed_previous_finding_is_planned_for_deletion(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        relative = self._seed_stale_page(repo)
+
+        change = self._plan(repo)[relative]
+
+        assert change.action == "delete"
+        assert change.before_digest == content_digest("# Old finding\n")
+        assert (repo / relative).read_text(encoding="utf-8") == "# Old finding\n"
+
+    def test_stale_page_with_uncommitted_edits_is_kept_and_reported(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        relative = self._seed_stale_page(repo)
+        edited = "# Old finding\n\nReview notes.\n"
+        (repo / relative).write_text(edited, encoding="utf-8")
+
+        change = self._plan(repo)[relative]
+
+        assert (change.action, change.reason) == ("none", "user_changes_present")
+        assert (repo / relative).read_text(encoding="utf-8") == edited
+
+    def test_unlisted_hand_written_findings_page_is_not_deleted(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        notes = repo / "docs" / "threatmodel" / "findings" / "notes.md"
+        notes.write_text("# Hand-written notes\n", encoding="utf-8")
+        _commit_all(repo)
+
+        changes = self._plan(repo)
+
+        assert "docs/threatmodel/findings/notes.md" not in changes
+        assert notes.read_text(encoding="utf-8") == "# Hand-written notes\n"
+
+    def test_no_previous_raw_findings_does_not_plan_deletions(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        summary = repo / "docs" / "threatmodel" / "SUMMARY.md"
+        summary.parent.mkdir(parents=True)
+        summary.write_text("<!-- darnit:verification-prompt-block -->\n", encoding="utf-8")
+        old_page = summary.parent / "findings" / "old.md"
+        old_page.parent.mkdir()
+        old_page.write_text("# Old\n", encoding="utf-8")
+        _commit_all(repo)
+
+        changes = self._plan(repo)
+
+        assert changes.get("docs/threatmodel/findings/old.md") is None
+        assert old_page.read_text(encoding="utf-8") == "# Old\n"
+
+    def test_stale_symbolic_link_is_kept_and_reported(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        relative = self._seed_stale_page(repo)
+        page = repo / relative
+        page.unlink()
+        target = repo / "target.md"
+        target.write_text("# Target\n", encoding="utf-8")
+        page.symlink_to(target)
+        _commit_all(repo)
+
+        change = self._plan(repo)[relative]
+
+        assert (change.action, change.reason) == ("none", "symbolic_link")
+        assert page.is_symlink()
+        assert target.read_text(encoding="utf-8") == "# Target\n"
+
+    def test_stale_page_reads_and_checks_the_scratch_overlay(self, tmp_path: Path) -> None:
+        repo = self._repo(tmp_path)
+        relative = self._seed_stale_page(repo)
+        scratch = self._scratch(tmp_path, repo)
+        scratch_page = scratch / relative
+        scratch_page.write_text("# Scratch version\n", encoding="utf-8")
+        (scratch / "docs" / "threatmodel" / "raw-findings.json").write_text('{"findings": []}\n', encoding="utf-8")
+
+        change = self._plan(repo, scratch)[relative]
+
+        assert change.action == "delete"
+        assert change.before_digest == content_digest("# Scratch version\n")
+        assert scratch_page.read_text(encoding="utf-8") == "# Scratch version\n"
 
     def test_hand_written_file_next_to_a_hand_written_summary_is_kept(self, tmp_path):
         repo = self._repo(tmp_path, summary="# Our threat model\n")
