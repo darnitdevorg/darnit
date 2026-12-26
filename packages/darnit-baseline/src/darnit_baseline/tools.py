@@ -16,6 +16,7 @@ from typing import Any
 
 from darnit.core.executables import distrust_repository
 from darnit.core.utils import detect_default_branch as _detect_default_branch
+from darnit.core.utils import validate_local_path
 
 # OSPS control-ID-to-tool mapping for audit report remediation suggestions.
 # This keeps all OSPS-specific knowledge in the implementation package.
@@ -40,6 +41,16 @@ OSPS_REMEDIATION_MAP: dict = {
     "framework_name": "OpenSSF Baseline",
     "pending_data_tool": "get_pending_data",
 }
+
+
+def _validate_tool_local_path(local_path: str, *, require_git: bool = True) -> tuple[Path, str | None]:
+    """Validate a tool's path, optionally allowing a directory without .git."""
+    resolved_path, error = validate_local_path(local_path)
+    repo_path = Path(resolved_path).resolve()
+    if error is not None and not require_git and "is not a git repository" in error:
+        distrust_repository(repo_path)
+        error = None
+    return repo_path, error
 
 
 def _compact_result(r: dict[str, Any]) -> dict[str, Any]:
@@ -163,7 +174,7 @@ def audit_openssf_baseline(
     Args:
         owner: GitHub Org/User (auto-detected from git if not provided)
         repo: Repository Name (auto-detected from git if not provided)
-        local_path: ABSOLUTE path to repo (e.g., "/Users/you/projects/repo")
+        local_path: Absolute path to a project directory; it need not contain .git
         level: Maximum OSPS level to check (1, 2, or 3). Default: 3
         tags: Filter controls by tags. Can be a string or list of strings.
               Examples: "domain=AC", ["domain=AC", "level=1"], "priority=low,priority=high"
@@ -190,6 +201,10 @@ def audit_openssf_baseline(
     Returns:
         Formatted audit report with compliance status and remediation instructions
     """
+    repo_path, path_error = _validate_tool_local_path(local_path, require_git=False)
+    if path_error:
+        return f"❌ Error: {path_error}"
+
     from darnit.config import (
         load_controls_from_effective,
         load_effective_config_by_name,
@@ -203,9 +218,6 @@ def audit_openssf_baseline(
         run_sieve_audit,
     )
 
-    # Resolve path
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     if not repo_path.exists():
         return f"❌ Error: Repository path not found: {repo_path}"
 
@@ -465,16 +477,17 @@ def get_project_config(local_path: str = ".") -> str:
     - CI/CD configuration references
 
     Args:
-        local_path: Path to repository
+        local_path: Path to a project directory; it need not contain .git
 
     Returns:
         Current configuration or instructions to create one
     """
+    repo_path, path_error = _validate_tool_local_path(local_path, require_git=False)
+    if path_error:
+        return f"❌ Error: {path_error}"
+
     from darnit.config import config_exists
     from darnit.config import get_project_config as _get_config
-
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
 
     if not config_exists(repo_path):
         return (
@@ -511,12 +524,16 @@ def create_security_policy(
     Args:
         owner: GitHub Org/User (auto-detected if not provided)
         repo: Repository Name (auto-detected if not provided)
-        local_path: Path to repository
+        local_path: Path to a git repository (a directory containing .git)
 
     Returns:
         What was done, followed by a fenced JSON block with the run record
         (run id, plan, and the control's outcome)
     """
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        return f"Error: SECURITY.md was not created: {path_error}"
+
     from darnit.config.operator.loader import OperatorConfigError
     from darnit.core.utils import detect_owner_repo
     from darnit.remediation import manifest
@@ -526,8 +543,6 @@ def create_security_policy(
     from darnit_baseline.remediation import orchestrator
 
     control_id = "OSPS-VM-02.01"
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     target = target_from_owner_repo(owner, repo)
     detected_owner, detected_repo = detect_owner_repo(str(repo_path))
     owner = owner or detected_owner
@@ -634,7 +649,7 @@ def enable_branch_protection(
         require_pull_request: Require PRs for changes (default: True)
         require_status_checks: Require ``status_checks`` to pass (default: False)
         status_checks: Status check contexts to add to the required ones
-        local_path: Path to repository for auto-detection
+        local_path: Path to a git repository for auto-detection
         dry_run: Preview only (default: True)
         approve: Digest of the previewed change set the person approved
         prevent_deletion: Require that the branch cannot be deleted (default: True)
@@ -643,11 +658,13 @@ def enable_branch_protection(
     Returns:
         Markdown report followed by a fenced JSON block with the run record
     """
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        return f"Error configuring branch protection: {path_error}"
+
     from darnit.core.utils import detect_owner_repo
     from darnit.remediation.github import enable_branch_protection as _enable
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     detected_owner, detected_repo = detect_owner_repo(str(repo_path), owner=owner, repo=repo)
     try:
         return _enable(
@@ -683,15 +700,18 @@ def init_project_config(local_path: str = ".") -> str:
     directory is reported, never overwritten.
 
     Args:
-        local_path: Path to repository
+        local_path: Path to a git repository (a directory containing .git)
 
     Returns:
         What was created, or why nothing was
     """
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        project_file = repo_path / ".project" / "darnit.yaml"
+        return f"Error creating {project_file}: {path_error}"
+
     from darnit.config.context_writes import create_extension_file
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     project_dir = repo_path / ".project"
     if project_dir.exists():
         present = sorted(p.name for p in project_dir.iterdir()) if project_dir.is_dir() else []
@@ -861,6 +881,10 @@ def get_pending_data(
         stored_unconfirmed: values stored in .project/ without a confirmation,
         with their locations, for review with confirm_stored / reject_stored.
     """
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        return f"Error: {path_error}"
+
     from darnit.config.context_storage import get_pending_context as _get_pending
     from darnit.server.procedures import (
         ASK_FOR_VALUE_MARKER,
@@ -872,8 +896,6 @@ def get_pending_data(
     from darnit.server.tools.project_data import stored_unconfirmed
     from darnit.trust.decision import target_from_owner_repo
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     target = target_from_owner_repo(owner, repo)
     # Only the repository the caller named goes into the procedure's calls,
     # never one detected from the checkout's remote.
@@ -1262,7 +1284,7 @@ def generate_threat_model(
     Args:
         owner: GitHub Org/User (auto-detected if not provided)
         repo: Repository Name (auto-detected if not provided)
-        local_path: ABSOLUTE path to repo
+        local_path: Path to a git repository (a directory containing .git)
         output_format: Output format - "markdown", "sarif", or "json"
         output_path: Optional file path (relative to local_path) to write
             the threat model to. If not provided, returns content as string
@@ -1279,6 +1301,10 @@ def generate_threat_model(
         Threat model report with identified threats and recommendations,
         or, if output_path is provided, the files written and the run id.
     """
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        return f"❌ Error: {path_error}"
+
     from darnit_baseline.threat_model.grouping import group_by_cli_family
     from darnit_baseline.threat_model.ranking import (
         apply_cap,
@@ -1293,8 +1319,6 @@ def generate_threat_model(
         generate_sarif_threat_model,
     )
 
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
     if not repo_path.exists():
         return f"❌ Error: Repository path not found: {repo_path}"
 
@@ -1396,7 +1420,7 @@ def generate_attestation(
     Args:
         owner: GitHub org/user (auto-detected if not provided)
         repo: Repository name (auto-detected if not provided)
-        local_path: ABSOLUTE path to repo
+        local_path: Path to a git repository (a directory containing .git)
         level: Maximum OSPS level to check (1, 2, or 3)
         sign: Whether to sign with Sigstore. Default: True
         staging: Use Sigstore staging environment. Default: False
@@ -1408,8 +1432,10 @@ def generate_attestation(
     Returns:
         JSON attestation and path to saved file
     """
-    repo_path = Path(local_path).resolve()
-    distrust_repository(repo_path)
+    repo_path, path_error = _validate_tool_local_path(local_path)
+    if path_error:
+        return f"❌ Error: {path_error}"
+
     if not repo_path.exists():
         return f"❌ Error: Repository path not found: {repo_path}"
 

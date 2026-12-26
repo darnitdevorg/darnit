@@ -6,6 +6,8 @@ These guard two previously-silent failures:
 """
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +16,12 @@ FAKE_RESULTS = [
     {"id": "OSPS-AC-01.01", "status": "PASS", "level": 1, "details": "MFA enforced"},
 ]
 FAKE_SUMMARY = {"PASS": 1, "FAIL": 1, "WARN": 0, "N/A": 0, "ERROR": 0, "total": 2}
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    return tmp_path
 
 
 @pytest.fixture
@@ -122,7 +130,7 @@ class TestGenerateAttestationToolImports:
             generate_attestation_from_results,  # noqa: F401
         )
 
-    def test_tool_uses_existing_attestation_api(self, fake_audit, tmp_path, monkeypatch):
+    def test_tool_uses_existing_attestation_api(self, fake_audit, git_repo, monkeypatch):
         import darnit_baseline.attestation as attestation_pkg
         from darnit_baseline.tools import generate_attestation
 
@@ -134,7 +142,7 @@ class TestGenerateAttestationToolImports:
         output = generate_attestation(
             owner="acme",
             repo="widget",
-            local_path=str(tmp_path),
+            local_path=str(git_repo),
             level=1,
             sign=False,
         )
