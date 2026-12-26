@@ -60,19 +60,19 @@ class TestFileChange:
 
     @pytest.mark.parametrize("reason", ["already_exists", "user_changes_present", "when_not_met"])
     def test_none_reasons(self, reason: str) -> None:
-        change = FileChange(path="SECURITY.md", action="none", reason=reason)
+        change = FileChange.model_validate({"path": "SECURITY.md", "action": "none", "reason": reason})
 
         assert not change.changes
         assert change.content is None
 
     def test_unknown_reason_is_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            FileChange(path="SECURITY.md", action="none", reason="looked_fine")
+            FileChange.model_validate({"path": "SECURITY.md", "action": "none", "reason": "looked_fine"})
 
     @pytest.mark.parametrize("action", ["create", "modify"])
     def test_write_requires_content(self, action: str) -> None:
         with pytest.raises(ValidationError):
-            FileChange(path="SECURITY.md", action=action)
+            FileChange.model_validate({"path": "SECURITY.md", "action": action})
 
     def test_modify_needs_the_state_it_was_planned_against(self) -> None:
         with pytest.raises(ValidationError):
@@ -84,7 +84,17 @@ class TestFileChange:
 
     def test_unknown_action_is_rejected(self) -> None:
         with pytest.raises(ValidationError):
-            FileChange(path="SECURITY.md", action="delete", content="x")
+            FileChange.model_validate({"path": "SECURITY.md", "action": "remove", "content": "x"})
+
+    def test_delete_requires_the_digest_of_the_file_it_will_remove(self) -> None:
+        with pytest.raises(ValidationError):
+            FileChange(path="SECURITY.md", action="delete")
+
+        change = FileChange(path="SECURITY.md", action="delete", before_digest=content_digest("old\n"))
+
+        assert change.changes
+        assert change.content is None
+        assert change.after_digest is None
 
     def test_mismatched_after_digest_is_rejected(self) -> None:
         with pytest.raises(ValidationError):

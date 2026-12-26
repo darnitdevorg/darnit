@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import posixpath
 from pathlib import Path
 from typing import Any
 
@@ -1189,37 +1190,53 @@ def _write_threat_model_files(
 ) -> str:
     """Write planned threat model files through the remediation executor (framework-design 15.8).
 
-    Each file is a ``file_create`` step, so the executor applies its checks
-    (containment, uncommitted user changes, ignore rules) and records what it
-    writes in the run manifest for the git tools.
+    Writes and deletions go through the remediation executor, which checks
+    each path and records it in the run manifest for the git tools.
     """
     from darnit.config.framework_schema import HandlerInvocation, RemediationConfig
     from darnit.remediation import manifest
-    from darnit.remediation.executor import RemediationExecutor
+    from darnit.remediation.executor import RemediationExecutor, WriteRefused
 
     left = [c for c in changes if not c.changes]
+    deletions = [c for c in changes if c.action == "delete"]
     steps = [
-        HandlerInvocation(handler="file_create", path=c.path, content=c.content, overwrite=c.action == "modify")
+        HandlerInvocation.model_validate(
+            {"handler": "file_create", "path": c.path, "content": c.content, "overwrite": c.action == "modify"}
+        )
         for c in changes
-        if c.changes
+        if c.changes and c.action != "delete"
     ]
-    written: list[str] = []
+    applied: list[Any] = []
     errors: list[str] = []
     run_id: str | None = None
-    if steps:
+    if steps or deletions:
         executor = RemediationExecutor(
             local_path=str(repo_path), owner=owner, repo=repo, run_id=manifest.new_run_id()
         )
-        result = executor.execute("OSPS-SA-03.02", RemediationConfig(handlers=steps), dry_run=False)
-        written = [c.path for c in result.file_changes if c.changes]
-        left += [c for c in result.file_changes if not c.changes]
-        errors = [
-            str(entry.get("message", ""))
-            for entry in result.details.get("handlers", [])
-            if entry.get("status") == "error"
-        ]
-        run_id = result.run_id or (executor.run_id if written else None)
-    if written:
+        if steps:
+            result = executor.execute("OSPS-SA-03.02", RemediationConfig(handlers=steps), dry_run=False)
+            applied.extend(c for c in result.file_changes if c.changes)
+            left += [c for c in result.file_changes if not c.changes]
+            errors.extend(
+                str(entry.get("message", ""))
+                for entry in result.details.get("handlers", [])
+                if entry.get("status") == "error"
+            )
+        for change in deletions:
+            try:
+                deletion = executor._write(change)
+            except (WriteRefused, OSError, ValueError, LookupError) as exc:
+                errors.append(f"Not deleted: {change.path}: {exc}")
+                continue
+            if deletion.changes:
+                applied.append(deletion)
+            else:
+                left.append(deletion)
+        if applied:
+            run_id = executor.run_id
+    written = [c.path for c in applied if c.action != "delete"]
+    deleted = [c.path for c in applied if c.action == "delete"]
+    if applied:
         try:
             from darnit.tools.audit import invalidate_full_audit_cache
 
@@ -1232,13 +1249,17 @@ def _write_threat_model_files(
     lines = [headline]
     if written:
         lines.append(f"Wrote {len(written)} file(s) in {repo_path}: {', '.join(written)}")
+    if deleted:
+        lines.append(f"Deleted {len(deleted)} file(s) in {repo_path}: {', '.join(deleted)}")
+    if applied:
         lines.append(f"Run id: {run_id} (commit_remediation_changes commits exactly these files)")
-    else:
+    if not applied:
         lines.append("Nothing was written.")
     for change in left:
         lines.append(
             f"Not written: {change.path} ({change.reason}; an existing file is replaced only when "
-            "git tracks it and it has no uncommitted changes)"
+            "git tracks it and it has no uncommitted changes, and a file next to SUMMARY.md only "
+            "when that SUMMARY.md was written by darnit)"
         )
     for error in errors:
         lines.append(f"Error: {error}")
@@ -1272,6 +1293,11 @@ def generate_threat_model(
             in a remediation run, so commit_remediation_changes can commit
             them. A missing file is created; an existing file is replaced
             only when git tracks it and it has no uncommitted changes.
+            With output_format "markdown" and a path named SUMMARY.md, the
+            multi-file model is written: SUMMARY.md, and data-flow.md,
+            raw-findings.json and findings/*.md next to it. An existing file
+            next to it is replaced only when the SUMMARY.md already there was
+            written by darnit. Any other path gets one file in output_format.
         detail_level: Detail level for Markdown output - "summary" or "detailed"
             (default). Only affects Markdown; SARIF/JSON always include full detail.
 
@@ -1344,8 +1370,10 @@ def generate_threat_model(
         if relative is not None:
             from darnit_baseline.threat_model.remediation import planned_file_change
 
-            # Use multi-file pipeline for the new canonical location.
-            if relative.endswith("SUMMARY.md") or "threatmodel" in relative:
+            # The multi-file pipeline writes Markdown only, and only for a
+            # SUMMARY.md path; any other path gets the one file it names, in
+            # the requested format (#1367).
+            if output_format == "markdown" and posixpath.basename(relative) == "SUMMARY.md":
                 from darnit.remediation.plan import FileChange
                 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
                 from darnit_baseline.threat_model.remediation import (

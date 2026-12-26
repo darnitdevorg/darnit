@@ -86,6 +86,16 @@ def has_uncommitted_changes(repo: str | Path, path: str) -> bool:
     return bool(out.strip("\0"))
 
 
+def is_tracked(repo: str | Path, path: str) -> bool:
+    """True when ``path`` is in the index."""
+    result = run_git(repo, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path)
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    raise GitStateError(f"git ls-files failed for {path}: {result.stderr.strip() or result.returncode}")
+
+
 def is_ignored(repo: str | Path, path: str) -> bool:
     """True when the repository's ignore rules exclude the untracked ``path``."""
     result = run_git(repo, "check-ignore", "-q", "--", path)

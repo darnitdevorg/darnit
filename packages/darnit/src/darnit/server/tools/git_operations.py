@@ -275,8 +275,15 @@ def commit_remediation_changes_impl(
             if is_ignored(resolved_path, entry.path):
                 ignored.append(entry.path)
                 continue
+            full_path = os.path.join(resolved_path, entry.path)
+            if entry.deleted:
+                if os.path.lexists(full_path):
+                    conflicts.append(f"{entry.path} (reappeared since remediation deleted it)")
+                elif has_uncommitted_changes(resolved_path, entry.path):
+                    to_commit.append(entry.path)
+                continue
             try:
-                with open(os.path.join(resolved_path, entry.path), "rb") as f:
+                with open(full_path, "rb") as f:
                     current = f.read()
             except FileNotFoundError:
                 conflicts.append(f"{entry.path} (deleted since remediation wrote it)")

@@ -44,6 +44,7 @@ class ManifestFile(BaseModel):
 
     path: str
     after_digest: str
+    deleted: bool = False
 
     @field_validator("path")
     @classmethod
@@ -192,10 +193,16 @@ def _update(repository: str, run_id: str, checkout: str | Path | None, change) -
 
 
 def record_file(
-    repository: str, run_id: str, path: str, after_digest: str, *, checkout: str | Path | None
+    repository: str,
+    run_id: str,
+    path: str,
+    after_digest: str,
+    *,
+    checkout: str | Path | None,
+    deleted: bool = False,
 ) -> RunManifest:
-    """Record that the executor wrote ``path`` with content ``after_digest``."""
-    entry = ManifestFile(path=path, after_digest=after_digest)
+    """Record that the executor wrote or deleted ``path``."""
+    entry = ManifestFile(path=path, after_digest=after_digest, deleted=deleted)
 
     def change(run: RunManifest) -> None:
         run.files = [f for f in run.files if f.path != entry.path] + [entry]

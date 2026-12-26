@@ -1275,7 +1275,7 @@ def cmd_install(args: argparse.Namespace) -> int:
 MAX_AGENT_ITERATIONS = 10
 
 
-_PAST = {"create": "created", "modify": "modified"}
+_PAST = {"create": "created", "modify": "modified", "delete": "deleted"}
 
 
 def _reason(change: dict) -> str:
