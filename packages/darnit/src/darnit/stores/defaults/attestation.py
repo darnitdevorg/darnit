@@ -8,7 +8,9 @@ content_type argument. Reproduces the pre-feature on-disk layout
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from pathlib import Path
 
 from darnit.stores.errors import StoreOperationError
@@ -23,19 +25,85 @@ _CONTENT_TYPE_EXT: dict[str, str] = {
 }
 
 
+def _inside(root: str, path: str) -> bool:
+    try:
+        return os.path.commonpath([root, path]) == root
+    except ValueError:
+        return False
+
+
+def _check_configured_path(configured_root: Path) -> None:
+    """Refuse a symlink at the store root or its immediate parent directory.
+
+    Ancestors above that (for example a checkout under ``~/work`` where
+    ``work`` is a symlink) are allowed: the store root is resolved once and
+    the final target must stay inside that resolved root.
+    """
+    if os.path.islink(configured_root):
+        raise OSError(f"{configured_root} is a symlink; refusing to write")
+    if os.path.islink(configured_root.parent):
+        raise OSError(
+            f"{configured_root.parent} is a symlink; refusing to write"
+        )
+
+
+def _check_within_root(resolved_root: Path, target: Path) -> None:
+    """Refuse a target whose real path leaves the resolved store root."""
+    real_target = os.path.realpath(target)
+    if not _inside(os.fspath(resolved_root), real_target):
+        raise OSError(
+            f"{target} is a symlink or resolves outside {resolved_root}; refusing to write"
+        )
+
+
+def _write_regular_bytes(resolved_root: Path, target: Path, bundle_bytes: bytes) -> None:
+    """Create parent dirs safely and write *bundle_bytes* only to a regular file."""
+    _check_within_root(resolved_root, target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _check_within_root(resolved_root, target)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_TRUNC
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    dir_flags = getattr(os, "O_RDONLY", 0) | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    if os.open in os.supports_dir_fd and getattr(os, "O_DIRECTORY", 0):
+        dir_fd = os.open(target.parent, dir_flags)
+        try:
+            name = target.name
+            try:
+                st = os.lstat(name, dir_fd=dir_fd)
+            except FileNotFoundError:
+                st = None
+            if st is not None and not stat.S_ISREG(st.st_mode):
+                raise OSError(f"{target} is a symlink or not a regular file; refusing to write")
+            fd = os.open(name, flags, 0o644, dir_fd=dir_fd)
+        finally:
+            os.close(dir_fd)
+    else:
+        if os.path.lexists(target) and not stat.S_ISREG(os.lstat(target).st_mode):
+            raise OSError(f"{target} is a symlink or not a regular file; refusing to write")
+        fd = os.open(target, flags, 0o644)
+    with os.fdopen(fd, "wb") as f:
+        f.write(bundle_bytes)
+
+
 class FilesystemAttestationStore:
     """Write attestation bundles under ``<root>/<bundle_id>.<ext>``."""
 
     def __init__(self, root: Path) -> None:
-        self._root = Path(root)
+        self._configured_root = Path(root)
+        self._root = Path(os.path.realpath(root))
 
     def write(self, bundle_id: str, bundle_bytes: bytes, content_type: str) -> None:
         ext = _CONTENT_TYPE_EXT.get(content_type, ".bin")
         safe_id = _sanitize_filename(bundle_id)
         target = self._root / f"{safe_id}{ext}"
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(bundle_bytes)
+            _check_configured_path(self._configured_root)
+            _write_regular_bytes(self._root, target, bundle_bytes)
         except OSError as err:
             raise StoreOperationError(
                 f"failed to write attestation bundle to {target}: {err}"

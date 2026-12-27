@@ -188,6 +188,34 @@ class TestFileExistsHandlerDepthLimited:
         assert result.status == HandlerResultStatus.PASS
         assert result.evidence["relative_path"] == "go.mod"
 
+    def test_max_depth_root_match_beats_earlier_pattern_nested(self, tmp_path, ctx):
+        """A root match for a later pattern wins over a nested match for an earlier one (#1056)."""
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        nested = tmp_path / "tools" / "demo"
+        nested.mkdir(parents=True)
+        (nested / "package.json").write_text("{}")
+
+        result = file_exists_handler(
+            {"files": ["package.json", "pyproject.toml"], "max_depth": 2}, ctx
+        )
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["relative_path"] == "pyproject.toml"
+
+    def test_max_depth_shallowest_nested_match_wins(self, tmp_path, ctx):
+        """Below the root, a shallower match wins regardless of directory order (#1056)."""
+        deep = tmp_path / "a" / "b" / "c"
+        deep.mkdir(parents=True)
+        (deep / "go.mod").write_text("depth 3")
+        shallow = tmp_path / "z" / "y"
+        shallow.mkdir(parents=True)
+        (shallow / "go.mod").write_text("depth 2")
+
+        result = file_exists_handler({"files": ["go.mod"], "max_depth": 3}, ctx)
+
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["relative_path"] == "z/y/go.mod"
+
     def test_max_depth_skips_noise_directories(self, tmp_path, ctx):
         """node_modules / __pycache__ / .git etc. are pruned during the walk.
 

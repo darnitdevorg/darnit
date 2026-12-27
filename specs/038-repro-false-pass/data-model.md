@@ -29,7 +29,7 @@ One `FROM` line, after stage names are resolved.
 | `SCRATCH` | `FROM scratch` -- the empty image, nothing to resolve |
 | `STAGE_REF` | names a stage introduced by an earlier `AS` clause; not an image at all |
 | `TAG` | any tag, including `latest` and specific-looking ones |
-| `INDETERMINATE` | built from an `ARG` or variable the tool cannot resolve |
+| `INDETERMINATE` | built from an `ARG` or variable the tool cannot resolve, with no literal digest at the end of the reference |
 
 `DIGEST`, `SCRATCH`, and `STAGE_REF` are acceptable. `TAG` and `INDETERMINATE` are not: a tag is mutable, and an unresolvable reference cannot be claimed as pinned (Principle II).
 

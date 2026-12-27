@@ -8,6 +8,7 @@ TOML-driven MCP server (darnit.server.factory.create_server).
 from .audit import (
     calculate_compliance,
     format_results_markdown,
+    format_results_sarif,
     prepare_audit,
     run_checks,
     run_sieve_audit,
@@ -21,4 +22,5 @@ __all__ = [
     "calculate_compliance",
     "summarize_results",
     "format_results_markdown",
+    "format_results_sarif",
 ]

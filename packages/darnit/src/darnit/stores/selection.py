@@ -25,7 +25,6 @@ call ``.cache.close()``. Idempotent per FR-019.
 from __future__ import annotations
 
 import hashlib
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -37,6 +36,7 @@ from darnit.stores.defaults import (
     FilesystemProjectStateStore,
     FilesystemReportStore,
 )
+from darnit.stores.defaults.platform_paths import user_cache_root
 from darnit.stores.discovery import discover_stores
 from darnit.stores.errors import StoreNotInstalled, StoreProtocolMismatch
 from darnit.stores.protocols import (
@@ -137,9 +137,8 @@ def resolve_stores(
         attestation_root, report_root, cache_root: Optional overrides for
             filesystem-default roots. When None, uses
             ``<repo_path>/.darnit/{attestations,reports}`` for the first two
-            and ``<tempfile.gettempdir()>/darnit/<sha256(abspath(repo))[:16]>``
-            for the cache (feature 035: matches the pre-feature
-            :mod:`darnit.core.audit_cache` on-disk path).
+            and ``<user_cache_root()>/audit-cache/<sha256(abspath(repo))[:16]>``
+            for the cache.
 
     Returns:
         A :class:`_StoreBundle` whose fields lazily instantiate on first
@@ -154,13 +153,8 @@ def resolve_stores(
     attestation_root = attestation_root or (repo_path / ".darnit" / "attestations")
     report_root = report_root or (repo_path / ".darnit" / "reports")
     if cache_root is None:
-        # Feature 035: default cache lands at the legacy per-repo tempdir path
-        # (<tempdir>/darnit/<sha256(abspath(repo))[:16]>) so bundle.cache's
-        # default backend produces the same on-disk path as the pre-feature
-        # audit_cache wrapper. The wrapper passes cache_key = "audit-cache"
-        # in the default-store case, yielding <root>/audit-cache.json.
         _repo_hash = hashlib.sha256(str(repo_path.resolve()).encode()).hexdigest()[:16]
-        cache_root = Path(tempfile.gettempdir()) / "darnit" / _repo_hash
+        cache_root = user_cache_root() / "audit-cache" / _repo_hash
 
     default_factories = {
         "project": lambda: FilesystemProjectStateStore(repo_path),

@@ -1348,6 +1348,7 @@ def format_results_markdown(
     audit_metadata: dict[str, Any] | None = None,
     target: str | None = None,
     framework_info: dict[str, str] | None = None,
+    run_mode: str | None = None,
 ) -> str:
     """Format audit results as Markdown.
 
@@ -1395,25 +1396,37 @@ def format_results_markdown(
         )
     if meta.get("spec_version"):
         header_lines.append(f"**Spec Version:** {meta['spec_version']}")
+    mode_lines: list[str] = []
+    if run_mode == "deterministic-test":
+        mode_lines = [
+            f"**Run Mode:** `{run_mode}` (development/test run, not a compliance result)",
+            "Checks that need a judgment stay pending. To evaluate a project, use `darnit serve` or `darnit harness`.",
+        ]
+    counts = (
+        summary
+        if summary and all(k in summary for k in ("PASS", "FAIL", "WARN", "N/A", "ERROR", "total"))
+        else summarize_results(results)
+    )
     # No wall-clock time in the report: the same results must render to the
     # same bytes (#436). The JSON and SARIF metadata still carry generated_at.
     lines = [
         *header_lines,
         f"**Repository:** {owner}/{repo}",
         f"**Level Assessed:** {level}",
+        *mode_lines,
         *_format_audit_metadata_markdown(audit_metadata),
         "",
         "## Summary",
         "",
         "| Status | Count | Meaning |",
         "|--------|-------|---------|",
-        f"| ✅ Pass | {summary['PASS']} | Control satisfied |",
-        f"| ❌ Fail | {summary['FAIL']} | **Control NOT satisfied - action required** |",
-        f"| ⚠️ Needs Verification | {summary['WARN']} | **Could not verify automatically - manual review required** |",
-        f"| 🤖 Pending | {summary.get('PENDING', 0)} | {_pending_meaning(results)} |",
-        f"| ➖ N/A | {summary['N/A']} | Not applicable to this project |",
-        f"| 🔴 Error | {summary['ERROR']} | Check could not run |",
-        f"| **Total** | {summary['total']} | |",
+        f"| ✅ Pass | {counts['PASS']} | Control satisfied |",
+        f"| ❌ Fail | {counts['FAIL']} | **Control NOT satisfied - action required** |",
+        f"| ⚠️ Needs Verification | {counts['WARN']} | **Could not verify automatically - manual review required** |",
+        f"| 🤖 Pending | {counts.get('PENDING', 0)} | {_pending_meaning(results)} |",
+        f"| ➖ N/A | {counts['N/A']} | Not applicable to this project |",
+        f"| 🔴 Error | {counts['ERROR']} | Check could not run |",
+        f"| **Total** | {counts['total']} | |",
         "",
         "> **Important:** Items marked ⚠️ Needs Verification are NOT informational warnings.",
         "> They represent controls that could not be automatically verified and **require manual review**",
@@ -1433,46 +1446,47 @@ def format_results_markdown(
             "> **Do NOT run `gh` or `git` commands directly.** Always use the MCP tools for remediation.",
             "",
         ]
-    lines += [
-        "## Level Compliance",
-        "",
-    ]
+    if run_mode != "deterministic-test":
+        lines += [
+            "## Level Compliance",
+            "",
+        ]
 
-    for lvl in range(1, level + 1):
-        if compliance.get(lvl, False):
-            lines.append(f"- **Level {lvl}:** ✅ Compliant")
-        else:
-            # Show breakdown of what's blocking compliance
-            lvl_results = [r for r in results if r.get("level", 1) == lvl and r.get("status") != "N/A"]
-            n_pass = sum(1 for r in lvl_results if r.get("status") == "PASS")
-            n_fail = sum(1 for r in lvl_results if r.get("status") == "FAIL")
-            n_warn = sum(1 for r in lvl_results if r.get("status") == "WARN")
-            n_error = sum(1 for r in lvl_results if r.get("status") == "ERROR")
-            n_judgment = sum(1 for r in lvl_results if _pending_kind(r) == "llm_judgment")
-            n_candidate = sum(1 for r in lvl_results if _pending_kind(r) == "confirmation")
-            n_other = len(lvl_results) - n_pass - n_fail - n_warn - n_error - n_judgment - n_candidate
-            n_pending_claims = sum(
-                1
-                for r in results
-                if r.get("level", 1) == lvl and (r.get("assertion") or {}).get("outcome") == "pending"
-            )
-            parts = []
-            if n_fail:
-                parts.append(f"{n_fail} failed")
-            if n_warn:
-                parts.append(f"{n_warn} unverified")
-            if n_error:
-                parts.append(f"{n_error} could not be measured")
-            if n_judgment:
-                parts.append(f"{n_judgment} awaiting a model judgment")
-            if n_candidate:
-                parts.append(f"{n_candidate} PASS candidate(s) awaiting confirmation")
-            if n_other:
-                parts.append(f"{n_other} other")
-            if n_pending_claims:
-                parts.append(f"{n_pending_claims} not-applicable claim(s) pending confirmation")
-            detail = ", ".join(parts) if parts else "no controls passed"
-            lines.append(f"- **Level {lvl}:** ❌ Not Compliant ({detail})")
+        for lvl in range(1, level + 1):
+            if compliance.get(lvl, False):
+                lines.append(f"- **Level {lvl}:** ✅ Compliant")
+            else:
+                # Show breakdown of what's blocking compliance
+                lvl_results = [r for r in results if r.get("level", 1) == lvl and r.get("status") != "N/A"]
+                n_pass = sum(1 for r in lvl_results if r.get("status") == "PASS")
+                n_fail = sum(1 for r in lvl_results if r.get("status") == "FAIL")
+                n_warn = sum(1 for r in lvl_results if r.get("status") == "WARN")
+                n_error = sum(1 for r in lvl_results if r.get("status") == "ERROR")
+                n_judgment = sum(1 for r in lvl_results if _pending_kind(r) == "llm_judgment")
+                n_candidate = sum(1 for r in lvl_results if _pending_kind(r) == "confirmation")
+                n_other = len(lvl_results) - n_pass - n_fail - n_warn - n_error - n_judgment - n_candidate
+                n_pending_claims = sum(
+                    1
+                    for r in results
+                    if r.get("level", 1) == lvl and (r.get("assertion") or {}).get("outcome") == "pending"
+                )
+                parts = []
+                if n_fail:
+                    parts.append(f"{n_fail} failed")
+                if n_warn:
+                    parts.append(f"{n_warn} unverified")
+                if n_error:
+                    parts.append(f"{n_error} could not be measured")
+                if n_judgment:
+                    parts.append(f"{n_judgment} awaiting a model judgment")
+                if n_candidate:
+                    parts.append(f"{n_candidate} PASS candidate(s) awaiting confirmation")
+                if n_other:
+                    parts.append(f"{n_other} other")
+                if n_pending_claims:
+                    parts.append(f"{n_pending_claims} not-applicable claim(s) pending confirmation")
+                detail = ", ".join(parts) if parts else "no controls passed"
+                lines.append(f"- **Level {lvl}:** ❌ Not Compliant ({detail})")
 
     lines.append("")
     lines.append("## Detailed Results")
@@ -1706,7 +1720,7 @@ def format_results_markdown(
 
     # Add "Next Steps" section with ordered agent directives
     next_steps_lines = _get_next_steps_section(
-        local_path, summary, target=target, owner=owner, repo=repo, remediation_map=remediation_map
+        local_path, counts, target=target, owner=owner, repo=repo, remediation_map=remediation_map
     )
     if next_steps_lines:
         lines.extend(next_steps_lines)
@@ -1941,6 +1955,180 @@ def _get_next_steps_section(
     return lines
 
 
+def _generic_sarif_document(
+    results: list[dict[str, Any]],
+    framework_name: str | None = None,
+    owner: str = "",
+    repo: str = "",
+    level: int = 3,
+    local_path: str = ".",
+    summary: dict[str, int] | None = None,
+    compliance: dict[int, bool] | None = None,
+    framework_info: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build a SARIF 2.1.0 document when the implementation has no custom formatter."""
+    from datetime import UTC, datetime
+
+    status_to_level = {
+        "FAIL": "error",
+        "ERROR": "error",
+        "WARN": "warning",
+        "PASS": "note",
+        "N/A": "none",
+    }
+
+    meta = framework_info or framework_metadata(framework_name)
+    framework = _load_framework(framework_name)
+
+    control_ids = sorted({r["id"] for r in results if r.get("id")})
+    rules = []
+    for cid in control_ids:
+        ctrl = framework.controls.get(cid) if framework else None
+        name = ctrl.name if ctrl and ctrl.name else cid
+        desc = ctrl.description if ctrl and ctrl.description else name
+        rule: dict[str, Any] = {
+            "id": cid,
+            "name": name,
+            "shortDescription": {"text": desc[:1024]},
+            "defaultConfiguration": {"level": "warning"},
+        }
+        if ctrl and ctrl.docs_url:
+            rule["helpUri"] = ctrl.docs_url
+        rules.append(rule)
+
+    rule_index_map = {r["id"]: idx for idx, r in enumerate(rules)}
+    sarif_results = []
+    for r in results:
+        status = r.get("status", "ERROR")
+        if status in ("PASS", "N/A"):
+            continue
+        cid = r["id"]
+        entry: dict[str, Any] = {
+            "ruleId": cid,
+            "ruleIndex": rule_index_map.get(cid, 0),
+            "level": status_to_level.get(status, "warning"),
+            "message": {"text": r.get("details") or f"{cid}: {status}"},
+            "properties": {
+                "level": r.get("level", 1),
+                "status": status,
+            },
+        }
+        evidence = r.get("evidence") or {}
+        file_uri = evidence.get("relative_path") or evidence.get("found_file")
+        if isinstance(file_uri, str) and file_uri:
+            uri_path = Path(file_uri)
+            if uri_path.is_absolute():
+                try:
+                    file_uri = uri_path.resolve().relative_to(Path(local_path).resolve()).as_posix()
+                except ValueError:
+                    file_uri = None
+            else:
+                file_uri = uri_path.as_posix()
+        else:
+            file_uri = None
+        if file_uri:
+            entry["locations"] = [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {
+                            "uri": file_uri,
+                            "uriBaseId": "%SRCROOT%",
+                        }
+                    }
+                }
+            ]
+        sarif_results.append(entry)
+
+    driver: dict[str, Any] = {
+        "name": meta.get("name") or framework_name or "darnit",
+        "version": meta.get("version") or "0.1.0",
+        "rules": rules,
+    }
+    if meta.get("spec_version"):
+        driver["semanticVersion"] = meta["spec_version"]
+
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": driver},
+                "results": sarif_results,
+                "invocations": [
+                    {
+                        "executionSuccessful": True,
+                        "endTimeUtc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+                    }
+                ],
+                "properties": {
+                    "owner": owner,
+                    "repo": repo,
+                    "level": level,
+                    "framework": meta.get("name", ""),
+                    "framework_version": meta.get("version", ""),
+                    "spec_version": meta.get("spec_version", ""),
+                    "generated_at": meta.get("generated_at", ""),
+                    "compliance": {f"level{lvl}": compliant for lvl, compliant in (compliance or {}).items()},
+                    "summary": summary or {},
+                },
+            }
+        ],
+    }
+
+
+def format_results_sarif(
+    owner: str,
+    repo: str,
+    results: list[dict[str, Any]],
+    summary: dict[str, int],
+    compliance: dict[int, bool],
+    level: int = 3,
+    local_path: str = ".",
+    default_branch: str = "main",
+    framework_name: str | None = None,
+    framework_info: dict[str, str] | None = None,
+    run_mode: str | None = None,
+) -> str:
+    """Format audit results as a SARIF 2.1.0 JSON string."""
+    import json
+
+    from darnit.core.discovery import get_implementation
+
+    effective_summary = summary or summarize_results(results)
+    effective_compliance = {} if run_mode == "deterministic-test" else compliance
+    impl = get_implementation(framework_name) if framework_name else None
+    if impl is not None and hasattr(impl, "format_sarif"):
+        sarif = impl.format_sarif(
+            owner=owner,
+            repo=repo,
+            local_path=local_path,
+            level=level,
+            default_branch=default_branch,
+            results=results,
+            summary=effective_summary,
+            compliance=effective_compliance,
+        )
+    else:
+        sarif = _generic_sarif_document(
+            results=results,
+            framework_name=framework_name,
+            owner=owner,
+            repo=repo,
+            level=level,
+            local_path=local_path,
+            summary=effective_summary,
+            compliance=effective_compliance,
+            framework_info=framework_info,
+        )
+    if run_mode:
+        for run in sarif.get("runs", []):
+            props = run.setdefault("properties", {})
+            props.pop("compliance", None)
+            props["run_mode"] = run_mode
+            props["note"] = "development/test run, not a compliance result"
+    return json.dumps(sarif, indent=2)
+
+
 __all__ = [
     "prepare_audit",
     "run_sieve_audit",
@@ -1948,6 +2136,7 @@ __all__ = [
     "calculate_compliance",
     "summarize_results",
     "format_results_markdown",
+    "format_results_sarif",
     "audit_report_metadata",
     # TOML framework support
     "_register_toml_controls",  # Internal but useful for testing

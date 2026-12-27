@@ -64,6 +64,22 @@ class TestLoneDollar:
         assert substitute_dollar_vars("$!", {}) == "$!"
 
 
+class TestDollarDigitLiteral:
+    def test_amount_stays_literal(self):
+        result = substitute_dollar_vars("cost: $5 for $FOO", {"FOO": "socks"})
+        assert result == "cost: $5 for socks"
+
+    def test_decimal_amount_stays_literal(self):
+        assert substitute_dollar_vars("price $9.99", {}) == "price $9.99"
+
+    def test_digit_led_name_stays_literal_all_missing_modes(self):
+        for mode in ("empty", "leave", "raise"):
+            assert substitute_dollar_vars("$5abc", {}, missing=mode) == "$5abc"
+
+    def test_braced_digit_stays_literal(self):
+        assert substitute_dollar_vars("${5}", {}) == "${5}"
+
+
 class TestMissingModes:
     def test_missing_empty_default(self):
         assert substitute_dollar_vars("$UNSET", {}) == ""
