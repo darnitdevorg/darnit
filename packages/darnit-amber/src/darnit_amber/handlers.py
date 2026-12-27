@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import read_repository_text
+from darnit.core.repo_files import read_repository_text, within_repository
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
 
 from .rerun import failed, verify_commit_runs
@@ -87,12 +87,12 @@ def _inspect_requirements(root: Path, path: Path) -> tuple[Any, str | None]:
     return classify(text), None
 
 
-def _uncommitted_lock_files(path: Path, present: list[str]) -> dict[str, str]:
-    """The lock files in ``present`` that git does not track, each with why (#1361).
+def _uncommitted_files(path: Path, present: list[str]) -> dict[str, str]:
+    """Files in ``present`` that git does not track, each with why (#1361).
 
     A clone of the repository does not get them, so they pin nothing. Empty
     when git cannot tell: ``path`` is not in a work tree, git is not found, or a
-    git command fails. Every lock file that exists then counts, as before.
+    git command fails. Every file that exists then counts, as before.
     """
     from darnit.remediation import git_state
 
@@ -184,7 +184,7 @@ def repro_deps_pinned_handler(
     }
 
     present_locks = [filename for filename in lock_files if (path / filename).exists()]
-    uncommitted_locks = _uncommitted_lock_files(path, present_locks)
+    uncommitted_locks = _uncommitted_files(path, present_locks)
     found_locks = [f"{name} ({lock_files[name]})" for name in present_locks if name not in uncommitted_locks]
     # An uncommitted lock file does not short-circuit; whatever decides says it is there.
     lock_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_locks.items())
@@ -413,12 +413,17 @@ def repro_build_env_declared_handler(
     def _present(names: dict[str, str]) -> list[str]:
         return [f"{n} ({label})" for n, label in names.items() if (path / n).exists()]
 
-    found_pinned = _present(inherently_pinned)
+    present_pinned = [n for n in inherently_pinned if (path / n).exists()]
+    uncommitted_env = _uncommitted_files(path, present_pinned)
+    found_pinned = [f"{n} ({inherently_pinned[n]})" for n in present_pinned if n not in uncommitted_env]
+    env_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_env.items())
     found_container = _present(container_files)
     found_deferred = _present(deferred)
     found = found_pinned + found_container + found_deferred
 
     evidence: dict[str, Any] = {"env_files_found": found}
+    if uncommitted_env:
+        evidence["uncommitted_env_files"] = [f"{name} ({why})" for name, why in uncommitted_env.items()]
 
     # Message construction is unchanged from before feature 038 on every PASS
     # path, so repositories that still pass produce byte-identical output
@@ -497,7 +502,7 @@ def repro_build_env_declared_handler(
                     "Build environment is declared but not pinned: "
                     f"{'; '.join(unpinned)} -- a tag is mutable, so the "
                     "environment resolves differently on different builds. "
-                    "Pin by digest (image@sha256:...)"
+                    f"Pin by digest (image@sha256:...){env_note}"
                 ),
                 confidence=0.85,
                 evidence=evidence,
@@ -506,7 +511,7 @@ def repro_build_env_declared_handler(
             evidence["containers_unreadable"] = unreadable
             return HandlerResult(
                 status=HandlerResultStatus.INCONCLUSIVE,
-                message=f"Could not inspect container build file(s): {', '.join(unreadable)}",
+                message=f"Could not inspect container build file(s): {', '.join(unreadable)}{env_note}",
                 confidence=0.0,
                 evidence=evidence,
             )
@@ -597,7 +602,7 @@ def repro_build_env_declared_handler(
     evidence["searched"] = searched
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
-        message="No build environment declaration found",
+        message=f"No build environment declaration found{env_note}",
         confidence=0.0,
         evidence=evidence,
     )
@@ -773,23 +778,24 @@ _FILE_SCAN_LIMIT = 30
 def _iter_workflow_files(path: Path) -> list[Path]:
     """GitHub Actions workflow files under .github/workflows/."""
     wf_dir = path / ".github" / "workflows"
-    if not wf_dir.exists():
+    if not wf_dir.is_dir() or not within_repository(path, wf_dir):
         return []
-    return list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    candidates = list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    return [f for f in candidates if f.is_file() and within_repository(path, f)]
 
 
 def _iter_composite_action_files(path: Path) -> list[Path]:
     """Composite action.yml files under .github/actions/*/."""
     actions_dir = path / ".github" / "actions"
-    if not actions_dir.exists():
+    if not actions_dir.is_dir() or not within_repository(path, actions_dir):
         return []
     results: list[Path] = []
     for entry in actions_dir.iterdir():
-        if not entry.is_dir():
+        if entry.is_symlink() or not entry.is_dir():
             continue
         for name in ("action.yml", "action.yaml"):
             f = entry / name
-            if f.exists():
+            if f.is_file() and within_repository(path, f):
                 results.append(f)
     return results
 
@@ -808,7 +814,7 @@ def _iter_other_ci_files(path: Path) -> list[Path]:
         ".buildkite/pipeline.yml",
         ".buildkite/pipeline.yaml",
     ]
-    return [path / c for c in candidates if (path / c).exists()]
+    return [path / c for c in candidates if (path / c).is_file() and within_repository(path, path / c)]
 
 
 def _iter_build_files(path: Path) -> list[Path]:
@@ -817,7 +823,7 @@ def _iter_build_files(path: Path) -> list[Path]:
 
     for name in ("Makefile", "GNUmakefile", "makefile", "setup.py"):
         p = path / name
-        if p.exists():
+        if p.is_file() and within_repository(path, p):
             results.append(p)
 
     def _find_nested(directory: Path, depth: int) -> None:
@@ -825,7 +831,7 @@ def _iter_build_files(path: Path) -> list[Path]:
             return
         try:
             for entry in directory.iterdir():
-                if entry.name in _SKIP_DIRS:
+                if entry.is_symlink() or entry.name in _SKIP_DIRS:
                     continue
                 if entry.is_dir():
                     _find_nested(entry, depth + 1)
@@ -837,10 +843,10 @@ def _iter_build_files(path: Path) -> list[Path]:
     _find_nested(path, 0)
 
     for scripts_dir in (path / "scripts", path / "script"):
-        if not scripts_dir.is_dir():
+        if scripts_dir.is_symlink() or not scripts_dir.is_dir() or not within_repository(path, scripts_dir):
             continue
         for f in scripts_dir.iterdir():
-            if not f.is_file():
+            if f.is_symlink() or not f.is_file() or not within_repository(path, f):
                 continue
             lower = f.name.lower()
             if any(lower.startswith(pfx) for pfx in ("build", "install", "setup", "deps", "bootstrap")):

@@ -62,6 +62,8 @@ class ContainerReport:
 _FROM = re.compile(r"^\s*FROM\s+(?P<rest>.+?)\s*$", re.IGNORECASE)
 _AS_CLAUSE = re.compile(r"\s+AS\s+(?P<name>[A-Za-z0-9._-]+)\s*$", re.IGNORECASE)
 _DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}\b")
+# A digest that ends the reference, so not one inside `${BASE:-image@sha256:...}`.
+_FINAL_DIGEST = re.compile(r"@sha256:[0-9a-fA-F]{64}$")
 _VARIABLE = re.compile(r"\$\{?[A-Za-z_]")
 
 
@@ -209,14 +211,35 @@ def _extract_image_from_args(args_str: str, flags_with_args: frozenset[str]) -> 
     return None
 
 
+def _join_command_lines(text: str) -> list[str]:
+    """Join shell lines continued with a trailing backslash, so a command split over lines is read whole.
+
+    A code fence always ends a command, and a comment line is never continued.
+    """
+    joined: list[str] = []
+    buffer = ""
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if buffer and line.startswith(("```", "~~~")):
+            joined.append(buffer.rstrip())
+            buffer = ""
+        if line.endswith("\\") and (buffer or not line.startswith("#")):
+            buffer += line[:-1].rstrip() + " "
+            continue
+        joined.append(buffer + line)
+        buffer = ""
+    if buffer:
+        joined.append(buffer.rstrip())
+    return joined
+
+
 def extract_documented_containers(text: str) -> list[tuple[str, str]]:
     """Extract (command_snippet, image_reference) pairs from documentation text (fixes #535)."""
     results: list[tuple[str, str]] = []
     seen_images: set[str] = set()
     in_fence = False
 
-    for raw_line in text.splitlines():
-        line_clean = raw_line.strip()
+    for line_clean in _join_command_lines(text):
         if line_clean.startswith(("```", "~~~")):
             in_fence = not in_fence
             continue
@@ -259,9 +282,11 @@ def _classify_reference(image: str, known_stages: set[str] | None = None) -> Pin
         return PinKind.STAGE_REF
     if image.lower() == "scratch":
         return PinKind.SCRATCH
-    if _VARIABLE.search(image):
+    if _VARIABLE.search(image) and not _FINAL_DIGEST.search(image):
         # Built from an ARG. The tool cannot see what it resolves to, and
-        # Principle II resolves doubt against the claim.
+        # Principle II resolves doubt against the claim. A literal digest that
+        # ends the reference (`python:${PY}-slim@sha256:...`) still fixes the
+        # bytes; one inside a default (`${BASE:-python@sha256:...}`) does not.
         return PinKind.INDETERMINATE
     if _DIGEST.search(image):
         return PinKind.DIGEST

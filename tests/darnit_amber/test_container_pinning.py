@@ -38,6 +38,13 @@ class TestReferenceClassification:
             ("FROM scratch", PinKind.SCRATCH),
             ("FROM $BASE_IMAGE", PinKind.INDETERMINATE),
             ("FROM ${BASE_IMAGE}", PinKind.INDETERMINATE),
+            # A literal digest at the end fixes the bytes whatever the variable expands to.
+            (f"FROM python:${{PYTHON_VERSION}}-slim@{DIGEST}", PinKind.DIGEST),
+            (f"FROM ${{REGISTRY}}/library/python@{DIGEST}", PinKind.DIGEST),
+            # A digest that is itself a variable is not visible, so not a pin.
+            ("FROM python@sha256:${PYTHON_DIGEST}", PinKind.INDETERMINATE),
+            # The digest is only a default here: an ARG set to a tag replaces it.
+            (f"FROM ${{BASE:-python@{DIGEST}}}", PinKind.INDETERMINATE),
         ],
     )
     def test_single_reference(self, line: str, expected: PinKind) -> None:
