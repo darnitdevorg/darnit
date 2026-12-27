@@ -100,7 +100,7 @@ def _split(data: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], dict[str, A
             rest = {k: v for k, v in value.items() if k != "allowed"}
             if rest:
                 unsupported[key] = rest
-        elif key in _OPERATOR_TABLES:
+        elif key in _OPERATOR_TABLES and isinstance(value, dict):
             operator[key] = value
         elif key != "controls" or not isinstance(value, dict):
             unsupported[key] = value
@@ -153,7 +153,11 @@ def _fragment(operator: dict[str, Any], unsupported: dict[str, Any]) -> str:
 
 def _unsupported_names(unsupported: dict[str, Any]) -> list[str]:
     names = [k for k in unsupported if k not in ("controls", "plugins")]
-    names.extend(f"plugins.{k}" for k in unsupported.get("plugins") or {})
+    plugins = unsupported.get("plugins")
+    if isinstance(plugins, dict):
+        names.extend(f"plugins.{k}" for k in plugins)
+    elif "plugins" in unsupported:
+        names.append("plugins")
     controls = unsupported.get("controls", {})
     if not isinstance(controls, dict):
         return [*names, "controls"]
