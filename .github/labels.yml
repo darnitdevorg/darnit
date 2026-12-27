@@ -64,6 +64,9 @@
 - name: "help wanted"
   color: "#008672"
   description: "Extra attention is needed"
+- name: "skip-intake-check"
+  color: "#ededed"
+  description: "Maintainer exemption from the new-contributor intake check (AI_POLICY.md)"
 
 # Dependency updates (applied by .github/dependabot.yml)
 - name: "dependencies"

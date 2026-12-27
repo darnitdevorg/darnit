@@ -43,6 +43,10 @@ See the [Getting Started Guide](GETTING_STARTED.md) for:
 - [Framework Development](docs/getting-started/framework-development.md) — Working on the core framework
 - [Implementation Development](docs/getting-started/implementation-development.md) — Creating compliance plugins
 
+## Before You Open a Pull Request
+
+If you are new to the project, start from an issue: find one that nobody else has claimed, ask on it to take it, and wait for a maintainer to assign it to you. Link it from your pull request with `Fixes #N`, fill in the pull request template, and keep one pull request open at a time. Until you have three merged pull requests, a pull request that does not link an issue assigned to you, or that you open while another of yours is open, is closed automatically. The [AI policy](AI_POLICY.md#communication) explains why.
+
 ## Reporting Issues
 
 When opening an issue, choose the appropriate GitHub issue type for the
@@ -237,5 +241,6 @@ If you have questions, feel free to:
 - Check the [Troubleshooting Guide](docs/getting-started/troubleshooting.md)
 - Open a GitHub Issue
 - Start a Discussion
+- Ask in the #darnit channel on [OpenSSF Slack](https://slack.openssf.org/)
 
 Thank you for contributing!
