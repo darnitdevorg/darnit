@@ -1750,7 +1750,7 @@ allowed = ["openssf-baseline", "reproducibility"]
 - Names are entry point names in the `darnit.implementations` and `darnit.frameworks` groups (Section 6.2), which are the implementation and framework names. An empty or absent list allows every installed plugin. The list does not apply to other entry point groups.
 - An entry point whose name is not listed SHALL NOT be loaded, so nothing is imported for it. No implementation is registered from it, so its handlers and step types are not registered. Its framework does not resolve by name, including as a composition source, and its package is not an allowed module package (Section 6.5). A package is still imported when one of its other entry points is listed.
 - An audit of a framework that is not listed SHALL be refused before the framework's implementation is loaded.
-- The list is applied when operator configuration is loaded and again at the start of each audit, so `darnit audit`, `darnit run`, `darnit harness`, `darnit serve`, and the MCP tools honor it. `darnit plan`, `darnit list`, `darnit profiles`, `darnit init`, and `darnit validate` do not read operator configuration and load every installed plugin.
+- The list is applied when operator configuration is loaded and again at the start of each audit, so `darnit plan`, `darnit audit`, `darnit run`, `darnit harness`, `darnit serve`, and the MCP tools honor it. `darnit list`, `darnit profiles`, `darnit init`, and `darnit validate` do not read operator configuration and load every installed plugin.
 - `allowed` selects plugins by name. It does not authenticate them: any installed package can declare any entry point name.
 
 #### Scenario: Plugin left out of the allow-list
