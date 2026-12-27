@@ -279,8 +279,7 @@ A repository-scoped registration lets the repository decide how darnit is launch
       "command": "darnit",
       "args": ["serve"],
       "env": {
-        "GITHUB_TOKEN": "${GITHUB_TOKEN}",
-        "DARNIT_LOG_LEVEL": "INFO"
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
       }
     }
   }
