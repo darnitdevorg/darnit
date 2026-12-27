@@ -143,6 +143,28 @@ def gittuf_commits_signed_handler(
         )
 
         if result.returncode != 0:
+            symbolic_ref = subprocess.run(
+                program_argv(["git", "symbolic-ref", "-q", "HEAD"], ctx.local_path),
+                cwd=ctx.local_path,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if symbolic_ref.returncode == 0:
+                head = subprocess.run(
+                    program_argv(["git", "rev-parse", "--verify", "--quiet", "HEAD"], ctx.local_path),
+                    cwd=ctx.local_path,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                if head.returncode == 1:
+                    return HandlerResult(
+                        status=HandlerResultStatus.INCONCLUSIVE,
+                        message="No commits found to check",
+                        confidence=0.0,
+                    )
+
             return HandlerResult(
                 status=HandlerResultStatus.INCONCLUSIVE,
                 message="Could not read git log",
