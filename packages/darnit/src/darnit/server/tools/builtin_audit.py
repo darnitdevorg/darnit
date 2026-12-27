@@ -113,13 +113,14 @@ async def builtin_audit(
         return "No controls found for the requested level and filters."
 
     # Detect owner/repo for context
-    from darnit.core.utils import detect_owner_repo
+    from darnit.core.utils import detect_default_branch, detect_owner_repo
     from darnit.trust.decision import target_from_owner_repo
 
     target = target_from_owner_repo(owner, repo, host)
     detected_owner, detected_repo = detect_owner_repo(str(repo_path))
     owner = owner or detected_owner
     repo = repo or detected_repo
+    default_branch = detect_default_branch(repo_path) or ""
 
     # Normalize tags
     tags_list: list[str] | None = None
@@ -134,7 +135,7 @@ async def builtin_audit(
         owner=owner,
         repo=repo,
         local_path=str(repo_path),
-        default_branch="main",
+        default_branch=default_branch,
         level=level,
         controls=all_controls,
         tags=tags_list,

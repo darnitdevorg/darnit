@@ -265,7 +265,7 @@ def audit_openssf_baseline(
         else:
             tags_list = list(tags)
 
-    default_branch = _detect_default_branch(repo_path)
+    default_branch = _detect_default_branch(repo_path) or ""
 
     # Delegate to canonical audit pipeline
     results, summary = run_sieve_audit(
@@ -1431,7 +1431,7 @@ def generate_attestation(
         from darnit.trust.decision import decide_trust
         from darnit_baseline.attestation import generate_attestation_from_results
 
-        default_branch = _detect_default_branch(repo_path)
+        default_branch = _detect_default_branch(repo_path) or ""
         operator_config = resolve_operator_config(repo_path)
         results, summary = run_sieve_audit(
             owner=owner,

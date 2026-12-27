@@ -533,7 +533,7 @@ def detect_repo_from_git(
             "repo": repo,
             "url": "",
             "is_private": False,
-            "default_branch": "main",
+            "default_branch": detect_default_branch(resolved_path),
             "resolved_path": resolved_path,
             "source": "explicit",
             "identity": None,
@@ -577,7 +577,7 @@ def detect_repo_from_git(
         "repo": final_repo,
         "url": metadata.get("url", ""),
         "is_private": metadata.get("is_private", False),
-        "default_branch": metadata.get("default_branch", "main"),
+        "default_branch": metadata.get("default_branch"),
         "resolved_path": resolved_path,
         "source": source or "fallback",
         "identity": identity,
@@ -604,10 +604,11 @@ def _gh_enrich(owner: str, repo: str, cwd: str) -> dict[str, Any]:
         if result.returncode != 0:
             return {}
         data = json.loads(result.stdout)
+        default_branch_ref = data.get("defaultBranchRef") or {}
         return {
             "url": data.get("url", ""),
             "is_private": data.get("isPrivate", False),
-            "default_branch": data.get("defaultBranchRef", {}).get("name", "main"),
+            "default_branch": default_branch_ref.get("name"),
         }
     except FileNotFoundError:
         logger.debug(_GH_CLI_MISSING_MESSAGE)
@@ -682,8 +683,8 @@ def get_git_commit(local_path: str) -> str | None:
     return None
 
 
-def detect_default_branch(repo_path: str | Path) -> str:
-    """Read the default branch from origin/HEAD, then the current branch, then main."""
+def detect_default_branch(repo_path: str | Path) -> str | None:
+    """Read the default branch from origin/HEAD, or return None if it is unknown."""
     try:
         result = subprocess.run(
             program_argv(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], repo_path),
@@ -693,26 +694,15 @@ def detect_default_branch(repo_path: str | Path) -> str:
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
-        return "main"
+        return None
 
     if result.returncode == 0:
         ref = result.stdout.strip()
         prefix = "refs/remotes/origin/"
-        if ref.startswith(prefix):
-            return ref.removeprefix(prefix)
-    try:
-        result = subprocess.run(
-            program_argv(["git", "symbolic-ref", "--short", "HEAD"], repo_path),
-            capture_output=True,
-            text=True,
-            cwd=repo_path,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return "main"
-    if result.returncode == 0 and result.stdout.strip():
-        return result.stdout.strip()
-    return "main"
+        branch = ref.removeprefix(prefix) if ref.startswith(prefix) else ""
+        if branch:
+            return branch
+    return None
 
 
 def get_git_ref(local_path: str) -> str | None:

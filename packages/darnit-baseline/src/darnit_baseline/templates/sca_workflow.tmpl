@@ -2,7 +2,9 @@ name: Dependency Review
 
 on:
   pull_request:
+<% if BRANCH %>
     branches: [ << BRANCH >> ]
+<% endif %>
 
 permissions:
   contents: read

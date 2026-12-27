@@ -2,9 +2,13 @@ name: CI Tests
 
 on:
   push:
+<% if BRANCH %>
     branches: [ << BRANCH >> ]
+<% endif %>
   pull_request:
+<% if BRANCH %>
     branches: [ << BRANCH >> ]
+<% endif %>
 
 permissions:
   contents: read

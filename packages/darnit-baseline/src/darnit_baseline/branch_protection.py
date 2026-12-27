@@ -480,7 +480,7 @@ def github_branch_protection_handler(
 
     owner = str(config.get("owner") or context.owner or "").strip()
     repo = str(config.get("repo") or context.repo or "").strip()
-    branch = str(config.get("branch") or context.default_branch or "main").strip()
+    branch = str(config.get("branch") or context.default_branch or "").strip()
     if not owner or not repo:
         # Same case and class as the gh_api handler (#579): the platform was
         # never asked, so the measurement is unavailable, not an evaluation
@@ -489,6 +489,12 @@ def github_branch_protection_handler(
             status=HandlerResultStatus.ERROR,
             message="handler github_branch_protection needs owner/repo, but no "
             "repository owner or name is known (no git remote, and none was given)",
+            error_class="unavailable",
+        )
+    if not branch:
+        return HandlerResult(
+            status=HandlerResultStatus.ERROR,
+            message="cannot determine the default branch for branch-protection checks",
             error_class="unavailable",
         )
 

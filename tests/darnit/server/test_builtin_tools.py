@@ -4,6 +4,9 @@ Tests the TOML-first architecture: built-in tools that work with any
 framework TOML without requiring Python implementation code.
 """
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
 from darnit.server.registry import ToolRegistry, ToolSpec
@@ -163,3 +166,71 @@ class TestToolRegistryBuiltin:
             handler(local_path="/nonexistent"),
         )
         assert "my-framework" in result or "Error" in result
+
+
+@pytest.mark.asyncio
+async def test_builtin_audit_does_not_assume_main_for_branch_protection(
+    temp_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from darnit.config.operator import loader
+    from darnit.core import utils
+    from darnit.server.tools.builtin_audit import builtin_audit
+    from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
+    from darnit.tools import audit
+    from darnit_baseline import branch_protection
+    from darnit_baseline.branch_protection import github_branch_protection_handler
+
+    config = SimpleNamespace(_framework_config=SimpleNamespace(metadata={}))
+    operator_config = SimpleNamespace(config=SimpleNamespace())
+    monkeypatch.setattr(loader, "resolve_operator_config", lambda _path: operator_config)
+    monkeypatch.setattr(
+        "darnit.config.load_effective_config_by_name",
+        lambda *_args, **_kwargs: config,
+    )
+    monkeypatch.setattr(
+        "darnit.config.load_controls_from_effective",
+        lambda _config: [SimpleNamespace(control_id="TEST-01")],
+    )
+    monkeypatch.setattr(
+        "darnit.sieve.registry.get_control_registry",
+        lambda: SimpleNamespace(get_all_specs=lambda: []),
+    )
+    monkeypatch.setattr(utils, "detect_owner_repo", lambda _path: ("octo", "repo"))
+    monkeypatch.setattr(audit, "audit_report_metadata", lambda *_args: {})
+    monkeypatch.setattr(audit, "framework_metadata", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(
+        "darnit.server.factory.registration_scope_warning",
+        lambda _path: None,
+    )
+    monkeypatch.setattr(
+        branch_protection,
+        "gh_api_with_status",
+        lambda *_args, **_kwargs: pytest.fail("unknown branch must not trigger a protection query"),
+    )
+
+    def run_audit(**kwargs):
+        assert kwargs["default_branch"] == ""
+        result = github_branch_protection_handler(
+            {"requirement": "require_pull_request"},
+            HandlerContext(
+                local_path=kwargs["local_path"],
+                owner=kwargs["owner"],
+                repo=kwargs["repo"],
+                default_branch=kwargs["default_branch"],
+            ),
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        return [], {}
+
+    monkeypatch.setattr(audit, "run_sieve_audit", run_audit)
+
+    response = await builtin_audit(
+        local_path=str(temp_git_repo),
+        owner="octo",
+        repo="repo",
+        output_format="json",
+        _framework_name="test-framework",
+    )
+
+    assert '"results": []' in response

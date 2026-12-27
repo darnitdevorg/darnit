@@ -744,3 +744,21 @@ class TestConfigValidation:
         # Same class as the gh_api handler for the same case (#579).
         assert result.error_class == "unavailable"
         assert "no git remote" in result.message
+
+    def test_unknown_default_branch_does_not_assume_main(self, monkeypatch):
+        ctx_unknown = HandlerContext(
+            local_path="/tmp", owner="octo", repo="hello", default_branch="", control_id="X",
+        )
+        monkeypatch.setattr(
+            bp,
+            "gh_api_with_status",
+            lambda *_args, **_kwargs: pytest.fail("must not query protection for an assumed branch"),
+        )
+
+        result = github_branch_protection_handler(
+            {"requirement": "require_pull_request"}, ctx_unknown
+        )
+
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "unavailable"
+        assert "cannot determine the default branch" in result.message

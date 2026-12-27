@@ -2129,7 +2129,7 @@ def _substitute_mcp_args(args: dict[str, Any], context: HandlerContext) -> dict[
     replacements = {
         "OWNER": context.owner or "",
         "REPO": context.repo or "",
-        "BRANCH": context.default_branch or "main",
+        "BRANCH": context.default_branch or "",
         "PATH": context.local_path or "",
     }
     out: dict[str, Any] = {}

@@ -793,16 +793,16 @@ def prepare_audit(
     # Validate local path
     resolved_path, error = validate_local_path(local_path, owner, repo)
     if error:
-        return None, None, resolved_path, "main", error
+        return None, None, resolved_path, "", error
 
-    default_branch = "main"
+    default_branch = ""
 
     # If both owner and repo provided, use them directly
     if owner and repo:
         # Try to get default branch from git, but don't fail if we can't
         detected = detect_repo_from_git(resolved_path)
         if detected:
-            default_branch = detected.get("default_branch", "main")
+            default_branch = detected.get("default_branch") or ""
         return owner, repo, resolved_path, default_branch, None
 
     # Auto-detect owner/repo if not provided
@@ -810,7 +810,7 @@ def prepare_audit(
     if detected:
         owner = owner or detected["owner"]
         repo = repo or detected["repo"]
-        default_branch = detected.get("default_branch", "main")
+        default_branch = detected.get("default_branch") or ""
         return owner, repo, resolved_path, default_branch, None
     else:
         return (

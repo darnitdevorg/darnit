@@ -183,7 +183,7 @@ def _audit_single_repo(
             }
 
         # Detect default branch
-        default_branch = _detect_default_branch(clone_path)
+        default_branch = _detect_default_branch(clone_path) or ""
 
         # Run audit
         try:

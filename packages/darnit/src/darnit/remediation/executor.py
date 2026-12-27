@@ -260,7 +260,7 @@ class RemediationExecutor:
         local_path: str = ".",
         owner: str | None = None,
         repo: str | None = None,
-        default_branch: str = "main",
+        default_branch: str | None = None,
         templates: dict[str, TemplateConfig] | None = None,
         context_values: dict[str, Any] | None = None,
         project_values: dict[str, Any] | None = None,

@@ -2,9 +2,13 @@ name: SAST Scan
 
 on:
   push:
+<% if BRANCH %>
     branches: [ << BRANCH >> ]
+<% endif %>
   pull_request:
+<% if BRANCH %>
     branches: [ << BRANCH >> ]
+<% endif %>
   schedule:
     - cron: '0 6 * * 1'  # Weekly on Monday
 

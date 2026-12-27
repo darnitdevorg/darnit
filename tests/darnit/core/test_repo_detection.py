@@ -45,8 +45,11 @@ class TestDetectRepoFromGit:
     """Tests for detect_repo_from_git()."""
 
     def test_explicit_owner_repo_short_circuits(self, temp_git_repo: Path):
-        """Both owner and repo provided → no subprocess calls."""
-        with patch("darnit.core.utils._get_remote_url") as mock_remote:
+        """Both owner and repo skip remote/metadata detection, but still read origin/HEAD."""
+        with (
+            patch("darnit.core.utils._get_remote_url") as mock_remote,
+            patch("darnit.core.utils.detect_default_branch", return_value=None),
+        ):
             result = detect_repo_from_git(
                 str(temp_git_repo), owner="my-org", repo="my-repo"
             )
@@ -56,6 +59,7 @@ class TestDetectRepoFromGit:
         assert result["owner"] == "my-org"
         assert result["repo"] == "my-repo"
         assert result["source"] == "explicit"
+        assert result["default_branch"] is None
 
     def test_origin_preferred_over_upstream(self, temp_git_repo: Path):
         """Default: origin remote checked first (feature 040, research R3)."""

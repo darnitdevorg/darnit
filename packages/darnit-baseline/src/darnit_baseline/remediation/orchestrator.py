@@ -488,7 +488,7 @@ def _apply_declarative_remediation(
     local_path: str,
     owner: str | None,
     repo: str | None,
-    default_branch: str,
+    default_branch: str | None,
     dry_run: bool,
     description: str = "",
     requires_api: bool = False,

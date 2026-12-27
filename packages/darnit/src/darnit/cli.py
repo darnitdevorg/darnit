@@ -473,7 +473,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     repository = audited_repository(repo_path, target)
     owner, repo = repository["owner"], repository["repo"]
     logger.info(format_audited_repository(repository))
-    default_branch = _detect_default_branch(repo_path)
+    default_branch = _detect_default_branch(repo_path) or ""
 
     # Delegate to canonical audit pipeline
     from darnit.tools.audit import run_sieve_audit
