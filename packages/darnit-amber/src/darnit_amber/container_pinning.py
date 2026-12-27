@@ -211,14 +211,35 @@ def _extract_image_from_args(args_str: str, flags_with_args: frozenset[str]) -> 
     return None
 
 
+def _join_command_lines(text: str) -> list[str]:
+    """Join shell lines continued with a trailing backslash, so a command split over lines is read whole.
+
+    A code fence always ends a command, and a comment line is never continued.
+    """
+    joined: list[str] = []
+    buffer = ""
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if buffer and line.startswith(("```", "~~~")):
+            joined.append(buffer.rstrip())
+            buffer = ""
+        if line.endswith("\\") and (buffer or not line.startswith("#")):
+            buffer += line[:-1].rstrip() + " "
+            continue
+        joined.append(buffer + line)
+        buffer = ""
+    if buffer:
+        joined.append(buffer.rstrip())
+    return joined
+
+
 def extract_documented_containers(text: str) -> list[tuple[str, str]]:
     """Extract (command_snippet, image_reference) pairs from documentation text (fixes #535)."""
     results: list[tuple[str, str]] = []
     seen_images: set[str] = set()
     in_fence = False
 
-    for raw_line in text.splitlines():
-        line_clean = raw_line.strip()
+    for line_clean in _join_command_lines(text):
         if line_clean.startswith(("```", "~~~")):
             in_fence = not in_fence
             continue
