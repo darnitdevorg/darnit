@@ -145,6 +145,7 @@ class TestWriteReadRoundTrip:
             "level",
             "framework",
             "target",
+            "config_fingerprint",
             "results",
             "summary",
         }
@@ -417,6 +418,7 @@ class TestRunSieveAuditCacheIntegration:
         assert data["results"] == results
         assert data["summary"] == summary
         assert data["commit"] is not None
+        assert isinstance(data["config_fingerprint"], str)
 
 
 class TestTTL:
@@ -568,18 +570,32 @@ class TestScopeMismatch:
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 1, "amber")
         assert read_audit_cache(str(temp_git_repo)) is not None
 
+    def test_configuration_fingerprint_mismatch_is_a_miss(self, temp_git_repo, sample_results, sample_summary):
+        write_audit_cache(
+            str(temp_git_repo),
+            sample_results,
+            sample_summary,
+            3,
+            "openssf-baseline",
+            config_fingerprint="config-a",
+        )
+        assert read_audit_cache(str(temp_git_repo), expected_config_fingerprint="config-a") is not None
+        assert read_audit_cache(str(temp_git_repo), expected_config_fingerprint="config-b") is None
+
 
 class TestCacheVersion:
-    """Review on #549: an envelope written before the scope fix must miss.
+    """Older cache envelopes without the current scope and config data must miss.
 
-    Version 1 envelopes could hold a filtered audit under the full-audit key.
+    Version 1 envelopes could hold a filtered audit under the full-audit key;
+    version 2 envelopes predate the configuration fingerprint.
     """
 
-    def test_old_version_envelope_is_a_miss(self, temp_git_repo, sample_results, sample_summary):
+    @pytest.mark.parametrize("version", [1, 2])
+    def test_old_version_envelope_is_a_miss(self, temp_git_repo, sample_results, sample_summary, version):
         write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "openssf-baseline")
         cache_path = _get_cache_dir(str(temp_git_repo)) / CACHE_FILENAME
         data = json.loads(cache_path.read_text())
-        data["version"] = 1
+        data["version"] = version
         cache_path.write_text(json.dumps(data))
         assert read_audit_cache(str(temp_git_repo)) is None
 
@@ -609,12 +625,23 @@ class TestFilteredDecision:
         assert audit_cache_key("/repo", None) == "audit-cache"
 
 
-def _write_full_audit(repo, results, summary, *, level=3, framework="openssf-baseline", target=None):
-    """Write the way run_sieve_audit does: through the resolved store, under the shared key."""
+def _write_full_audit(
+    repo, results, summary, *, level=3, framework="openssf-baseline", target=None, operator_config=None
+):
+    """Write the way run_sieve_audit does: with the effective config fingerprint."""
+    from darnit.config.operator.loader import resolve_operator_config
     from darnit.stores.selection import resolve_stores
-    from darnit.tools.audit import audit_cache_key
+    from darnit.tools.audit import (
+        _audit_config_fingerprint,
+        _load_framework,
+        _load_merged_stores,
+        audit_cache_key,
+    )
 
-    bundle = resolve_stores(None, repo_path=Path(repo))
+    if operator_config is None:
+        operator_config = resolve_operator_config(str(repo))
+    stores_config = _load_merged_stores(framework, operator_config.config)
+    bundle = resolve_stores(stores_config, repo_path=Path(repo))
     try:
         write_audit_cache(
             str(repo),
@@ -623,17 +650,18 @@ def _write_full_audit(repo, results, summary, *, level=3, framework="openssf-bas
             level,
             framework,
             target=target,
+            config_fingerprint=_audit_config_fingerprint(_load_framework(framework), operator_config.config),
             store=bundle.cache,
-            cache_key=audit_cache_key(str(repo), None),
+            cache_key=audit_cache_key(str(repo), stores_config),
         )
     finally:
         bundle.close_all()
 
 
-def _read_full_audit(repo, *, target=None):
+def _read_full_audit(repo, *, target=None, operator_config=None):
     from darnit.tools.audit import read_full_audit_cache
 
-    return read_full_audit_cache(str(repo), "openssf-baseline", level=3, target=target)
+    return read_full_audit_cache(str(repo), "openssf-baseline", level=3, operator_config=operator_config, target=target)
 
 
 @pytest.fixture
@@ -649,13 +677,14 @@ def cache_clock(monkeypatch):
     return current
 
 
-def _cache_operator(repo: Path, seconds: int | None, name: str = "operator.toml"):
+def _cache_operator(repo: Path, seconds: int | None, name: str = "operator.toml", extra: str = ""):
     from darnit.config.operator.loader import load_operator_config
 
     path = repo.parent / name
     content = "schema_version = 1\n"
     if seconds is not None:
         content += f"[cache]\nttl_seconds = {seconds}\n"
+    content += extra
     path.write_text(content, encoding="utf-8")
     path.chmod(0o600)
     return load_operator_config(path, audit_target=repo)
@@ -694,7 +723,13 @@ class TestFullAuditCacheRead:
         from darnit.tools.audit import read_full_audit_cache
 
         operator = _cache_operator(temp_git_repo, seconds)
-        _write_full_audit(temp_git_repo, sample_results, sample_summary, framework=framework)
+        _write_full_audit(
+            temp_git_repo,
+            sample_results,
+            sample_summary,
+            framework=framework,
+            operator_config=operator,
+        )
         cache_clock[0] += timedelta(seconds=age)
 
         cache = read_full_audit_cache(str(temp_git_repo), framework, level=3, operator_config=operator)
@@ -722,10 +757,32 @@ class TestFullAuditCacheRead:
         explicit = _cache_operator(temp_git_repo, 60)
         other = _cache_operator(temp_git_repo, 7200, name="other-operator.toml")
         set_launch_options(other.source)
-        _write_full_audit(temp_git_repo, sample_results, sample_summary)
+        _write_full_audit(temp_git_repo, sample_results, sample_summary, operator_config=other)
         cache_clock[0] += timedelta(seconds=61)
 
         assert read_full_audit_cache(str(temp_git_repo), "openssf-baseline", level=3, operator_config=explicit) is None
+
+    def test_pass_override_change_makes_cached_audit_stale(self, temp_git_repo, sample_results, sample_summary):
+        from darnit.tools.audit import read_full_audit_cache
+
+        original = _cache_operator(
+            temp_git_repo,
+            None,
+            name="operator-original.toml",
+            extra=('[controls."OSPS-AC-01.01"]\npasses = [{ handler = "manual", steps = ["Review the policy"] }]\n'),
+        )
+        changed = _cache_operator(
+            temp_git_repo,
+            None,
+            name="operator-changed.toml",
+            extra=('[controls."OSPS-AC-01.01"]\npasses = [{ handler = "file_exists", files = ["SECURITY.md"] }]\n'),
+        )
+        _write_full_audit(temp_git_repo, sample_results, sample_summary, operator_config=original)
+
+        assert (
+            read_full_audit_cache(str(temp_git_repo), "openssf-baseline", level=3, operator_config=original) is not None
+        )
+        assert read_full_audit_cache(str(temp_git_repo), "openssf-baseline", level=3, operator_config=changed) is None
 
     @pytest.mark.parametrize("config_name", [".baseline.toml", ".darnit/config.toml", ".project/darnit.yaml"])
     def test_repository_cannot_extend_the_ttl(
@@ -761,28 +818,16 @@ class TestFullAuditCacheInvalidation:
         entry and leaves the configured one, so remediation kept reading the
         audit from before its own change.
         """
-        from darnit.config.framework_schema import StoreBlock, StoresConfig
         from darnit.core.audit_cache import invalidate_audit_cache
-        from darnit.stores.selection import resolve_stores
-        from darnit.tools.audit import audit_cache_key, invalidate_full_audit_cache
+        from darnit.tools.audit import invalidate_full_audit_cache
 
         root = tmp_path_factory.mktemp("configured-cache")
+        from darnit.config.framework_schema import StoreBlock, StoresConfig
+
         stores = StoresConfig(cache=StoreBlock(backend="local-fs", root=str(root)))
         monkeypatch.setattr("darnit.tools.audit._load_merged_stores", lambda *args, **kwargs: stores)
 
-        bundle = resolve_stores(stores, repo_path=Path(temp_git_repo))
-        try:
-            write_audit_cache(
-                str(temp_git_repo),
-                sample_results,
-                sample_summary,
-                3,
-                "openssf-baseline",
-                store=bundle.cache,
-                cache_key=audit_cache_key(str(temp_git_repo), stores),
-            )
-        finally:
-            bundle.close_all()
+        _write_full_audit(temp_git_repo, sample_results, sample_summary)
         assert list(root.glob("*.json")), "the audit should be cached in the configured store"
         assert _read_full_audit(temp_git_repo) is not None
 

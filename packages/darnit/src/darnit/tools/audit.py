@@ -9,6 +9,7 @@ and can be used for programmatic access.
 """
 
 import hashlib
+import json
 from collections.abc import Collection
 from dataclasses import asdict
 from pathlib import Path
@@ -23,7 +24,7 @@ from darnit.core.utils import (
 from darnit.sieve.models import CheckResult
 
 if TYPE_CHECKING:
-    from darnit.config.framework_schema import FrameworkMetadata
+    from darnit.config.framework_schema import FrameworkConfig, FrameworkMetadata
     from darnit.config.operator.loader import LoadedOperatorConfig
     from darnit.config.operator.schema import OperatorConfig
 
@@ -184,6 +185,16 @@ def audit_cache_key(local_path: str, stores_config: Any) -> str:
     return hashlib.sha256(str(Path(local_path).resolve()).encode()).hexdigest()[:16]
 
 
+def _audit_config_fingerprint(framework: "FrameworkConfig | None", operator: "OperatorConfig") -> str:
+    """Return a stable digest of the framework and operator config models."""
+    config = {
+        "framework": framework.model_dump(mode="json") if framework is not None else None,
+        "operator": operator.model_dump(mode="json"),
+    }
+    serialized = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def _is_filtered(tags: list[str] | None, controls: list | None, cache_filtered: bool | None) -> bool:
     """Return whether this audit covers less than the full control set (issue #542).
 
@@ -241,6 +252,7 @@ def read_full_audit_cache(
         from darnit.config.operator.loader import resolve_operator_config
 
         operator_config = resolve_operator_config(local_path)
+    config_fingerprint = _audit_config_fingerprint(_load_framework(framework_name), operator_config.config)
     stores_bundle, cache_key = _full_audit_cache_location(local_path, framework_name, operator_config)
     try:
         return read_audit_cache(
@@ -249,6 +261,7 @@ def read_full_audit_cache(
             expected_framework=framework_name,
             expected_level=level,
             expected_target=target,
+            expected_config_fingerprint=config_fingerprint,
             store=stores_bundle.cache,
             cache_key=cache_key,
         )
@@ -1234,6 +1247,7 @@ def run_sieve_audit(
                 level,
                 resolved_fw or "",
                 target=target,
+                config_fingerprint=_audit_config_fingerprint(framework, operator),
                 store=stores_bundle.cache,
                 cache_key=cache_key,
             )

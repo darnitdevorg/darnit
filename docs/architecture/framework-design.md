@@ -2140,10 +2140,17 @@ Cache files are stored in the system temp directory (`$TMPDIR/darnit/<repo-hash>
 - Zero, negative values, booleans and non-integer values SHALL fail operator configuration validation, naming `cache.ttl_seconds`.
 - Repository configuration and environment variables SHALL NOT override this setting. Per-control TTL overrides and disabling expiry are not supported.
 
+#### Requirement: Effective configuration scopes cached results
+- A full-audit cache entry SHALL be scoped to a deterministic fingerprint of the framework configuration and resolved operator configuration used by the audit.
+- The fingerprint SHALL cover operator pass overrides, custom controls, LLM settings, trust settings, and the effective framework configuration.
+- A reader SHALL treat an entry with a missing or mismatched fingerprint as stale and run a fresh audit.
+- The cache SHALL store only the fingerprint, not the serialized configuration.
+
 #### Requirement: Canonical audit writes to cache
 - **WHEN** `run_sieve_audit()` completes successfully and was not called with `write_cache=False`
 - **THEN** it SHALL call `write_audit_cache()` with the `results`, `summary`, `level`, and `framework` name
-- **AND** subsequent calls to `read_audit_cache()` from the same repository SHALL return the cached results (assuming no commit change)
+- **AND** it SHALL include the fingerprint of the configuration used for that audit
+- **AND** subsequent calls to `read_audit_cache()` with the same configuration from the same repository SHALL return the cached results (assuming no commit change)
 - **AND** audit failure (exception before completing) SHALL NOT write to the cache
 - **AND** a post-remediation re-check (`run_sieve_audit(controls=..., write_cache=False)`, section 15.5) SHALL NOT write to the cache
 

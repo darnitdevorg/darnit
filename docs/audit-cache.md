@@ -45,9 +45,15 @@ The cache reader checks these conditions in order:
 | Read | Missing, unreadable, or malformed entry. |
 | Format version | The saved version differs from the current cache format. |
 | Scope | The requested framework, level, or repository trust target differs. |
+| Configuration | The framework or resolved operator configuration differs from the configuration used for the cached audit. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
 | Working tree | The checkout changed between clean and dirty, or the saved or current state is unknown because Git could not determine it. |
+
+The configuration check uses a SHA-256 digest of the normalized framework and
+operator configuration. The cache stores the digest only, not the configuration.
+Changes to pass overrides, custom controls, LLM or trust settings, or framework
+configuration therefore cause a cache miss even when the checkout is unchanged.
 
 For example, a new commit or a clean checkout becoming dirty makes the cache
 stale. A level-1 audit cannot supply cached results for level-3 remediation.
