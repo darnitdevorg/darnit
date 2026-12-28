@@ -130,16 +130,44 @@ def load_context_bases(repository: str | None = None, *, checkout: str | Path | 
     return [b for b in stored if repository is None or b.repository == repository]
 
 
+_UNREADABLE = (OSError, ValueError, TypeError, AttributeError)
+
+
+def _read_section(path: Path, section: str, entry_type: type) -> list[Any]:
+    entries = json.loads(path.read_text(encoding="utf-8")).get(section, [])
+    return [entry_type(**entry) for entry in entries]
+
+
 def _load_section(section: str, entry_type: type, checkout: str | Path | None) -> list[Any]:
     path = store_path()
     if _inside(path, checkout) or not path.is_file():
         return []
     try:
-        entries = json.loads(path.read_text(encoding="utf-8")).get(section, [])
-        return [entry_type(**entry) for entry in entries]
-    except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError) as exc:
+        return _read_section(path, section, entry_type)
+    except _UNREADABLE as exc:
         logger.warning("Ignoring unreadable confirmation store %s: %s", path, exc)
         return []
+
+
+def _load_for_update(path: Path) -> tuple[list[Confirmation], list[StoredCandidate], list[ContextBasis]]:
+    """Everything the store holds, for a writer that replaces the file.
+
+    Raises:
+        ValueError: the store exists but cannot be read. Replacing it would
+            drop every confirmation in it, so nothing is written.
+    """
+    if not path.exists():
+        return [], [], []
+    try:
+        return (
+            _read_section(path, "confirmations", Confirmation),
+            _read_section(path, "candidates", StoredCandidate),
+            _read_section(path, "context_bases", ContextBasis),
+        )
+    except _UNREADABLE as exc:
+        raise ValueError(
+            f"the confirmation store {path} cannot be read ({exc}), so nothing was recorded; repair or move the file"
+        ) from exc
 
 
 def find_confirmation(
@@ -171,12 +199,11 @@ def _save(
     path: Path,
     confirmations: list[Confirmation],
     candidates: list[StoredCandidate],
-    bases: list[ContextBasis] | None = None,
+    bases: list[ContextBasis],
 ) -> None:
     data: dict[str, Any] = {"schema_version": SCHEMA_VERSION, "confirmations": [asdict(c) for c in confirmations]}
     if candidates:
         data["candidates"] = [asdict(c) for c in candidates]
-    bases = load_context_bases() if bases is None else bases
     if bases:
         data["context_bases"] = [asdict(b) for b in bases]
     _write(path, data)
@@ -228,8 +255,9 @@ def record_confirmation(
         confirmed_at=_timestamp(now),
         expires_at=None if expires_at is None else _timestamp(expires_at),
     )
-    kept = [c for c in load_confirmations() if (c.repository, c.control_id, c.claim) != (repository, control_id, claim)]
-    _save(path, [*kept, confirmation], load_candidates())
+    stored, candidates, bases = _load_for_update(path)
+    kept = [c for c in stored if (c.repository, c.control_id, c.claim) != (repository, control_id, claim)]
+    _save(path, [*kept, confirmation], candidates, bases)
     return confirmation
 
 
@@ -257,8 +285,9 @@ def record_context_confirmation(
         expires_at=expires_at,
     )
     basis = ContextBasis(repository=repository, key=key, value_digest=value_digest, value=value, origin=origin)
-    bases = [b for b in load_context_bases() if (b.repository, b.key) != (repository, key)]
-    _save(store_path(), load_confirmations(), load_candidates(), [*bases, basis])
+    confirmations, candidates, stored_bases = _load_for_update(store_path())
+    bases = [b for b in stored_bases if (b.repository, b.key) != (repository, key)]
+    _save(store_path(), confirmations, candidates, [*bases, basis])
     return confirmation
 
 
@@ -292,11 +321,12 @@ def record_candidate(
         candidate=dict(candidate),
     )
     key = (repository, control_id, claim)
+    stored_confirmations, stored_candidates, bases = _load_for_update(path)
     confirmations = [
         c
-        for c in load_confirmations()
+        for c in stored_confirmations
         if (c.repository, c.control_id, c.claim) != key or (c.evidence_digest == evidence_digest and not c.expired(now))
     ]
-    candidates = [c for c in load_candidates() if (c.repository, c.control_id, c.claim) != key]
-    _save(path, confirmations, [*candidates, stored])
+    candidates = [c for c in stored_candidates if (c.repository, c.control_id, c.claim) != key]
+    _save(path, confirmations, [*candidates, stored], bases)
     return stored
