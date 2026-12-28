@@ -161,6 +161,8 @@ _LOCKFILE_TO_MANAGER: list[tuple[str, str]] = [
     ("yarn.lock", "yarn"),
     ("pnpm-lock.yaml", "pnpm"),
     ("package-lock.json", "npm"),
+    ("bun.lock", "bun"),
+    ("bun.lockb", "bun"),
     ("Cargo.lock", "cargo"),
     ("go.sum", "go"),
     ("Gemfile.lock", "bundler"),
@@ -228,7 +230,7 @@ _PYTEST_SECTION = re.compile(r"(?m)^\[(?:tool:)?pytest\]")
 _MAKE_TEST_TARGET = re.compile(r"(?m)^test\s*:")
 _RUN_STEP = re.compile(r"^(\s*)(?:-\s*)?run:\s*(.*)$")
 _TEST_COMMAND_LINE = re.compile(
-    r"(?im)^\s*(?:npm test|npm run test\b|pnpm(?: run)? test\b|yarn test\b|bun test\b|"
+    r"(?im)^\s*(?:npm test|npm run test\b|pnpm(?: run)? test\b|yarn test\b|bun(?: run)? test\b|"
     r"pytest\b|go test\b|cargo test\b|mvn(?:w)? test\b|(?:\./)?gradlew test\b|gradle test\b|make test\b)"
 )
 
@@ -330,7 +332,9 @@ def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = N
     # Phase 5 (US1): dependency update tool, including files this run will create
     ctx.dependency_update_tool, ctx.dependency_config_path = _resolve_dependency_config(local_path, scheduled)
     ctx.node_coverage_command, ctx.node_watch_command = _node_auxiliary_commands(local_path)
-    ctx.node_package_manager, ctx.node_has_lockfile = _node_package_manager(local_path, ctx.package_manager)
+    ctx.node_package_manager, ctx.node_has_lockfile = _node_package_manager(
+        local_path, _scan_package_manager(local_path, _JS_MANAGERS)
+    )
 
     # Phase 6 (US3): _scan_ci_workflows
     ctx.ci_tools = _scan_ci_workflows(local_path)
@@ -384,9 +388,15 @@ def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = N
     return ctx
 
 
-def _scan_package_manager(local_path: str) -> str | None:
-    """Detect package manager from lockfile presence."""
+def _scan_package_manager(local_path: str, managers: Collection[str] | None = None) -> str | None:
+    """Detect package manager from lockfile presence.
+
+    ``managers`` limits the search, so a ``uv.lock`` next to a
+    ``pnpm-lock.yaml`` does not hide the JavaScript package manager.
+    """
     for lockfile, manager in _LOCKFILE_TO_MANAGER:
+        if managers is not None and manager not in managers:
+            continue
         if os.path.isfile(os.path.join(local_path, lockfile)):
             return manager
     return None
@@ -469,7 +479,8 @@ def _js_test_invocation(manager: str) -> str:
     if manager == "pnpm":
         return "pnpm test"
     if manager == "bun":
-        return "bun test"
+        # "bun test" is Bun's own test runner; it does not run scripts.test.
+        return "bun run test"
     return "npm test"
 
 
@@ -493,7 +504,7 @@ def _node_script_commands(local_path: str) -> tuple[str | None, str | None, str 
     if package is None:
         return None, None, None
     scripts = package.get("scripts")
-    manager = _js_manager(package, _scan_package_manager(local_path))
+    manager = _js_manager(package, _scan_package_manager(local_path, _JS_MANAGERS))
     test_command = _js_test_invocation(manager) if _script_body(scripts, "test") else None
     coverage_name = next(
         (name for name in ("test:coverage", "coverage") if _script_body(scripts, name)),
@@ -704,7 +715,7 @@ def _verified_lint_command(language: str, local_path: str, package_manager: str 
         package = _read_package_json(local_path)
         scripts = package.get("scripts") if package else None
         if _script_body(scripts, "lint"):
-            manager = _js_manager(package, package_manager if package_manager in _JS_MANAGERS else None)
+            manager = _js_manager(package, _scan_package_manager(local_path, _JS_MANAGERS))
             return _js_run_invocation(manager, "lint")
     if language == "rust":
         cargo = _read_text(local_path, "Cargo.toml")
@@ -730,7 +741,7 @@ def _verified_build_command(language: str, local_path: str, package_manager: str
         package = _read_package_json(local_path)
         scripts = package.get("scripts") if package else None
         if _script_body(scripts, "build"):
-            manager = _js_manager(package, package_manager if package_manager in _JS_MANAGERS else None)
+            manager = _js_manager(package, _scan_package_manager(local_path, _JS_MANAGERS))
             return _js_run_invocation(manager, "build")
         return None
     if language == "go" and os.path.isfile(os.path.join(local_path, "go.mod")):
