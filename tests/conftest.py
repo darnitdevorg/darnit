@@ -16,6 +16,22 @@ from tests.conftest_helpers import write_stand_in_tool
 # when the -m expression names the marker (#548).
 _OPT_IN_MARKERS = ("live", "upstream")
 
+# Windows: "A required privilege is not held by the client" (no Developer Mode).
+_ERROR_PRIVILEGE_NOT_HELD = 1314
+
+
+def symlink_or_skip(src: Path, dst: Path) -> None:
+    """Create ``dst`` as a symlink to ``src``; skip the test if Windows refuses the privilege (#963).
+
+    Any other error is raised, so a broken test still fails.
+    """
+    try:
+        os.symlink(src, dst)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != _ERROR_PRIVILEGE_NOT_HELD:
+            raise
+        pytest.skip(f"symlink creation unavailable: {exc}")
+
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Skip a ``live`` or ``upstream`` test unless ``-m`` names its marker (#548).
@@ -68,6 +84,21 @@ def _offline_platform(
     previous = set_gh_api_responder(RecordedGhApi({}))
     yield
     set_gh_api_responder(previous)
+
+
+@pytest.fixture(autouse=True)
+def _forget_distrusted_repositories() -> Generator[None, None, None]:
+    """Start each test with no repository distrusted (darnit.core.executables).
+
+    Every lookup that names a repository records it for the rest of the run,
+    and the tests share one run, so without this a test's result would
+    depend on which tests ran before it.
+    """
+    from darnit.core import executables
+
+    token = executables._distrusted.set(())
+    yield
+    executables._distrusted.reset(token)
 
 
 @pytest.fixture(autouse=True)

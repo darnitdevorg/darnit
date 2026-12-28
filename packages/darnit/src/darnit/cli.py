@@ -362,6 +362,9 @@ def _resolve_repo_path(raw: str) -> Path | None:
     if not repo_path.is_dir():
         logger.error(f"Repository path is not a directory: {repo_path}")
         return None
+    from darnit.core.executables import distrust_repository
+
+    distrust_repository(repo_path)
     return repo_path
 
 
@@ -475,7 +478,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     # Delegate to canonical audit pipeline
     from darnit.tools.audit import run_sieve_audit
 
-    results, _summary = run_sieve_audit(
+    results, summary = run_sieve_audit(
         owner=owner,
         repo=repo,
         local_path=str(repo_path),
@@ -499,16 +502,63 @@ def cmd_audit(args: argparse.Namespace) -> int:
         target=target,
     )
 
-    from darnit.tools.audit import audit_report_metadata
+    from darnit.tools.audit import audit_report_metadata, framework_metadata
 
+    framework_info = framework_metadata(
+        config.framework_name,
+        source=config._framework_config.metadata if config._framework_config else None,
+    )
     metadata = {
         "repository": repository,
         **audit_report_metadata(operator_config, str(repo_path), target, config.framework_name),
     }
 
     # Output results
+    audit_level = max((c.level for c in controls if c.level in (1, 2, 3)), default=3)
     if args.output == "json":
         sys.stdout.write(format_results_json(results, config.framework_name, metadata) + "\n")
+    elif args.output == "markdown":
+        from darnit.tools.audit import format_results_markdown
+
+        display_name = framework_info["display_name"]
+        report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
+        sys.stdout.write(
+            format_results_markdown(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance={},
+                level=audit_level,
+                local_path=str(repo_path),
+                report_title=report_title,
+                framework_name=config.framework_name,
+                audit_metadata=metadata,
+                target=target,
+                framework_info=framework_info,
+                run_mode=DETERMINISTIC_TEST_RUN_MODE,
+            )
+            + "\n"
+        )
+    elif args.output == "sarif":
+        from darnit.tools.audit import format_results_sarif
+
+        sys.stdout.write(
+            format_results_sarif(
+                owner=owner or "",
+                repo=repo or "",
+                results=results,
+                summary=summary,
+                compliance={},
+                level=audit_level,
+                local_path=str(repo_path),
+                default_branch=default_branch,
+                framework_name=config.framework_name,
+                framework_info=framework_info,
+                run_mode=DETERMINISTIC_TEST_RUN_MODE,
+            )
+            + "\n"
+        )
     else:
         # When stdout isn't an interactive console (piped, redirected to a
         # file, or captured by a wrapper), Windows doesn't apply PEP 528's
@@ -876,15 +926,15 @@ def _local_darnit_executable() -> Path | None:
 
     Looks next to the running interpreter first, so the answer is the same
     whether darnit was started from a virtual environment, through a symlink,
-    or by ``uv run``. Falls back to ``darnit`` on PATH.
+    or by ``uv run``. Falls back to ``darnit`` on PATH (never the current directory).
     """
-    import shutil
+    from darnit.core.executables import find_executable
 
     name = "darnit.exe" if sys.platform == "win32" else "darnit"
     candidate = Path(sys.executable).parent / name
     if candidate.is_file():
         return candidate
-    found = shutil.which("darnit")
+    found = find_executable("darnit")
     return Path(found) if found else None
 
 
@@ -1311,6 +1361,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     from darnit.core.composition import CompositionError
 
     repo_path = str(Path(args.repo_path).resolve())
+    from darnit.core.executables import distrust_repository
+
+    distrust_repository(repo_path)
 
     operator_config = _load_operator_config(args, Path(repo_path))
     if operator_config is None:
@@ -1483,11 +1536,27 @@ def cmd_harness(args: argparse.Namespace) -> int:
     from darnit.harness.exit_codes import HarnessExitCode
 
     repo_path = str(Path(args.repo_path).resolve())
+    from darnit.core.executables import distrust_repository
+
+    # Recorded before the audit's worker thread starts, which copies the record.
+    distrust_repository(repo_path)
     output_format = getattr(args, "format", "markdown")
     output_path = getattr(args, "output", None)
     answers_path = getattr(args, "answers", None)
     interactive = getattr(args, "interactive", False)
     per_resolver_timeout_s = getattr(args, "per_resolver_timeout", None)
+
+    # CLI-6: --output names a file in a directory that already exists. Check it
+    # before the audit runs, so a typo is a setup error, not a lost report.
+    if output_path:
+        problem = None
+        if Path(output_path).is_dir():
+            problem = f"--output is a directory, not a file: {output_path}"
+        elif not Path(output_path).parent.is_dir():
+            problem = f"--output directory does not exist: {Path(output_path).parent.absolute()}"
+        if problem:
+            _emit_exit_summary(f"setup_error, {problem}", HarnessExitCode.SETUP_ERROR)
+            return int(HarnessExitCode.SETUP_ERROR)
 
     # Feature 027: --interactive fail-fast guard (IR-7..IR-9 / SC-005).
     # Must run BEFORE any control iteration so a CI misfire never silently
@@ -1500,7 +1569,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
-        from darnit.core.terminal import open_tty_streams
+        from darnit.core.terminal import default_tty_label, open_tty_streams
 
         try:
             with open_tty_streams():
@@ -1508,7 +1577,7 @@ def cmd_harness(args: argparse.Namespace) -> int:
         except OSError as exc:
             _emit_exit_summary(
                 "setup_error, interactive channel unavailable "
-                f"(/dev/tty not openable: {exc.strerror or type(exc).__name__})",
+                f"({default_tty_label()} not openable: {exc.strerror or type(exc).__name__})",
                 HarnessExitCode.SETUP_ERROR,
             )
             return int(HarnessExitCode.SETUP_ERROR)
@@ -1595,7 +1664,14 @@ def cmd_harness(args: argparse.Namespace) -> int:
         text = report.to_markdown()
 
     if output_path:
-        Path(output_path).write_text(text, encoding="utf-8")
+        try:
+            Path(output_path).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            _emit_exit_summary(
+                f"internal_error, cannot write report to {output_path}: {exc.strerror or type(exc).__name__}",
+                HarnessExitCode.INTERNAL_ERROR,
+            )
+            return int(HarnessExitCode.INTERNAL_ERROR)
     else:
         sys.stdout.write(text)
         if not text.endswith("\n"):
@@ -1983,7 +2059,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     audit_parser.add_argument(
         "-o", "--output",
-        choices=["text", "json"],
+        choices=["text", "json", "markdown", "sarif"],
         default="text",
         help="Output format (default: text)",
     )
@@ -2171,7 +2247,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     harness_parser.add_argument(
         "--output",
-        help="Write report to this path; without it, stdout carries the report.",
+        help="Write report to this path (its directory must exist); without it, stdout carries the report.",
     )
     harness_parser.add_argument(
         "--per-call-timeout",
@@ -2300,6 +2376,12 @@ def create_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Main entry point for the CLI."""
+    from darnit.core.executables import harden_windows_program_search
+
+    # Backstop only (Windows): programs are resolved to absolute paths
+    # outside the audited repository by darnit.core.executables.
+    harden_windows_program_search()
+
     parser = create_parser()
     args = parser.parse_args(argv)
 

@@ -7,6 +7,7 @@ controls, useful for testing and learning.
 import os
 import subprocess
 
+from darnit.core.executables import program_argv
 from darnit.core.utils import validate_local_path
 
 
@@ -81,19 +82,19 @@ node_modules/
     # Initialize git
     try:
         subprocess.run(
-            ["git", "init"],
+            program_argv(["git", "init"], repo_path),
             cwd=repo_path,
             capture_output=True,
             check=True
         )
         subprocess.run(
-            ["git", "add", "."],
+            program_argv(["git", "add", "."], repo_path),
             cwd=repo_path,
             capture_output=True,
             check=True
         )
         subprocess.run(
-            ["git", "commit", "-m", "Initial commit - intentionally non-compliant"],
+            program_argv(["git", "commit", "-m", "Initial commit - intentionally non-compliant"], repo_path),
             cwd=repo_path,
             capture_output=True,
             check=True
@@ -121,7 +122,7 @@ node_modules/
         try:
             # Check if gh is available
             gh_check = subprocess.run(
-                ["gh", "auth", "status"],
+                program_argv(["gh", "auth", "status"], repo_path),
                 capture_output=True
             )
             if gh_check.returncode != 0:
@@ -131,7 +132,7 @@ node_modules/
                 # Get org if not specified
                 if not github_org:
                     result = subprocess.run(
-                        ["gh", "api", "user", "--jq", ".login"],
+                        program_argv(["gh", "api", "user", "--jq", ".login"], repo_path),
                         capture_output=True,
                         text=True
                     )
@@ -139,14 +140,17 @@ node_modules/
 
                 # Create GitHub repo
                 subprocess.run(
-                    [
-                        "gh", "repo", "create", f"{github_org}/{repo_name}",
-                        "--public",
-                        "--source", repo_path,
-                        "--remote", "origin",
-                        "--description", "OpenSSF Baseline test repo - intentionally non-compliant",
-                        "--push"
-                    ],
+                    program_argv(
+                        [
+                            "gh", "repo", "create", f"{github_org}/{repo_name}",
+                            "--public",
+                            "--source", repo_path,
+                            "--remote", "origin",
+                            "--description", "OpenSSF Baseline test repo - intentionally non-compliant",
+                            "--push",
+                        ],
+                        repo_path,
+                    ),
                     capture_output=True,
                     check=True
                 )
@@ -155,13 +159,16 @@ node_modules/
                 # Make template if requested
                 if make_template:
                     subprocess.run(
-                        [
-                            "gh", "api",
-                            "--method", "PATCH",
-                            "-H", "Accept: application/vnd.github+json",
-                            f"/repos/{github_org}/{repo_name}",
-                            "-f", "is_template=true"
-                        ],
+                        program_argv(
+                            [
+                                "gh", "api",
+                                "--method", "PATCH",
+                                "-H", "Accept: application/vnd.github+json",
+                                f"/repos/{github_org}/{repo_name}",
+                                "-f", "is_template=true",
+                            ],
+                            repo_path,
+                        ),
                         capture_output=True,
                         check=True
                     )

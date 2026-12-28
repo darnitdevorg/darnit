@@ -199,6 +199,7 @@ class TestParseTagsArg:
         filters = parse_tags_arg(["level=1,,domain=VM"])
         assert len(filters) == 2
 
+
 class TestParseFilterValidation:
     """parse_filter rejects values that matches_filter could not compare."""
 
@@ -441,6 +442,62 @@ class TestMatchesFilters:
         assert matches_filters(control, filters) is False
 
 
+class TestSeverityFilter:
+    """Regression tests for missing vs explicit severity values (#1258)."""
+
+    def test_missing_severity_in_metadata_does_not_match(self):
+        control = MockControl(control_id="OSPS-AC-01.01", level=1, metadata={})
+        f = ControlFilter(field="severity", operator="<", value=3)
+        assert matches_filter(control, f) is False
+
+    def test_explicit_none_severity_does_not_match(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": None},
+        )
+        f = ControlFilter(field="severity", operator="<", value=3)
+        assert matches_filter(control, f) is False
+
+    def test_explicit_zero_severity_matches(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 0.0},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+        assert matches_filter(control, ControlFilter(field="severity", operator="=", value=0)) is True
+
+    def test_severity_below_threshold_matches(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 2.5},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+
+    def test_severity_above_threshold_does_not_match(self):
+        control = MockControl(
+            control_id="OSPS-AC-01.01",
+            level=1,
+            metadata={"security_severity": 5.0},
+        )
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is False
+
+    def test_attribute_zero_severity_matches(self):
+        from types import SimpleNamespace
+
+        control = SimpleNamespace(control_id="OSPS-AC-01.01", level=1, security_severity=0.0)
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is True
+        assert matches_filter(control, ControlFilter(field="severity", operator="=", value=0)) is True
+
+    def test_attribute_none_severity_does_not_match(self):
+        from types import SimpleNamespace
+
+        control = SimpleNamespace(control_id="OSPS-AC-01.01", level=1, security_severity=None)
+        assert matches_filter(control, ControlFilter(field="severity", operator="<", value=3)) is False
+
+
 # =============================================================================
 # Test filter_controls
 # =============================================================================
@@ -630,9 +687,7 @@ class TestTagsDictFiltering:
 
     def test_filter_on_level_via_tags_dict(self):
         """Test that level filtering works via tags dict."""
-        control = MockControlWithTags(
-            control_id="TEST-01", level=2, domain="AC"
-        )
+        control = MockControlWithTags(control_id="TEST-01", level=2, domain="AC")
 
         f = ControlFilter(field="level", operator="<=", value=2)
         assert matches_filter(control, f) is True
@@ -642,9 +697,7 @@ class TestTagsDictFiltering:
 
     def test_filter_on_domain_via_tags_dict(self):
         """Test that domain filtering works via tags dict."""
-        control = MockControlWithTags(
-            control_id="TEST-01", level=1, domain="VM"
-        )
+        control = MockControlWithTags(control_id="TEST-01", level=1, domain="VM")
 
         f = ControlFilter(field="domain", operator="=", value="VM")
         assert matches_filter(control, f) is True
@@ -692,9 +745,7 @@ class TestTagsDictFiltering:
 
     def test_unknown_tag_key_excludes_control(self):
         """Test that unknown tag keys exclude the control."""
-        control = MockControlWithTags(
-            control_id="TEST-01", level=1, domain="AC"
-        )
+        control = MockControlWithTags(control_id="TEST-01", level=1, domain="AC")
 
         # Control doesn't have 'nonexistent' tag, so it should be excluded
         f = ControlFilter(field="nonexistent", operator="=", value="test")
@@ -704,15 +755,21 @@ class TestTagsDictFiltering:
         """Test combining tag and level filtering."""
         controls = [
             MockControlWithTags(
-                control_id="TEST-01", level=1, domain="AC",
+                control_id="TEST-01",
+                level=1,
+                domain="AC",
                 tags={"category": "auth"},
             ),
             MockControlWithTags(
-                control_id="TEST-02", level=2, domain="AC",
+                control_id="TEST-02",
+                level=2,
+                domain="AC",
                 tags={"category": "auth"},
             ),
             MockControlWithTags(
-                control_id="TEST-03", level=1, domain="VM",
+                control_id="TEST-03",
+                level=1,
+                domain="VM",
                 tags={"category": "docs"},
             ),
         ]
@@ -726,3 +783,31 @@ class TestTagsDictFiltering:
 
         assert len(result) == 1
         assert result[0].control_id == "TEST-01"
+
+
+@pytest.mark.parametrize("text, expected", [("true", True), ("false", False), ("  true  ", True)])
+def test_parse_boolean_value(text, expected):
+    assert parse_value(text) is expected
+
+
+@pytest.mark.parametrize("field", ["level", "severity"])
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_numeric_filters_reject_booleans(field, value):
+    with pytest.raises(ValueError):
+        parse_filter(f"{field}={value}")
+
+
+@pytest.mark.parametrize(
+    "expression, expected",
+    [("legal=true", ["TRUE"]), ("legal=false", ["FALSE"]), ("legal!=true", ["FALSE"]), ("legal!=false", ["TRUE"])],
+)
+def test_boolean_tag_filter_selects_matching_controls(expression, expected):
+    from darnit.core.plugin import ControlSpec
+
+    controls = [
+        ControlSpec(
+            control_id=control_id, name=control_id, description="", level=None, domain=None, metadata={}, tags=tags
+        )
+        for control_id, tags in [("TRUE", {"legal": True}), ("FALSE", {"legal": False}), ("MISSING", {})]
+    ]
+    assert [c.control_id for c in filter_controls(controls, parse_tags_arg([expression]))] == expected

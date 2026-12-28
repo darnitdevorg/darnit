@@ -70,3 +70,11 @@ def test_load_framework_config_caches_an_unchanged_file(tmp_path):
     config_file.write_text(_NAMED_FRAMEWORK.format(name="alpha"))
 
     assert load_framework_config(config_file) is load_framework_config(config_file)
+
+
+def test_load_framework_config_rejects_directory(tmp_path):
+    framework_dir = tmp_path / "framework_dir"
+    framework_dir.mkdir()
+
+    with pytest.raises(ValueError, match="directory"):
+        load_framework_config(framework_dir)

@@ -73,6 +73,7 @@ model = "claude-sonnet-5"
         assert before == after
         assert "# my darnit settings" in text
         assert "# keep this comment" in text
+        assert '"github.com/example/one",  # first' in text
 
     def test_adds_repos_to_existing_trust_table(self, tmp_path: Path) -> None:
         config = tmp_path / "config.toml"
@@ -108,6 +109,98 @@ model = "claude-sonnet-5"
         config.write_text("schema_version = 1\nbogus = true\n", encoding="utf-8")
 
         assert _trust(config, "add", "github.com/example/two") == 1
+
+
+@pytest.mark.unit
+class TestKeepsRepoComments:
+    MULTI_LINE = """schema_version = 1
+
+[trust]
+repos = [
+    # core projects
+    "github.com/example/one",  # owner: alice
+    "github.com/example/two"   # no comma
+]  # end of list
+"""
+
+    def test_single_line_inline_comment_kept_on_add_and_remove(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text(
+            'schema_version = 1\n\n[trust]\nrepos = ["github.com/example/one"]  # audited weekly\n'
+            'case_insensitive_hosts = ["github.com"]\n',
+            encoding="utf-8",
+        )
+
+        assert _trust(config, "add", "github.com/example/two") == 0
+        assert config.read_text(encoding="utf-8") == (
+            'schema_version = 1\n\n[trust]\nrepos = ["github.com/example/one", "github.com/example/two"]'
+            '  # audited weekly\ncase_insensitive_hosts = ["github.com"]\n'
+        )
+
+        assert _trust(config, "remove", "github.com/example/one") == 0
+        assert config.read_text(encoding="utf-8") == (
+            'schema_version = 1\n\n[trust]\nrepos = ["github.com/example/two"]  # audited weekly\n'
+            'case_insensitive_hosts = ["github.com"]\n'
+        )
+
+    def test_multi_line_add_keeps_comments(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text(self.MULTI_LINE, encoding="utf-8")
+
+        assert _trust(config, "add", "github.com/example/three") == 0
+        expected = """schema_version = 1
+
+[trust]
+repos = [
+    # core projects
+    "github.com/example/one",  # owner: alice
+    "github.com/example/two",   # no comma
+    "github.com/example/three",
+]  # end of list
+"""
+        assert config.read_text(encoding="utf-8") == expected
+
+    def test_multi_line_remove_first_keeps_other_comments(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text(self.MULTI_LINE, encoding="utf-8")
+
+        assert _trust(config, "remove", "github.com/example/one") == 0
+        expected = """schema_version = 1
+
+[trust]
+repos = [
+    # core projects
+    "github.com/example/two"   # no comma
+]  # end of list
+"""
+        assert config.read_text(encoding="utf-8") == expected
+
+    def test_multi_line_remove_last_keeps_other_comments(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text(self.MULTI_LINE, encoding="utf-8")
+
+        assert _trust(config, "remove", "github.com/example/two") == 0
+        expected = """schema_version = 1
+
+[trust]
+repos = [
+    # core projects
+    "github.com/example/one",  # owner: alice
+]  # end of list
+"""
+        assert config.read_text(encoding="utf-8") == expected
+
+    def test_hash_inside_a_repo_string_is_not_a_comment(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text(
+            'schema_version = 1\n\n[trust]\nrepos = ["github.com/example/a#b"]  # note\n',
+            encoding="utf-8",
+        )
+
+        assert _trust(config, "add", "github.com/example/two") == 0
+        assert config.read_text(encoding="utf-8") == (
+            'schema_version = 1\n\n[trust]\nrepos = ["github.com/example/a#b", "github.com/example/two"]  # note\n'
+        )
 
 
 @pytest.mark.unit

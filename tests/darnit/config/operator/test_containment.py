@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
 from darnit.config.operator import loader
 from darnit.config.operator.loader import OperatorConfigError, load_operator_config
+from tests.conftest import symlink_or_skip
 
 
 @pytest.fixture(autouse=True)
@@ -43,10 +43,7 @@ def test_symlink_pointing_into_repo_is_refused(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     inside = _cfg(repo / "operator.toml")
     link = tmp_path / "link.toml"
-    try:
-        os.symlink(inside, link)
-    except OSError as exc:
-        pytest.skip(f"symlink creation unavailable: {exc}")
+    symlink_or_skip(inside, link)
 
     with pytest.raises(OperatorConfigError, match="inside the audited repository"):
         load_operator_config(link, audit_target=repo)

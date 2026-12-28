@@ -269,7 +269,9 @@ def test_run_sieve_audit_without_cache_write(repo: Path) -> None:
     cache_file = audit_cache._get_cache_dir(str(repo)) / audit_cache.CACHE_FILENAME
     cache_file.unlink(missing_ok=True)
 
-    audit.run_sieve_audit(OWNER, REPO, str(repo), "main", controls=_specs(), framework_name="openssf-baseline", write_cache=False)
+    audit.run_sieve_audit(
+        OWNER, REPO, str(repo), "main", controls=_specs(), framework_name="openssf-baseline", write_cache=False
+    )
     assert not cache_file.exists()
 
     # cache_filtered=False: a caller that passes its own controls says whether
@@ -437,3 +439,163 @@ def test_invalid_platform_context_shows_error_in_preview_and_apply(
     assert apply_run["summary"]["error"] == 1
     assert apply_run["outcomes"][0]["kind"] == "error"
     assert "empty list" in apply_run["outcomes"][0]["error"]["cause"]
+
+
+@pytest.mark.integration
+def test_changed_plan_since_preview_reports_unchanged_stale_preview(repo: Path) -> None:
+    preview_output = orchestrator.remediate_audit_findings(local_path=str(repo), owner=OWNER, repo=REPO, dry_run=True)
+    preview_run = _run_block(preview_output)
+
+    # Approve everything EXCEPT T-CONTRIB has a stale/different digest approved
+    stale_approvals = [
+        item["digest"]
+        if item["control_id"] != "T-CONTRIB"
+        else "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        for item in preview_run["plan"]
+    ]
+
+    output = orchestrator.remediate_audit_findings(
+        local_path=str(repo),
+        owner=OWNER,
+        repo=REPO,
+        dry_run=False,
+        approve=stale_approvals,
+    )
+    run = _run_block(output)
+    contrib = next(o for o in run["outcomes"] if o["control_id"] == "T-CONTRIB")
+    assert contrib["kind"] == "unchanged"
+    assert contrib["reason"] == "stale_preview"
+    assert not (repo / "CONTRIBUTING.md").exists()
+
+
+def _threat_model_and_policy_framework() -> FrameworkConfig:
+    return FrameworkConfig(
+        metadata=FrameworkMetadata(name="openssf-baseline", display_name="Test", version="1.0"),
+        controls={
+            "OSPS-SA-03.02": _control(
+                _present("docs/threatmodel/SUMMARY.md"),
+                RemediationConfig(
+                    handlers=[
+                        HandlerInvocation(
+                            handler="generate_threat_model",
+                            path="docs/threatmodel/SUMMARY.md",
+                            project_reference="security.threat_model",
+                            overwrite=False,
+                        )
+                    ]
+                ),
+            ),
+            "OSPS-VM-02.01": _control(
+                _present("SECURITY.md"),
+                RemediationConfig(
+                    handlers=[
+                        HandlerInvocation(
+                            handler="file_create",
+                            path="SECURITY.md",
+                            content="# Security Policy\n",
+                            project_reference="security.policy",
+                        )
+                    ]
+                ),
+            ),
+        },
+    )
+
+
+def _init_git_repo_with_excluded_dir(tmp_path: Path) -> Path:
+    from darnit_baseline.implementation import OSPSBaselineImplementation
+
+    OSPSBaselineImplementation().register_handlers()
+
+    path = tmp_path / "sample-repo"
+    path.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "t@example.com"],
+        ["config", "user.name", "T"],
+        ["remote", "add", "origin", "https://github.com/example-org/sample-repo.git"],
+    ):
+        subprocess.run(["git", *args], cwd=path, check=True)
+    (path / ".gitignore").write_text("build/\n", encoding="utf-8")
+    (path / "build").mkdir()
+    (path / "build" / "ignored.py").write_text("import subprocess\n", encoding="utf-8")
+    (path / "app.py").write_text("import subprocess\n\ndef run(cmd):\n    return subprocess.run(cmd)\n", encoding="utf-8")
+    subprocess.run(["git", "add", ".gitignore", "app.py"], cwd=path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=path, check=True)
+    return path
+
+
+@pytest.mark.integration
+def test_preview_and_apply_with_excluded_dir_threat_model_and_project_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preview and apply agree on a git repo with excluded dirs, a threat model, and a project_reference."""
+    fw = _threat_model_and_policy_framework()
+    monkeypatch.setattr(orchestrator, "_get_framework_config", lambda: fw)
+    monkeypatch.setattr(
+        audit_cache,
+        "read_audit_cache",
+        lambda *_a, **_k: {"results": [{"id": cid, "status": "FAIL"} for cid in fw.controls]},
+    )
+
+    git_repo = _init_git_repo_with_excluded_dir(tmp_path)
+    preview_output = orchestrator.remediate_audit_findings(local_path=str(git_repo), owner="", repo="", dry_run=True)
+    preview_run = _run_block(preview_output)
+    approvals = [item["digest"] for item in preview_run["plan"]]
+    assert len(approvals) >= 2
+
+    apply_output = orchestrator.remediate_audit_findings(
+        local_path=str(git_repo),
+        owner="",
+        repo="",
+        dry_run=False,
+        approve=approvals,
+    )
+    apply_run = _run_block(apply_output)
+    assert all("stale_preview" not in (o.get("reason") or "") for o in apply_run["outcomes"]), apply_run
+    assert {o["control_id"]: o["kind"] for o in apply_run["outcomes"]} == {
+        "OSPS-SA-03.02": "fixed",
+        "OSPS-VM-02.01": "fixed",
+    }
+    summary_text = (git_repo / "docs" / "threatmodel" / "SUMMARY.md").read_text(encoding="utf-8")
+    assert "darnit-preview" not in summary_text
+    assert "`example-org/sample-repo`" in summary_text
+
+
+@pytest.mark.integration
+def test_cascade_refusal_names_earlier_refused_control(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When an earlier control is refused, a downstream control intersecting .project/project.yaml names it."""
+    fw = _threat_model_and_policy_framework()
+    monkeypatch.setattr(orchestrator, "_get_framework_config", lambda: fw)
+    monkeypatch.setattr(
+        audit_cache,
+        "read_audit_cache",
+        lambda *_a, **_k: {"results": [{"id": cid, "status": "FAIL"} for cid in fw.controls]},
+    )
+
+    git_repo = _init_git_repo_with_excluded_dir(tmp_path)
+    preview_output = orchestrator.remediate_audit_findings(local_path=str(git_repo), owner="", repo="", dry_run=True)
+    preview_run = _run_block(preview_output)
+
+    # Approve VM-02.01 cleanly, but pass a stale digest for SA-03.02 so SA-03.02 refuses first.
+    approvals = [
+        item["digest"]
+        if item["control_id"] != "OSPS-SA-03.02"
+        else "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        for item in preview_run["plan"]
+    ]
+
+    apply_output = orchestrator.remediate_audit_findings(
+        local_path=str(git_repo),
+        owner="",
+        repo="",
+        dry_run=False,
+        approve=approvals,
+    )
+    apply_run = _run_block(apply_output)
+    outcomes = {o["control_id"]: o for o in apply_run["outcomes"]}
+    assert outcomes["OSPS-SA-03.02"]["kind"] == "unchanged"
+    assert outcomes["OSPS-SA-03.02"]["reason"] == "stale_preview"
+    assert outcomes["OSPS-VM-02.01"]["kind"] == "unchanged"
+    assert "OSPS-SA-03.02" in (outcomes["OSPS-VM-02.01"].get("reason") or "")
+    assert "OSPS-SA-03.02" in apply_output

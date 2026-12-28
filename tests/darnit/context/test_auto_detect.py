@@ -51,12 +51,48 @@ class TestDetectPlatform:
 
         assert detect_platform(str(tmp_path)) == "gitlab"
 
-    def test_prefers_upstream_over_origin(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("origin", "upstream", "expected"),
+        [
+            ("https://github.com/owner/repo.git", "https://gitlab.com/group/repo.git", "github"),
+            ("https://gitlab.com/group/repo.git", "https://github.com/owner/repo.git", "gitlab"),
+        ],
+    )
+    def test_origin_decides_over_upstream(self, tmp_path, origin, upstream, expected):
+        """The audited repository's owner and name come from origin first (#344), so its platform does too (#1272)."""
         os.system(f"git init {tmp_path} --quiet")
-        os.system(f"git -C {tmp_path} remote add origin https://gitlab.com/owner/repo.git")
+        os.system(f"git -C {tmp_path} remote add origin {origin}")
+        os.system(f"git -C {tmp_path} remote add upstream {upstream}")
+
+        assert detect_platform(str(tmp_path)) == expected
+
+    def test_origin_on_an_unknown_host_is_not_replaced_by_upstream(self, tmp_path):
+        os.system(f"git init {tmp_path} --quiet")
+        os.system(f"git -C {tmp_path} remote add origin https://git.example.org/owner/repo.git")
         os.system(f"git -C {tmp_path} remote add upstream https://github.com/owner/repo.git")
 
-        assert detect_platform(str(tmp_path)) == "github"
+        assert detect_platform(str(tmp_path)) is None
+
+    def test_upstream_is_used_without_origin(self, tmp_path):
+        os.system(f"git init {tmp_path} --quiet")
+        os.system(f"git -C {tmp_path} remote add upstream https://gitlab.com/group/repo.git")
+
+        assert detect_platform(str(tmp_path)) == "gitlab"
+
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            ("github.com/octocat/hello-world", "github"),
+            ("gitlab.com/group/sub/repo", "gitlab"),
+            ("git.example.org/owner/repo", None),
+        ],
+    )
+    def test_named_target_decides_over_remotes(self, tmp_path, target, expected):
+        """A repository the operator named is audited as hosted where it is named (#1272)."""
+        os.system(f"git init {tmp_path} --quiet")
+        os.system(f"git -C {tmp_path} remote add origin https://bitbucket.org/owner/repo.git")
+
+        assert detect_platform(str(tmp_path), target) == expected
 
     def test_returns_none_for_no_remotes(self, tmp_path):
         os.system(f"git init {tmp_path} --quiet")
@@ -398,6 +434,14 @@ class TestCollectAutoContext:
         assert result["languages"] == []
         assert "ci_provider" not in result
         assert "primary_language" not in result
+
+    def test_platform_follows_the_named_target(self, tmp_path):
+        os.system(f"git init {tmp_path} --quiet")
+        os.system(f"git -C {tmp_path} remote add origin https://gitlab.com/group/repo.git")
+
+        result = collect_auto_context(str(tmp_path), include_stored=False, target="github.com/owner/repo")
+
+        assert result["platform"] == "github"
 
 
 def _confirmed(key, value):

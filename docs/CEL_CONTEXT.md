@@ -39,8 +39,8 @@ The runtime injects `output.*` from the subprocess result:
 
 | Variable            | Type              | Description                                                                            |
 |---------------------|-------------------|----------------------------------------------------------------------------------------|
-| `output.stdout`     | string            | First 2000 chars of stdout                                                             |
-| `output.stderr`     | string            | First 2000 chars of stderr                                                             |
+| `output.stdout`     | string            | Complete stdout (the report keeps the first 2000 chars)                                |
+| `output.stderr`     | string            | Complete stderr (the report keeps the first 2000 chars)                                |
 | `output.exit_code`  | int               | Subprocess exit code                                                                   |
 | `output.command`    | list<string>      | Resolved command (after `$VAR` substitution)                                           |
 | `output.json`       | any               | Parsed JSON body -- only present when the pass sets `output_format = "json"` AND stdout parses cleanly |
@@ -225,8 +225,13 @@ evaluator.
 ### `json_path(obj: any, path: string) -> any`
 
 Evaluates a [JMESPath](https://jmespath.org/) expression against `obj`.
-Returns the extracted value or `null` on any failure (missing key,
-type mismatch, invalid JMESPath).
+Returns the extracted value, or `null` when there is nothing at that path
+(a missing key, or a key looked up on a value that is not an object).
+
+An expression that JMESPath rejects (a syntax error such as a missing `]` or a
+leading `$.`, an unknown function, or a function given the wrong type) is an
+evaluation error, so the step is ERROR. It is never `null`, which would satisfy
+a check such as `json_path(output.json, "...") == null`.
 
 ```toml
 [[controls."OSPS-XX-YY".passes]]

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from darnit.server.tools.test_repository import create_test_repository_impl
+from tests.conftest_helpers import program_name
 
 _GIT_IDENTITY = {
     "GIT_AUTHOR_NAME": "Test",
@@ -99,7 +100,7 @@ def test_github_cli_unauthenticated_warning(parent_git_dir: Path, monkeypatch: p
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[0] == "gh" and cmd[1:3] == ["auth", "status"]:
+        if program_name(cmd[0]) == "gh" and cmd[1:3] == ["auth", "status"]:
             return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="not logged in")
         return real_run(cmd, *args, **kwargs)
 
@@ -118,7 +119,7 @@ def test_github_cli_not_found(parent_git_dir: Path, monkeypatch: pytest.MonkeyPa
     real_run = subprocess.run
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[0] == "gh":
+        if program_name(cmd[0]) == "gh":
             raise FileNotFoundError("gh executable not found")
         return real_run(cmd, *args, **kwargs)
 
@@ -141,7 +142,7 @@ def test_github_repo_creation_and_template_success(
     gh_calls: list[list[str]] = []
 
     def mock_run(cmd: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        if cmd[0] == "gh":
+        if program_name(cmd[0]) == "gh":
             gh_calls.append(list(cmd))
             return subprocess.CompletedProcess(cmd, returncode=0, stdout="mock-user", stderr="")
         return real_run(cmd, *args, **kwargs)

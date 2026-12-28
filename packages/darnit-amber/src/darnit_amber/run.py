@@ -19,17 +19,24 @@ The run's id is the sha256 of amber's statement.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import shlex
-import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+
+from darnit.core.executables import find_executable, program_argv
 
 from .environment import build_lock, docker_run
 from .utils import (
@@ -46,6 +53,7 @@ from .utils import (
     RunError,
     call,
     canonical,
+    contained_path,
     exit_code,
     experiment_argv,
     identity_token,
@@ -61,9 +69,168 @@ from .utils import (
 # The default bundle lives inside the source, so the clean-checkout check ignores it (it is never committed).
 EXCLUDE_BUNDLE = f":(exclude){DEFAULT_BUNDLE}"
 
-# The subject name of a run of a checkout with no remote. The subject's digest (the commit) identifies it;
-# the directory's name would only say where the researcher keeps it.
+# The subject name of a run of a checkout or local archive with no remote. The subject's digest (the commit
+# or archive sha256) identifies it; the path or filename would only say where the researcher keeps it.
 LOCAL_SUBJECT = "local"
+
+ARCHIVE_EXTENSIONS = (
+    ".zip",
+    ".tar.gz",
+    ".tgz",
+    ".tar.bz2",
+    ".tbz2",
+    ".tar.xz",
+    ".txz",
+    ".tar",
+)
+
+
+def _is_url(source: str) -> bool:
+    return source.lower().startswith(("https://", "http://", "ssh://")) or source.startswith("git@")
+
+
+def _sanitize_url(url: str) -> str:
+    """Strip credentials, query string, and fragment from a URL before recording or displaying it."""
+    if not url.lower().startswith(("https://", "http://", "ssh://")):
+        return url
+    parsed = urlsplit(url)
+    user = f"{parsed.username}@" if parsed.scheme == "ssh" and parsed.username else ""
+    host = user + (parsed.hostname or "") + (f":{parsed.port}" if parsed.port else "")
+    return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
+
+
+def _is_archive(source: str | Path) -> bool:
+    s = str(source)
+    if not isinstance(source, Path) and _is_url(s):
+        name = urlsplit(s).path.lower()
+    else:
+        name = Path(s).name.lower()
+    return name.endswith(ARCHIVE_EXTENSIONS)
+
+
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject redirects that downgrade or leave ``https://`` during archive downloads."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlsplit(newurl).scheme.lower() != "https":
+            raise RunError(f"archive URLs must use https:// (refusing redirect to {_sanitize_url(newurl)})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _download_url(url: str, dest: Path) -> str:
+    """Download an HTTPS archive ``url`` to ``dest`` and return its sha256 digest."""
+    if urlsplit(url).scheme.lower() != "https":
+        raise RunError(f"archive URLs must use https:// (got {_sanitize_url(url)})")
+    req = urllib.request.Request(url, headers={"User-Agent": "darnit-amber"})
+    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler, urllib.request.HTTPSHandler)
+    h = hashlib.sha256()
+    try:
+        with opener.open(req, timeout=120) as resp:
+            final_url = resp.geturl()
+            if final_url and urlsplit(final_url).scheme.lower() != "https":
+                raise RunError(f"archive URLs must use https:// (got {_sanitize_url(final_url)})")
+            with open(dest, "wb") as f:
+                while chunk := resp.read(65536):
+                    f.write(chunk)
+                    h.update(chunk)
+    except RunError:
+        raise
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise RunError(f"downloading {_sanitize_url(url)} failed: {e}") from e
+    return h.hexdigest()
+
+
+def _validate_archive_member_path(name: str, dest: Path) -> Path:
+    """Validate an archive member path resolves inside ``dest`` (blocks traversal, absolute, and drive paths)."""
+    normalized = name.replace("\\", "/")
+    if not normalized or normalized.startswith("/") or (len(normalized) >= 2 and normalized[1] == ":"):
+        raise RunError(f"archive contains path traversing outside destination: {name}")
+    target = (dest / Path(*normalized.split("/"))).resolve()
+    if not target.is_relative_to(dest):
+        raise RunError(f"archive contains path traversing outside destination: {name}")
+    return target
+
+
+def _validate_tar_member(member: tarfile.TarInfo, dest: Path) -> None:
+    """Fallback archive safety check for Python <3.12 (mirrors tarfile data_filter containment rules)."""
+    if member.isdev() or member.ischr() or member.isblk() or member.isfifo():
+        raise RunError(f"archive contains unsupported special file: {member.name}")
+    target = _validate_archive_member_path(member.name, dest)
+    if member.issym() or member.islnk():
+        link = member.linkname.replace("\\", "/")
+        if not link or link.startswith("/") or (len(link) >= 2 and link[1] == ":"):
+            raise RunError(f"archive contains link escaping destination: {member.name} -> {member.linkname}")
+        base = dest if member.islnk() else target.parent
+        resolved_link = (base / Path(*link.split("/"))).resolve()
+        if not resolved_link.is_relative_to(dest):
+            raise RunError(f"archive contains link escaping destination: {member.name} -> {member.linkname}")
+
+
+def _unpack_archive(archive_path: Path, dest: Path) -> None:
+    """Safely unpack a zip or tar archive into ``dest``, blocking path traversal and escaping links."""
+    dest = dest.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    name = archive_path.name.lower()
+    if name.endswith(".zip"):
+        try:
+            with zipfile.ZipFile(archive_path) as zf:
+                extracted_modes: list[tuple[Path, int]] = []
+                for member in zf.infolist():
+                    target = _validate_archive_member_path(member.filename, dest)
+                    unix_mode = member.external_attr >> 16
+                    if stat.S_ISLNK(unix_mode):
+                        raise RunError(f"archive contains unsupported symlink entry: {member.filename}")
+                    if not member.is_dir() and (unix_mode & 0o755):
+                        extracted_modes.append((target, unix_mode & 0o755))
+                zf.extractall(dest)
+                for target, mode in extracted_modes:
+                    if target.is_file():
+                        target.chmod(mode)
+        except RunError:
+            raise
+        except (zipfile.BadZipFile, OSError, ValueError) as e:
+            raise RunError(f"failed to unpack {archive_path.name}: {e}") from e
+    elif name.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar")):
+        try:
+            with tarfile.open(archive_path) as tf:
+                if hasattr(tarfile, "data_filter"):
+                    try:
+                        tf.extractall(dest, filter="data")
+                    except tarfile.FilterError as e:
+                        raise RunError(f"archive contains path traversing outside destination: {e}") from e
+                else:
+                    for member in tf.getmembers():
+                        _validate_tar_member(member, dest)
+                    tf.extractall(dest)
+        except RunError:
+            raise
+        except (tarfile.TarError, EOFError, OSError, ValueError) as e:
+            raise RunError(f"failed to unpack {archive_path.name}: {e}") from e
+    else:
+        raise RunError(f"unsupported archive format: {archive_path.name}")
+
+
+def _prepare_archive(source: str, expected_sha256: str | None, dest: Path, tmp: Path) -> tuple[str, str]:
+    """Fetch/hash an archive artifact, enforce optional expected digest, unpack into ``dest``, return (subject, sha256)."""
+    if _is_url(source):
+        url_name = Path(urlsplit(source).path).name or "archive.zip"
+        archive_file = tmp / f"downloaded-{url_name}"
+        actual_sha256 = _download_url(source, archive_file)
+        subject = _sanitize_url(source)
+    else:
+        local = Path(source).resolve()
+        if not local.is_file():
+            raise RunError(f"{source} is not an archive file")
+        archive_file = local
+        with open(local, "rb") as f:
+            actual_sha256 = hashlib.file_digest(f, "sha256").hexdigest()
+        subject = LOCAL_SUBJECT
+
+    if expected_sha256 and actual_sha256 != expected_sha256:
+        raise RunError(f"archive digest differs from bundle: expected {expected_sha256}, got {actual_sha256}")
+
+    _unpack_archive(archive_file, dest)
+    return subject, actual_sha256
 
 
 def run(
@@ -99,6 +266,7 @@ def observe(
     checkout: Path,
     *,
     commit: str | None = None,
+    archive_sha256: str | None = None,
     results: list[str] | None = None,
     tsa: str | None = TSA_URL,
     trace: bool | None = None,
@@ -106,33 +274,46 @@ def observe(
     log: Path | None = None,
 ) -> dict[str, Any]:
     """
-    Clone `source` into `checkout`, run `command` there under Witness, and return what it saw.
+    Clone `source` (or unpack archive `source`) into `checkout`, run `command` under Witness, and return what it saw.
 
-    commit:    the commit to run (default: HEAD of a local checkout, which must then be clean)
-    results:   the files, or directories of files, the command writes that are its results: recorded by
-               digest, copied into the run, and compared by a rerun (default: none)
-    trace:     record every file the command reads, for the environment lock (default: on Linux,
-               the only place Witness can trace)
-    image:     run inside this image (a rerun); Witness then runs here, untraced, around `docker run`
-    log:       file that gets every command run and its output
+    commit:          the commit to run (default: HEAD of a local checkout, which must then be clean)
+    archive_sha256:  when set (rerun of an archive bundle), verify the fetched archive matches this digest
+    results:         the files, or directories of files, the command writes that are its results: recorded by
+                     digest, copied into the run, and compared by a rerun (default: none)
+    trace:           record every file the command reads, for the environment lock (default: on Linux,
+                     the only place Witness can trace)
+    image:           run inside this image (a rerun); Witness then runs here, untraced, around `docker run`
+    log:             file that gets every command run and its output
     """
 
-    if not shutil.which("witness"):
+    if not find_executable("witness"):
         raise RunError("witness binary not found on PATH (https://github.com/in-toto/witness)")
     trace = (sys.platform.startswith("linux") if trace is None else trace) and image is None
     checkout = checkout.resolve()
 
-    # 1. A fresh clone, so the experiment reads only what the commit holds.
-    subject = _clone(source, commit, checkout)
-    commit = call(["git", "-C", str(checkout), "rev-parse", "HEAD"]).stdout.strip()
+    is_local_dir = not _is_url(source) and Path(source).is_dir()
+    is_archive = (archive_sha256 is not None) or (not is_local_dir and _is_archive(source))
+
+    # 1. A fresh checkout or unpacked archive, so the experiment reads only what that artifact holds.
+    expected_sha256 = archive_sha256
+    actual_sha256: str | None = None
+    if is_archive:
+        with tempfile.TemporaryDirectory(prefix="amber-fetch-") as fetch_tmp:
+            subject, actual_sha256 = _prepare_archive(source, expected_sha256, checkout, Path(fetch_tmp))
+        commit = None
+    else:
+        subject = _clone(source, commit, checkout)
+        commit = call(["git", "-C", str(checkout), "rev-parse", "HEAD"]).stdout.strip()
     where = " in the image" if image else (" (traced)" if trace else "")
-    print(f"amber: running `{command}` at commit {commit[:7]}{where}", file=sys.stderr)
+    ref_label = f"archive {actual_sha256[:12]}" if actual_sha256 else f"commit {commit[:7]}"
+    print(f"amber: running `{command}` at {ref_label}{where}", file=sys.stderr)
 
     # 2. Witness runs the command, shows its output, and signs what it saw: the command and its stdout,
     #    the files it created or changed ("product"), and with --trace every file each process opened.
     started_at = datetime.now(UTC).isoformat()
     runner = docker_run(image, checkout) if image else []
-    witness = ["witness", "run", "-l", "error", "--step", "experiment", "--attestations", "git"]
+    attestors = "product" if is_archive else "git"
+    witness = ["witness", "run", "-l", "error", "--step", "experiment", "--attestations", attestors]
     if trace:
         # Witness also records the environment variables: keep only the allowlisted ones.
         allowed = [arg for name in ENV_ALLOWLIST for arg in ("--env-allow-sensitive-key", name)]
@@ -175,13 +356,14 @@ def observe(
     paths = [path for path in sorted(products) if any(path == r or path.startswith(r + "/") for r in named)]
     output_files = {}
     for path in paths:
-        file = checkout / path
+        file = contained_path(checkout, path)
         if products[path] and file.is_file() and sha256(file.read_bytes()) == products[path]:
             output_files[path] = file.read_bytes()
 
     return {
         "subject": subject,
         "commit": commit,
+        "archive_sha256": actual_sha256,
         "started_at": started_at,
         "command": command,
         "runner": runner,
@@ -216,9 +398,12 @@ def record(
     else:
         signing = {"method": "key", "key_fingerprint": key_fingerprint(key), "timestamp_authority": tsa}
 
+    digest = (
+        {"sha256": observed["archive_sha256"]} if observed.get("archive_sha256") else {"gitCommit": observed["commit"]}
+    )
     statement = {
         "_type": "https://in-toto.io/Statement/v1",
-        "subject": [{"name": observed["subject"], "digest": {"gitCommit": observed["commit"]}}],
+        "subject": [{"name": observed["subject"], "digest": digest}],
         "predicateType": PREDICATE_TYPE,
         "predicate": {
             "started_at": observed["started_at"],
@@ -293,7 +478,9 @@ def _show_output(argv: list[str], cwd: Path) -> tuple[int, str]:
     """
     stdout, held = [], ""
     print("─── experiment output " + "─" * 30, file=sys.stderr, flush=True)
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, cwd=cwd, stdin=subprocess.DEVNULL) as process:
+    with subprocess.Popen(
+        program_argv(argv), stdout=subprocess.PIPE, text=True, cwd=cwd, stdin=subprocess.DEVNULL
+    ) as process:
         assert process.stdout is not None
         for line in process.stdout:
             stdout.append(line)
@@ -333,7 +520,7 @@ def _clone(source: str, commit: str | None, dest: Path) -> str:
     `core.fsmonitor` when using git status. Skip checking the status, and clone the repository directly through
     a commit.
     """
-    if source.startswith(("https://", "http://", "ssh://", "git@")):
+    if _is_url(source):
         name = source
     else:
         local = Path(source).resolve()
@@ -350,11 +537,7 @@ def _clone(source: str, commit: str | None, dest: Path) -> str:
         remote = call(["git", "-C", str(local), "remote", "get-url", "origin"], check=False).stdout.strip()
         name, source = remote or LOCAL_SUBJECT, str(local)
 
-    if name.startswith(("https://", "http://", "ssh://")):
-        url = urlsplit(name)
-        user = f"{url.username}@" if url.scheme == "ssh" and url.username else ""
-        host = user + (url.hostname or "") + (f":{url.port}" if url.port else "")
-        name = urlunsplit((url.scheme, host, url.path, "", ""))
+    name = _sanitize_url(name)
 
     call(["git", "clone", "-q", source, str(dest)])
     if commit:

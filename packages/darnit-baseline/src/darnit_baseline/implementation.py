@@ -75,6 +75,33 @@ class OSPSBaselineImplementation:
             return dict(config.audit_profiles)
         return None
 
+    def format_sarif(
+        self,
+        owner: str,
+        repo: str,
+        local_path: str,
+        level: int,
+        default_branch: str,
+        results: list[dict],
+        summary: dict[str, int],
+        compliance: dict[int, bool],
+    ) -> dict:
+        """Format OpenSSF Baseline audit results as a SARIF 2.1.0 document."""
+        from darnit_baseline.formatters.sarif import generate_sarif_audit
+        from darnit_baseline.tools import _build_audit_result
+
+        audit_result = _build_audit_result(
+            owner or "",
+            repo or "",
+            Path(local_path),
+            level,
+            default_branch,
+            results,
+            summary,
+            compliance,
+        )
+        return generate_sarif_audit(audit_result)
+
     def register_handlers(self) -> None:
         """Register handlers with the handler registry.
 

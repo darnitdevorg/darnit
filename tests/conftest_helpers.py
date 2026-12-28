@@ -34,6 +34,22 @@ def assert_unchanged(root: Path, before: dict[str, str | None]) -> None:
     )
 
 
+def program_name(program: str) -> str:
+    """The name a test stub matches a started program by.
+
+    darnit starts programs by absolute path (darnit.core.executables):
+    ``/usr/bin/git`` and ``C:\\...\\git.exe`` are both ``git``.
+    """
+    name = os.path.basename(program)
+    stem, extension = os.path.splitext(name)
+    return stem if extension.lower() == ".exe" else name
+
+
+def bare_argv(argv: list[str] | tuple[str, ...]) -> list[str]:
+    """``argv`` with its program written as :func:`program_name`, for comparing commands."""
+    return [program_name(argv[0]), *argv[1:]] if argv else []
+
+
 def write_stand_in_tool(bin_dir: Path, name: str, *, stdout: str = "", exit_code: int = 0, script: str = "") -> Path:
     """Write an executable ``bin_dir/name`` standing in for a real tool such as ``zizmor``.
 

@@ -71,8 +71,11 @@ class TestCacheDir:
     """Tests for _get_cache_dir."""
 
     @pytest.mark.unit
-    def test_returns_temp_based_path(self, temp_git_repo: Path):
+    def test_returns_user_cache_based_path(self, temp_git_repo: Path):
+        from darnit.stores.defaults.platform_paths import user_cache_root
+
         cache_dir = _get_cache_dir(str(temp_git_repo))
+        assert cache_dir.parent == user_cache_root() / "audit-cache"
         assert "darnit" in str(cache_dir)
         assert cache_dir != temp_git_repo  # Not inside repo
 
@@ -210,7 +213,10 @@ class TestStalenessDetection:
 
     @pytest.mark.unit
     def test_cache_written_with_unknown_state_stays_a_miss(
-        self, temp_git_repo: Path, sample_results, sample_summary,
+        self,
+        temp_git_repo: Path,
+        sample_results,
+        sample_summary,
     ):
         (temp_git_repo / "dirty.txt").write_text("changed")
         index = temp_git_repo / ".git" / "index"
@@ -435,6 +441,17 @@ class TestTTL:
 
         with open(cache_path, "w") as f:
             json.dump(data, f)
+
+        assert read_audit_cache(str(temp_git_repo), ttl_seconds=3600) is None
+
+    @pytest.mark.unit
+    def test_cache_miss_when_timestamp_is_in_future(self, temp_git_repo: Path, sample_results, sample_summary):
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 1, "test")
+
+        cache_path = _get_cache_dir(str(temp_git_repo)) / CACHE_FILENAME
+        data = json.loads(cache_path.read_text())
+        data["timestamp"] = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        cache_path.write_text(json.dumps(data))
 
         assert read_audit_cache(str(temp_git_repo), ttl_seconds=3600) is None
 

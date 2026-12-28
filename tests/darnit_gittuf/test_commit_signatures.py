@@ -18,6 +18,7 @@ from darnit_gittuf import handlers
 from darnit_gittuf.handlers import gittuf_commits_signed_handler
 
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
+from tests.conftest_helpers import bare_argv
 
 _IDENTITY = {
     "GIT_AUTHOR_NAME": "Test",
@@ -151,7 +152,7 @@ def _status_shim(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
 
     def run(args, **kwargs):
         result = real_run(args, **kwargs)
-        if list(args[:2]) == ["git", "log"]:
+        if bare_argv(args)[:2] == ["git", "log"]:
             lines = []
             for line in result.stdout.splitlines():
                 if "\x1f" in line:

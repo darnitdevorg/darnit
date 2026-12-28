@@ -38,6 +38,19 @@ class TestContinuationJoining:
         lines, _ = parse(f"click==8.1.7 \\\n    --hash=sha256:{HASH_A}")
         assert len(lines) == 1
 
+    @pytest.mark.unit
+    def test_comment_line_ending_with_a_backslash_does_not_hide_the_next_requirement(self) -> None:
+        """pip never continues a comment line, so `requests` is installed and is unpinned."""
+        report = classify(f"# keep in sync \\\nrequests\nclick==8.1.7 --hash=sha256:{HASH_A}\n")
+        assert report.unpinned == ["requests"]
+        assert report.classification is FileClassification.UNPINNED
+
+    @pytest.mark.unit
+    def test_comment_line_ends_a_continued_requirement(self) -> None:
+        lines, problem = parse(f"click==8.1.7 \\\n# note \\\nnumpy==1.26.4 --hash=sha256:{HASH_A}\n")
+        assert problem is None
+        assert [line.name for line in lines] == ["click", "numpy"]
+
 
 class TestComments:
     @pytest.mark.unit
