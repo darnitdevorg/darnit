@@ -1975,6 +1975,7 @@ def _generic_sarif_document(
         "WARN": "warning",
         "PASS": "note",
         "N/A": "none",
+        "PENDING": "none",
     }
 
     meta = framework_info or framework_metadata(framework_name)
@@ -2000,7 +2001,8 @@ def _generic_sarif_document(
     sarif_results = []
     for r in results:
         status = r.get("status", "ERROR")
-        if status in ("PASS", "N/A"):
+        # PENDING has no verdict yet and must not become a warning alert
+        if status in ("PASS", "N/A", "PENDING"):
             continue
         cid = r["id"]
         entry: dict[str, Any] = {

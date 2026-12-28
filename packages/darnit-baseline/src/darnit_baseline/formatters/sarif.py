@@ -182,6 +182,7 @@ STATUS_TO_LEVEL = {
     "WARN": "warning",
     "PASS": "note",
     "N/A": "none",
+    "PENDING": "none",
 }
 
 
@@ -216,6 +217,9 @@ def generate_sarif_audit(
         if status == "PASS" and not include_passing:
             continue
         if status == "N/A" and not include_na:
+            continue
+        # PENDING has no verdict yet and must not become a warning alert
+        if status == "PENDING":
             continue
 
         control_id = check_result["id"]

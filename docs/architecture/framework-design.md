@@ -1694,7 +1694,7 @@ def format_sarif(
     ...
 ```
 
-When `format_results_sarif()` formats SARIF output for a framework whose implementation defines `format_sarif()`, it delegates document construction to that method. Otherwise, `format_results_sarif()` builds a generic SARIF 2.1.0 document from the loaded TOML control definitions (`name`, `description`, `docs_url`), omitting `locations` on a result unless the result's evidence names a repository file. When called from a `deterministic-test` surface such as `darnit audit`, `format_results_sarif()` omits any `compliance` claim and marks `runs[0].properties.run_mode = "deterministic-test"`.
+When `format_results_sarif()` formats SARIF output for a framework whose implementation defines `format_sarif()`, it delegates document construction to that method. Otherwise, `format_results_sarif()` builds a generic SARIF 2.1.0 document from the loaded TOML control definitions (`name`, `description`, `docs_url`), omitting `locations` on a result unless the result's evidence names a repository file. SARIF results omit `PENDING` controls, since PENDING has no verdict yet and must not become a warning alert; decided controls keep their mapped SARIF levels. When called from a `deterministic-test` surface such as `darnit audit`, `format_results_sarif()` omits any `compliance` claim and marks `runs[0].properties.run_mode = "deterministic-test"`.
 
 #### Scenario: Implementation defines format_sarif
 - **WHEN** `format_results_sarif()` runs for a framework whose implementation provides `format_sarif()`
