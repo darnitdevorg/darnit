@@ -211,3 +211,19 @@ def test_sarif_structure_and_location():
 
     # Check expected message format
     assert "Test Fail" in res["message"]["text"]
+
+
+def test_sarif_pending_is_not_a_warning_alert():
+    audit = AuditResult(
+        owner="test-owner",
+        repo="test-repo",
+        local_path="/tmp/test",
+        level=1,
+        default_branch="main",
+        all_results=[
+            {"id": "OSPS-AC-01.01", "status": "PENDING", "details": "awaiting judgment", "level": 1},
+            {"id": "OSPS-RE-01.02", "status": "WARN", "details": "warning on setup", "level": 1},
+        ],
+    )
+    results = generate_sarif_audit(audit)["runs"][0]["results"]
+    assert [(r["ruleId"], r["level"]) for r in results] == [("OSPS-RE-01.02", "warning")]
