@@ -7,7 +7,7 @@
 
 ## 2. Org repo enumeration
 
-- [x] 2.1 Create `packages/darnit/src/darnit/tools/audit_org.py` with `enumerate_org_repos(owner, *, include_archived=False, repos=None)` function. Uses `gh repo list {owner} --json name,isArchived --limit 500`. Returns list of repo name strings.
+- [x] 2.1 Create `packages/darnit/src/darnit/tools/audit_org.py` with `enumerate_org_repos(owner, *, include_archived=False, repos=None)` function. Uses `gh repo list {owner} --json name,isArchived --limit 1000` (`ORG_REPO_LIST_LIMIT`). Returns list of repo name strings; reaching the limit is flagged via `OrgRepoList.truncated`, `fetched_count`, and `limit`.
 - [x] 2.2 Implement archived repo filtering: skip archived by default, include when `include_archived=True`.
 - [x] 2.3 Implement repo name filter: when `repos` list is provided, validate against org's actual repos and warn about missing ones.
 - [x] 2.4 Handle `gh` CLI unavailability: return error tuple `([], "gh CLI required for org-wide audits")` instead of raising.

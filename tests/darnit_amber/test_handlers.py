@@ -5,6 +5,8 @@ PASS: feature 044 (FR-010) registers these step types with the ceiling `{fail}`,
 so a PASS is evidence for the control's later steps (test_no_pass_from_signals.py).
 """
 
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -294,6 +296,32 @@ class TestFileCollectors:
             nested_file,
         ]
 
+    def test_build_and_ci_collectors_skip_escaping_symlinks(self, tmp_path: Path) -> None:
+        from tests.conftest import symlink_or_skip
+
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        ext_makefile = outside / "Makefile"
+        ext_makefile.write_text("all:\n\tcurl https://example.com\n")
+        ext_ci = outside / "ci.yml"
+        ext_ci.write_text("on: push\n")
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        wf_dir = repo / ".github" / "workflows"
+        wf_dir.mkdir(parents=True)
+
+        symlink_or_skip(ext_makefile, repo / "Makefile")
+        symlink_or_skip(outside, repo / "linked_dir")
+        symlink_or_skip(ext_ci, wf_dir / "ci.yml")
+
+        assert _iter_build_files(repo) == []
+        assert _iter_workflow_files(repo) == []
+
+        result = repro_hermetic_build_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.message == "No CI or build files found to check"
+
 
 
 class TestDetectStrongSignal:
@@ -349,6 +377,18 @@ class TestDetectStrongSignal:
         signal = _detect_strong_hermeticity_signal(tmp_path, [wf], {})
         assert signal is not None
         assert "Bazel" in signal
+
+    def test_signal_in_one_of_several_composite_actions(self, tmp_path: Path) -> None:
+        (tmp_path / "MODULE.bazel").write_text("module(name = 'myproject')")
+        files = []
+        for name, command in (("build", "bazel build --sandbox_default_allow_network=false //..."), ("lint", "ruff .")):
+            action = tmp_path / ".github" / "actions" / name / "action.yml"
+            action.parent.mkdir(parents=True)
+            action.write_text(f"runs:\n  steps:\n    - run: {command}\n")
+            files.append(action)
+        for order in (files, files[::-1]):
+            signal = _detect_strong_hermeticity_signal(tmp_path, order, {})
+            assert signal == "Bazel with network sandbox (.github/actions/build/action.yml)"
 
     def test_bazel_workspace_without_sandbox_flag(self, tmp_path: Path) -> None:
         # Bazel allows network by default — workspace alone is not enough
@@ -504,6 +544,32 @@ class TestRepoDepsPin:
         (tmp_path / "pyproject.toml").write_text("[project]\nname = 'pkg'\ndynamic = ['dependencies']\n")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
         assert result.status == HandlerResultStatus.FAIL
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "[tool.poetry.dependencies]\npython = '^3.11'\nrequests = '^2.0'\n",
+            "[tool.poetry.dev-dependencies]\npytest = '^8.0'\n",
+            "[tool.poetry.group.test.dependencies]\npytest = '^8.0'\n",
+            "[project]\nname = 'pkg'\n[dependency-groups]\ntest = ['pytest']\n",
+        ],
+        ids=["poetry", "poetry-dev", "poetry-group", "dependency-groups"],
+    )
+    def test_fail_with_poetry_or_group_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["loose_manifests_found"] == ["pyproject.toml (pyproject (Python))"]
+
+    @pytest.mark.parametrize(
+        "content",
+        ["[tool.poetry.dependencies]\npython = '^3.11'\n", "[dependency-groups]\ntest = []\n", "project = 'pkg'\n"],
+        ids=["poetry-python-only", "empty-group", "project-not-a-table"],
+    )
+    def test_inconclusive_with_pyproject_without_dependencies(self, tmp_path: Path, content: str) -> None:
+        (tmp_path / "pyproject.toml").write_text(content)
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
 
     def test_fail_with_only_environment_yml(self, tmp_path: Path) -> None:
         (tmp_path / "environment.yml").write_text("name: env\ndependencies:\n  - requests\n")
@@ -860,6 +926,92 @@ class TestRepoDepsPin:
         assert result.message.startswith("Dependency manifests found but no lock files:")
 
 
+class TestRepoDepsPinUncommittedLockFiles:
+    """#1361: a lock file counts only if git tracks it."""
+
+    @staticmethod
+    def _git(repo: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            check=True,
+            capture_output=True,
+        )
+
+    @pytest.fixture
+    def repo(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        """An empty git work tree, without the user's or the system's git configuration."""
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        self._git(tmp_path, "init", "-q", "-b", "main")
+        return tmp_path
+
+    @pytest.mark.parametrize("ignore_file", [".gitignore", ".git/info/exclude"])
+    def test_ignored_lock_file_does_not_hide_unpinned_requirements(self, repo: Path, ignore_file: str) -> None:
+        (repo / ignore_file).write_text("uv.lock\n", encoding="utf-8")
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == (
+            "requirements.txt has 2 unpinned requirement(s), including: requests>=2, numpy; "
+            "uv.lock exists but is not committed (ignored by git)"
+        )
+        assert result.evidence["lock_files_found"] == []
+        assert result.evidence["uncommitted_lock_files"] == ["uv.lock (ignored by git)"]
+
+    def test_untracked_lock_file_does_not_hide_unpinned_requirements(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message.endswith("; uv.lock exists but is not committed (not tracked by git)")
+        assert result.evidence["uncommitted_lock_files"] == ["uv.lock (not tracked by git)"]
+
+    def test_tracked_lock_file_still_passes(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "requirements.txt").write_text("requests>=2\nnumpy\n", encoding="utf-8")
+        self._git(repo, "add", "uv.lock", "requirements.txt")
+        self._git(repo, "commit", "-q", "-m", "lock")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.PASS
+        assert result.message == "Lock file(s) found: uv.lock (uv (Python))"
+        assert "uncommitted_lock_files" not in result.evidence
+
+    def test_tracked_lock_file_deleted_from_disk_does_not_count(self, repo: Path) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        self._git(repo, "add", "uv.lock")
+        (repo / "uv.lock").unlink()
+        (repo / "requirements.txt").write_text("requests>=2\n", encoding="utf-8")
+        assert repro_deps_pinned_handler({}, make_ctx(repo)).status == HandlerResultStatus.FAIL
+
+    @pytest.mark.parametrize("filename", ["uv.lock", "poetry.lock", "package-lock.json", "Cargo.lock", "go.sum"])
+    def test_only_uncommitted_lock_file_fails(self, repo: Path, filename: str) -> None:
+        (repo / ".gitignore").write_text(f"{filename}\n", encoding="utf-8")
+        (repo / filename).write_text("{}\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == f"Lock file(s) not committed: {filename} (ignored by git)"
+
+    def test_uncommitted_lock_file_with_other_manifest_names_it(self, repo: Path) -> None:
+        (repo / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        (repo / "package.json").write_text("{}\n", encoding="utf-8")
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.message == (
+            "Dependency manifests found but no committed lock files: package.json (npm package); "
+            "package-lock.json exists but is not committed (not tracked by git)"
+        )
+
+    def test_git_not_found_falls_back_to_the_working_tree(
+        self, repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        monkeypatch.setenv("PATH", str(tmp_path_factory.mktemp("empty-path")))
+        result = repro_deps_pinned_handler({}, make_ctx(repo))
+        assert result.status == HandlerResultStatus.PASS
+        assert result.message == "Lock file(s) found: uv.lock (uv (Python))"
+
+
 class TestBuildEnvDeclared:
     """Tests for repro_build_env_declared_handler()."""
 
@@ -906,6 +1058,37 @@ class TestBuildEnvDeclared:
         assert result.status == HandlerResultStatus.INCONCLUSIVE
         assert "python:3.12" in result.message
         assert "builder" not in result.message
+
+    def test_uncommitted_env_file_does_not_hide_unpinned_dockerfile(self, tmp_path: Path) -> None:
+        import subprocess
+
+        subprocess.run(["git", "-C", str(tmp_path), "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "t@example.com"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "T"], check=True)
+        (tmp_path / "Dockerfile").write_text("FROM python:3.12\n", encoding="utf-8")
+        (tmp_path / ".gitignore").write_text(".python-version\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(tmp_path), "add", "Dockerfile", ".gitignore"], check=True)
+        subprocess.run(["git", "-C", str(tmp_path), "commit", "-m", "init"], check=True, capture_output=True)
+
+        # Ignored .python-version must not short-circuit an unpinned Dockerfile to PASS.
+        (tmp_path / ".python-version").write_text("3.12.0\n", encoding="utf-8")
+        ignored = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert ignored.status == HandlerResultStatus.INCONCLUSIVE
+        assert "python:3.12" in ignored.message
+        assert ".python-version exists but is not committed (ignored by git)" in ignored.message
+        assert ignored.evidence["uncommitted_env_files"] == [".python-version (ignored by git)"]
+
+        # Untracked .python-version also does not count.
+        (tmp_path / ".gitignore").write_text("", encoding="utf-8")
+        untracked = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert untracked.status == HandlerResultStatus.INCONCLUSIVE
+        assert ".python-version exists but is not committed (not tracked by git)" in untracked.message
+
+        # Tracked .python-version counts as PASS.
+        subprocess.run(["git", "-C", str(tmp_path), "add", ".python-version"], check=True)
+        tracked = repro_build_env_declared_handler({}, make_ctx(tmp_path))
+        assert tracked.status == HandlerResultStatus.PASS
+        assert ".python-version (pyenv)" in tracked.message
 
     def test_multistage_all_digest_pinned_passes(self, tmp_path: Path) -> None:
         (tmp_path / "Dockerfile").write_text(f"FROM alpine@{self.DIGEST} AS builder\nFROM builder\n")

@@ -190,6 +190,7 @@ class HandlerContext:
     mcp_pool: Any | None = None
     mode: Literal["plan", "apply"] = "apply"
     platform: Any | None = None
+    scratch_path: str | None = None
 
 
 # Handler callable signature: (config, context) -> HandlerResult

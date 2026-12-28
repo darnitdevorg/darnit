@@ -40,7 +40,7 @@ Remediation currently writes all artifacts (SECURITY.md, CODEOWNERS, `.project/p
 
 ### 3. Org repo enumeration via `gh repo list`
 
-**Decision:** Use `gh repo list {owner} --json name,isArchived --limit 500` to enumerate repos. Skip archived repos by default (opt-in to include them). Clone each via `gh repo clone {owner}/{repo} {tmpdir}` with `--depth 1` for shallow clones.
+**Decision:** Use `gh repo list {owner} --json name,isArchived --limit 1000` (`ORG_REPO_LIST_LIMIT`) to enumerate repos. Count what `gh` returned before dropping archived repos; when the count reaches the limit, flag the result as truncated (`OrgRepoList.truncated`, `fetched_count`, `limit`), log a warning, and have `list_org_repos` include `truncated`, `limit`, `fetched_count`, and `warning` in its JSON response. Skip archived repos by default (opt-in to include them). Clone each via `gh repo clone {owner}/{repo} {tmpdir}` with `--depth 1` for shallow clones.
 
 **Rationale:** `gh` CLI is already a dependency for org `.project` resolution. `gh repo list` returns JSON with repo metadata, letting us filter archived repos without extra API calls. Shallow clones minimize disk and network usage since audits only need the working tree (no history analysis needed for compliance checks).
 
@@ -78,7 +78,7 @@ Remediation currently writes all artifacts (SECURITY.md, CODEOWNERS, `.project/p
 
 ## Risks / Trade-offs
 
-**[Risk] `gh repo list` may hit rate limits for large orgs** → Mitigation: Use `--limit 500` cap. For orgs with 500+ repos, warn the user and suggest filtering with `--topic` or `--language` flags in a future iteration.
+**[Risk] `gh repo list` may hit rate limits for large orgs** → Mitigation: Use `--limit 1000` cap. Count fetched repositories before archived filtering; for orgs with 1000+ repos, flag the result as truncated, log a warning, and return the `truncated` marker and warning in `list_org_repos` (the org's total repo count is not available from `gh repo list`) and suggest filtering with `--topic` or `--language` flags in a future iteration.
 
 **[Risk] Shallow clones may miss data needed by some checks** → Mitigation: Current OSPS checks only examine the working tree (file existence, content patterns). No check currently requires git history. If a future check needs history, it can be flagged as needing full clone depth.
 

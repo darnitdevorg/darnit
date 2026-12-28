@@ -64,6 +64,7 @@ async def builtin_audit(
         audit_report_metadata,
         calculate_compliance,
         format_results_markdown,
+        format_results_sarif,
         framework_metadata,
         run_sieve_audit,
     )
@@ -166,10 +167,28 @@ async def builtin_audit(
             default=str,
         )
 
+    audited_levels = sorted({r.get("level") for r in results if r.get("level") in (1, 2, 3)})
+    audit_level = audited_levels[-1] if audited_levels else level
+    compliance = calculate_compliance(results, audit_level)
+    if audited_levels:
+        compliance = {lvl: v for lvl, v in compliance.items() if lvl in audited_levels}
+
+    if output_format == "sarif":
+        return format_results_sarif(
+            owner=owner or "",
+            repo=repo or "",
+            results=results,
+            summary=summary,
+            compliance=compliance,
+            level=audit_level,
+            local_path=str(repo_path),
+            framework_name=_framework_name,
+            framework_info=framework_info,
+        )
+
     display_name = framework_info["display_name"]
     report_title = f"{display_name} Audit Report" if display_name else "Compliance Audit Report"
 
-    compliance = calculate_compliance(results, level)
     return format_results_markdown(
         owner=owner,
         repo=repo,

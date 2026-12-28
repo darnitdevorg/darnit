@@ -11,7 +11,6 @@ without the feature switched on.
 from __future__ import annotations
 
 import hashlib
-import tempfile
 from pathlib import Path
 
 from darnit.stores import discovery
@@ -21,6 +20,7 @@ from darnit.stores.defaults import (
     FilesystemProjectStateStore,
     FilesystemReportStore,
 )
+from darnit.stores.defaults.platform_paths import user_cache_root
 from darnit.stores.selection import resolve_stores
 
 
@@ -80,5 +80,5 @@ class TestUS2ZeroConfig:
         assert bundle.report._root == tmp_path / ".darnit" / "reports"  # type: ignore[attr-defined]
 
         expected_hash = hashlib.sha256(str(tmp_path.resolve()).encode()).hexdigest()[:16]
-        expected_cache_root = Path(tempfile.gettempdir()) / "darnit" / expected_hash
+        expected_cache_root = user_cache_root() / "audit-cache" / expected_hash
         assert bundle.cache._root == expected_cache_root  # type: ignore[attr-defined]

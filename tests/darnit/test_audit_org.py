@@ -134,6 +134,30 @@ class TestEnumerateOrgRepos:
         repos, error = enumerate_org_repos("empty-org")
         assert error is None
         assert repos == []
+        assert repos.truncated is False
+
+    @patch("darnit.tools.audit_org.subprocess.run")
+    def test_truncation_detected_before_archived_filter(self, mock_run, caplog):
+        """Hitting the fetch limit flags truncation even when archived filtering lowers the count."""
+        from darnit.tools.audit_org import ORG_REPO_LIST_LIMIT
+
+        fetched = [
+            {"name": f"repo-{i}", "isArchived": i < 5}
+            for i in range(ORG_REPO_LIST_LIMIT)
+        ]
+        mock_run.side_effect = [
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout=json.dumps(fetched)),
+        ]
+        repos, error = enumerate_org_repos("big-org")
+        assert error is None
+        assert len(repos) == ORG_REPO_LIST_LIMIT - 5
+        assert repos.truncated is True
+        assert repos.fetched_count == ORG_REPO_LIST_LIMIT
+        assert repos.limit == ORG_REPO_LIST_LIMIT
+        assert str(ORG_REPO_LIST_LIMIT) in caplog.text
+        assert "truncated" in caplog.text.lower()
+        assert str(ORG_REPO_LIST_LIMIT) in mock_run.call_args_list[1][0][0]
 
 
 class TestCloneRepo:

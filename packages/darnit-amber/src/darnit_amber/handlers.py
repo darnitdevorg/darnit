@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from darnit.core.logging import get_logger
-from darnit.core.repo_files import read_repository_text
+from darnit.core.repo_files import read_repository_text, within_repository
 from darnit.sieve.handler_registry import HandlerContext, HandlerResult, HandlerResultStatus
 
 from .rerun import failed, verify_commit_runs
@@ -41,17 +41,30 @@ def _iter_evidence_files(path: Path, patterns: tuple[str, ...]) -> list[Path]:
     return results
 
 
+def _table(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _poetry_declares_dependencies(poetry: dict[str, Any]) -> bool:
+    """Whether ``[tool.poetry]`` names a package other than the ``python`` version constraint."""
+    groups = [_table(group) for group in _table(poetry.get("group")).values()]
+    tables = [poetry.get("dependencies"), poetry.get("dev-dependencies"), *(g.get("dependencies") for g in groups)]
+    return any(name.lower() != "python" for table in tables for name in _table(table))
+
+
 def _pyproject_declares_dependencies(root: Path, path: Path) -> bool:
     try:
         data = tomllib.loads(read_repository_text(root, path))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return True
 
-    project = data.get("project", {})
+    project = _table(data.get("project"))
     return bool(
         project.get("dependencies")
         or project.get("optional-dependencies")
         or "dependencies" in project.get("dynamic", [])
+        or any(_table(data.get("dependency-groups")).values())
+        or _poetry_declares_dependencies(_table(_table(data.get("tool")).get("poetry")))
     )
 
 
@@ -72,6 +85,33 @@ def _inspect_requirements(root: Path, path: Path) -> tuple[Any, str | None]:
     except OSError as exc:
         return None, f"could not be read ({exc.strerror or type(exc).__name__})"
     return classify(text), None
+
+
+def _uncommitted_files(path: Path, present: list[str]) -> dict[str, str]:
+    """Files in ``present`` that git does not track, each with why (#1361).
+
+    A clone of the repository does not get them, so they pin nothing. Empty
+    when git cannot tell: ``path`` is not in a work tree, git is not found, or a
+    git command fails. Every file that exists then counts, as before.
+    """
+    from darnit.remediation import git_state
+
+    if not present:
+        return {}
+    try:
+        if not git_state.is_work_tree(path):
+            return {}
+        listed = git_state.run_git(path, "--literal-pathspecs", "ls-files", "-z", "--", *present)
+        if listed.returncode != 0:
+            return {}
+        tracked = set(listed.stdout.split("\0"))
+        return {
+            name: "ignored by git" if git_state.is_ignored(path, name) else "not tracked by git"
+            for name in present
+            if name not in tracked
+        }
+    except (OSError, git_state.GitStateError):
+        return {}
 
 
 def _sample(items: list[str]) -> list[str]:
@@ -143,7 +183,11 @@ def repro_deps_pinned_handler(
         "build.gradle.kts": "Gradle (Kotlin DSL)",
     }
 
-    found_locks = [f"{filename} ({label})" for filename, label in lock_files.items() if (path / filename).exists()]
+    present_locks = [filename for filename in lock_files if (path / filename).exists()]
+    uncommitted_locks = _uncommitted_files(path, present_locks)
+    found_locks = [f"{name} ({lock_files[name]})" for name in present_locks if name not in uncommitted_locks]
+    # An uncommitted lock file does not short-circuit; whatever decides says it is there.
+    lock_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_locks.items())
 
     found_loose = []
     for filename, label in loose_manifests.items():
@@ -157,6 +201,8 @@ def repro_deps_pinned_handler(
         "lock_files_found": found_locks,
         "loose_manifests_found": found_loose,
     }
+    if uncommitted_locks:
+        evidence["uncommitted_lock_files"] = [f"{name} ({why})" for name, why in uncommitted_locks.items()]
 
     if found_locks:
         # Unchanged, deliberately: a lock file is judged first and its
@@ -233,7 +279,8 @@ def repro_deps_pinned_handler(
                     f"{filename}: all {len(report.lines)} requirement(s) pinned to an exact version with a hash"
                     if len(inspected) == 1
                     else f"All requirements across {len(inspected)} files pinned to exact versions with hashes"
-                ),
+                )
+                + lock_note,
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -250,7 +297,7 @@ def repro_deps_pinned_handler(
                     f"{filename} pins all {len(report.lines)} direct dependency(ies) "
                     "to exact versions but carries no hashes, so transitive dependencies "
                     "resolve at install time and are not pinned. A lock file or "
-                    "hash-pinned requirements would close this."
+                    "hash-pinned requirements would close this." + lock_note
                 ),
                 confidence=0.8,
                 evidence=evidence,
@@ -262,7 +309,9 @@ def repro_deps_pinned_handler(
             shown = ", ".join(_sample(report.unpinned)[:3])
             return HandlerResult(
                 status=HandlerResultStatus.FAIL,
-                message=(f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}"),
+                message=(
+                    f"{filename} has {len(report.unpinned)} unpinned requirement(s), including: {shown}{lock_note}"
+                ),
                 confidence=0.8,
                 evidence=evidence,
             )
@@ -279,7 +328,10 @@ def repro_deps_pinned_handler(
     if found_loose:
         return HandlerResult(
             status=HandlerResultStatus.FAIL,
-            message=f"Dependency manifests found but no lock files: {', '.join(found_loose)}",
+            message=(
+                f"Dependency manifests found but no {'committed ' if lock_note else ''}lock files: "
+                f"{', '.join(found_loose)}{lock_note}"
+            ),
             confidence=0.8,
             evidence=evidence,
         )
@@ -287,8 +339,17 @@ def repro_deps_pinned_handler(
     if not_inspectable is not None:
         return HandlerResult(
             status=HandlerResultStatus.INCONCLUSIVE,
-            message=f"{not_inspectable} -- cannot determine if deps are pinned",
+            message=f"{not_inspectable} -- cannot determine if deps are pinned{lock_note}",
             confidence=0.0,
+            evidence=evidence,
+        )
+
+    if uncommitted_locks:
+        # The project has dependencies, and no one who clones it gets them pinned.
+        return HandlerResult(
+            status=HandlerResultStatus.FAIL,
+            message=f"Lock file(s) not committed: {', '.join(evidence['uncommitted_lock_files'])}",
+            confidence=0.8,
             evidence=evidence,
         )
 
@@ -352,12 +413,17 @@ def repro_build_env_declared_handler(
     def _present(names: dict[str, str]) -> list[str]:
         return [f"{n} ({label})" for n, label in names.items() if (path / n).exists()]
 
-    found_pinned = _present(inherently_pinned)
+    present_pinned = [n for n in inherently_pinned if (path / n).exists()]
+    uncommitted_env = _uncommitted_files(path, present_pinned)
+    found_pinned = [f"{n} ({inherently_pinned[n]})" for n in present_pinned if n not in uncommitted_env]
+    env_note = "".join(f"; {name} exists but is not committed ({why})" for name, why in uncommitted_env.items())
     found_container = _present(container_files)
     found_deferred = _present(deferred)
     found = found_pinned + found_container + found_deferred
 
     evidence: dict[str, Any] = {"env_files_found": found}
+    if uncommitted_env:
+        evidence["uncommitted_env_files"] = [f"{name} ({why})" for name, why in uncommitted_env.items()]
 
     # Message construction is unchanged from before feature 038 on every PASS
     # path, so repositories that still pass produce byte-identical output
@@ -436,7 +502,7 @@ def repro_build_env_declared_handler(
                     "Build environment is declared but not pinned: "
                     f"{'; '.join(unpinned)} -- a tag is mutable, so the "
                     "environment resolves differently on different builds. "
-                    "Pin by digest (image@sha256:...)"
+                    f"Pin by digest (image@sha256:...){env_note}"
                 ),
                 confidence=0.85,
                 evidence=evidence,
@@ -445,7 +511,7 @@ def repro_build_env_declared_handler(
             evidence["containers_unreadable"] = unreadable
             return HandlerResult(
                 status=HandlerResultStatus.INCONCLUSIVE,
-                message=f"Could not inspect container build file(s): {', '.join(unreadable)}",
+                message=f"Could not inspect container build file(s): {', '.join(unreadable)}{env_note}",
                 confidence=0.0,
                 evidence=evidence,
             )
@@ -536,7 +602,7 @@ def repro_build_env_declared_handler(
     evidence["searched"] = searched
     return HandlerResult(
         status=HandlerResultStatus.INCONCLUSIVE,
-        message="No build environment declaration found",
+        message=f"No build environment declaration found{env_note}",
         confidence=0.0,
         evidence=evidence,
     )
@@ -712,23 +778,24 @@ _FILE_SCAN_LIMIT = 30
 def _iter_workflow_files(path: Path) -> list[Path]:
     """GitHub Actions workflow files under .github/workflows/."""
     wf_dir = path / ".github" / "workflows"
-    if not wf_dir.exists():
+    if not wf_dir.is_dir() or not within_repository(path, wf_dir):
         return []
-    return list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    candidates = list(wf_dir.glob("*.yml")) + list(wf_dir.glob("*.yaml"))
+    return [f for f in candidates if f.is_file() and within_repository(path, f)]
 
 
 def _iter_composite_action_files(path: Path) -> list[Path]:
     """Composite action.yml files under .github/actions/*/."""
     actions_dir = path / ".github" / "actions"
-    if not actions_dir.exists():
+    if not actions_dir.is_dir() or not within_repository(path, actions_dir):
         return []
     results: list[Path] = []
     for entry in actions_dir.iterdir():
-        if not entry.is_dir():
+        if entry.is_symlink() or not entry.is_dir():
             continue
         for name in ("action.yml", "action.yaml"):
             f = entry / name
-            if f.exists():
+            if f.is_file() and within_repository(path, f):
                 results.append(f)
     return results
 
@@ -747,7 +814,7 @@ def _iter_other_ci_files(path: Path) -> list[Path]:
         ".buildkite/pipeline.yml",
         ".buildkite/pipeline.yaml",
     ]
-    return [path / c for c in candidates if (path / c).exists()]
+    return [path / c for c in candidates if (path / c).is_file() and within_repository(path, path / c)]
 
 
 def _iter_build_files(path: Path) -> list[Path]:
@@ -756,7 +823,7 @@ def _iter_build_files(path: Path) -> list[Path]:
 
     for name in ("Makefile", "GNUmakefile", "makefile", "setup.py"):
         p = path / name
-        if p.exists():
+        if p.is_file() and within_repository(path, p):
             results.append(p)
 
     def _find_nested(directory: Path, depth: int) -> None:
@@ -764,7 +831,7 @@ def _iter_build_files(path: Path) -> list[Path]:
             return
         try:
             for entry in directory.iterdir():
-                if entry.name in _SKIP_DIRS:
+                if entry.is_symlink() or entry.name in _SKIP_DIRS:
                     continue
                 if entry.is_dir():
                     _find_nested(entry, depth + 1)
@@ -776,10 +843,10 @@ def _iter_build_files(path: Path) -> list[Path]:
     _find_nested(path, 0)
 
     for scripts_dir in (path / "scripts", path / "script"):
-        if not scripts_dir.is_dir():
+        if scripts_dir.is_symlink() or not scripts_dir.is_dir() or not within_repository(path, scripts_dir):
             continue
         for f in scripts_dir.iterdir():
-            if not f.is_file():
+            if f.is_symlink() or not f.is_file() or not within_repository(path, f):
                 continue
             lower = f.name.lower()
             if any(lower.startswith(pfx) for pfx in ("build", "install", "setup", "deps", "bootstrap")):
@@ -865,13 +932,14 @@ def _detect_strong_hermeticity_signal(
     commented-out reference (e.g. ``# TODO: nix build``) can't be
     mistaken for the real thing.
     """
+    # Keyed by path, not name: every composite action's file is called action.yml.
     ci_content: dict[str, str] = {}
     for f in ci_files:
         try:
             raw = read_repository_text(path, f)
         except Exception:
             continue
-        ci_content[f.name] = "\n".join(_strip_comment(line) for line in raw.splitlines())
+        ci_content[f.relative_to(path).as_posix()] = "\n".join(_strip_comment(line) for line in raw.splitlines())
 
     if (path / "flake.nix").exists() and dependency_results.get("RE-01.02") == "PASS":
         nix_hits = sorted(

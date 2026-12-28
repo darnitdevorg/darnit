@@ -287,6 +287,35 @@ class TestJsonPathFunction:
         assert result.success is True
         assert result.value is True
 
+    @pytest.mark.parametrize("path", ["missing", "missing.deep[0].x", "count.x", "nothing"])
+    def test_json_path_is_null_when_there_is_no_value(self, path: str) -> None:
+        result = evaluate_cel(
+            f'json_path(output.json, "{path}") == null', {"output": {"json": {"count": 5, "nothing": None}}}
+        )
+
+        assert result.success is True
+        assert result.value is True
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "findings[0",  # missing bracket
+            "$.count",  # JSONPath, not JMESPath
+            "",
+            "no_such_function(count)",
+            "length(count)",  # length() of a number
+        ],
+    )
+    def test_json_path_rejected_by_jmespath_is_an_error(self, path: str) -> None:
+        """Read as null, a mistyped path would satisfy a "nothing found" check."""
+        result = evaluate_cel(
+            f'json_path(output.json, "{path}") == null',
+            {"output": {"json": {"count": 5, "findings": [{"severity": "high"}]}}},
+        )
+
+        assert result.success is False
+        assert "json_path cannot evaluate" in result.error
+
 
 class TestModuleFunctions:
     """Tests for module-level convenience functions."""

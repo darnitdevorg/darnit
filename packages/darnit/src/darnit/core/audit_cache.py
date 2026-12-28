@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -83,20 +82,23 @@ _UNSET = object()
 
 
 def _get_cache_dir(local_path: str) -> Path:
-    """Return the per-repo cache directory under the system temp dir.
+    """Return the per-repo cache directory under the user's private cache root.
 
     Used by:
     * the backward-compat default-store construction in the three public
       wrapper functions when the caller does NOT pass ``store``, and
-    * existing tests at ``tests/darnit/core/test_audit_cache.py`` that
-      compose the expected on-disk path via this helper.
+    * tests that compose the expected on-disk path via this helper.
 
     Uses a short SHA-256 hash of the repo's resolved absolute path so
-    each repository gets an isolated cache directory.
+    each repository gets an isolated cache directory under
+    :func:`~darnit.stores.defaults.platform_paths.user_cache_root` rather
+    than a shared system temp directory.
     """
+    from darnit.stores.defaults.platform_paths import user_cache_root
+
     resolved = str(Path(local_path).resolve())
     repo_hash = hashlib.sha256(resolved.encode()).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / "darnit" / repo_hash
+    return user_cache_root() / "audit-cache" / repo_hash
 
 
 # ---------------------------------------------------------------------------

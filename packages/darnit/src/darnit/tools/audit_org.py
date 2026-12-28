@@ -18,6 +18,26 @@ from darnit.core.utils import detect_default_branch as _detect_default_branch
 
 logger = logging.getLogger(__name__)
 
+# Maximum repositories requested from ``gh repo list`` per org call.
+ORG_REPO_LIST_LIMIT = 1000
+
+
+class OrgRepoList(list[str]):
+    """``list[str]`` of org repository names carrying fetch-truncation metadata."""
+
+    def __init__(
+        self,
+        names: list[str],
+        *,
+        truncated: bool = False,
+        fetched_count: int = 0,
+        limit: int = ORG_REPO_LIST_LIMIT,
+    ) -> None:
+        super().__init__(names)
+        self.truncated = truncated
+        self.fetched_count = fetched_count
+        self.limit = limit
+
 
 def enumerate_org_repos(
     owner: str,
@@ -61,7 +81,7 @@ def enumerate_org_repos(
                 [
                     "gh", "repo", "list", owner,
                     "--json", "name,isArchived",
-                    "--limit", "500",
+                    "--limit", str(ORG_REPO_LIST_LIMIT),
                 ]
             ),
             capture_output=True,
@@ -76,6 +96,17 @@ def enumerate_org_repos(
         return [], f"Timed out listing repos for {owner}"
     except json.JSONDecodeError as e:
         return [], f"Failed to parse repo list for {owner}: {e}"
+
+    # Count before dropping archived repos so hitting the fetch cap is still detected.
+    fetched_count = len(all_repos)
+    truncated = fetched_count >= ORG_REPO_LIST_LIMIT
+    if truncated:
+        logger.warning(
+            "Repo listing for org '%s' hit the limit (%d fetched before filtering archived repos); "
+            "results may be truncated.",
+            owner,
+            ORG_REPO_LIST_LIMIT,
+        )
 
     # Filter archived repos
     if not include_archived:
@@ -92,9 +123,13 @@ def enumerate_org_repos(
                 filtered.append(name)
             else:
                 logger.warning("Requested repo '%s' not found in org '%s'", name, owner)
-        return filtered, None
+        return OrgRepoList(
+            filtered, truncated=truncated, fetched_count=fetched_count
+        ), None
 
-    return all_repo_names, None
+    return OrgRepoList(
+        all_repo_names, truncated=truncated, fetched_count=fetched_count
+    ), None
 
 
 def clone_repo(owner: str, repo: str, target_dir: str) -> bool:

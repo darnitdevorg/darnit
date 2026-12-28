@@ -173,7 +173,7 @@ class FileAnswerSource:
             )
         try:
             text = self._path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise AnswerSourceLoadError(
                 f"--answers file unreadable ({self._path}): {exc}",
                 self._path,

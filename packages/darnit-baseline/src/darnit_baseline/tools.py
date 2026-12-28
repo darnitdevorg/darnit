@@ -1836,7 +1836,7 @@ def list_org_repos(
     Returns:
         JSON object with repo list and count
     """
-    from darnit.tools.audit_org import enumerate_org_repos
+    from darnit.tools.audit_org import ORG_REPO_LIST_LIMIT, enumerate_org_repos
 
     repo_names, error = enumerate_org_repos(
         owner, include_archived=include_archived
@@ -1844,11 +1844,24 @@ def list_org_repos(
     if error:
         return json.dumps({"error": error, "repos": [], "count": 0})
 
-    return json.dumps({
+    truncated = bool(getattr(repo_names, "truncated", False))
+    payload: dict[str, Any] = {
         "owner": owner,
         "repos": repo_names,
         "count": len(repo_names),
-    })
+        "truncated": truncated,
+    }
+    if truncated:
+        limit = getattr(repo_names, "limit", ORG_REPO_LIST_LIMIT)
+        fetched_count = getattr(repo_names, "fetched_count", limit)
+        payload["limit"] = limit
+        payload["fetched_count"] = fetched_count
+        payload["warning"] = (
+            f"Repository listing hit the {limit}-repo fetch limit "
+            f"({fetched_count} fetched before excluding archived repos); "
+            "additional repositories may exist."
+        )
+    return json.dumps(payload)
 
 
 def audit_org(
@@ -1863,7 +1876,9 @@ def audit_org(
     directory and running the OpenSSF Baseline audit pipeline.
 
     Use ``list_org_repos`` first to discover available repos, then call
-    this tool for each repo individually.
+    this tool for each repo individually. This tool audits the single named
+    ``repo`` directly and does not enumerate the org, so a ``truncated``
+    listing from ``list_org_repos`` does not affect it.
 
     Requires the ``gh`` CLI to be installed and authenticated.
 

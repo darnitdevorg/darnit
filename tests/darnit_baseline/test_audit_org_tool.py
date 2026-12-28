@@ -36,6 +36,23 @@ class TestListOrgRepos:
         list_org_repos(owner="my-org", include_archived=True)
         mock_enum.assert_called_once_with("my-org", include_archived=True)
 
+    @patch("darnit.tools.audit_org.enumerate_org_repos")
+    def test_reports_truncation_marker(self, mock_enum):
+        """Surfaces truncated flag, limit, fetched_count, and warning when hit."""
+        from darnit.tools.audit_org import OrgRepoList
+
+        mock_enum.return_value = (
+            OrgRepoList(["repo-a"], truncated=True, fetched_count=1000, limit=1000),
+            None,
+        )
+        result = json.loads(list_org_repos(owner="big-org"))
+        assert result["truncated"] is True
+        assert result["limit"] == 1000
+        assert result["fetched_count"] == 1000
+        assert "1000" in result["warning"]
+        assert result["repos"] == ["repo-a"]
+        assert result["count"] == 1
+
 
 class TestAuditOrgTool:
     """Tests for audit_org tool handler."""
@@ -53,6 +70,23 @@ class TestAuditOrgTool:
         result = audit_org(owner="my-org", repo="my-repo", level=1)
         mock_audit.assert_called_once_with("my-org", "my-repo", 1, None, framework_name="openssf-baseline")
         assert "my-repo" in result
+
+    @patch("darnit.tools.audit_org.enumerate_org_repos")
+    @patch("darnit.tools.audit_org._audit_single_repo")
+    def test_audits_named_repo_without_org_enumeration(self, mock_audit, mock_enum):
+        """audit_org audits the named repo directly and never enumerates the org."""
+        mock_audit.return_value = {
+            "repo": "my-repo",
+            "status": "OK",
+            "error": None,
+            "results": [],
+            "summary": {},
+        }
+        audit_org(owner="big-org", repo="my-repo")
+        mock_enum.assert_not_called()
+        mock_audit.assert_called_once_with(
+            "big-org", "my-repo", 3, None, framework_name="openssf-baseline"
+        )
 
     @patch("darnit.tools.audit_org._audit_single_repo")
     def test_normalizes_string_tags(self, mock_audit):

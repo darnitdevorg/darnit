@@ -17,9 +17,10 @@ from darnit_baseline.remediation.orchestrator import (
 class TestFormatNoFailuresReport:
     """Direct unit tests for _format_no_failures_report helper."""
 
-    def test_empty_results_returns_all_passing(self):
+    def test_empty_results_does_not_claim_all_passing(self):
         report = _format_no_failures_report([])
-        assert report.markdown == "No remediations needed - all controls are passing."
+        assert "all controls are passing" not in report.markdown
+        assert "no controls were verified as passing" in report.markdown
 
     def test_all_pass_returns_all_passing(self):
         results = [
