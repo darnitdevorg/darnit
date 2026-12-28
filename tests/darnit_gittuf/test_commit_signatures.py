@@ -239,6 +239,17 @@ class TestHandlerOnRealGit:
             "0 of last 3 commits have a good signature: 2 unsigned, 1 could not be checked on this machine"
         )
 
+    def test_log_show_signature_setting_does_not_change_the_result(self, tmp_path: Path) -> None:
+        """With log.showSignature, git log prints gpg's output between the requested lines."""
+        repo = _repo(tmp_path, unsigned_commits=1)
+        _commit_with_signature(repo, _random_openpgp_signature())
+        _git(repo, "config", "log.showSignature", "true")
+
+        result = gittuf_commits_signed_handler({}, _ctx(repo))
+
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["unsigned"] == 1
+
     def test_no_commits_is_inconclusive(self, tmp_path: Path) -> None:
         result = gittuf_commits_signed_handler({}, _ctx(_repo(tmp_path, unsigned_commits=0)))
 
