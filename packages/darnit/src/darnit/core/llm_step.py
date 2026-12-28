@@ -243,8 +243,10 @@ class PydanticAILLMStep:
                 "'inconclusive' (insufficient evidence). Include reasoning "
                 "citing the specific evidence you saw, and put each passage "
                 "you rely on in cited_evidence, copied verbatim from the "
-                "file contents given to you; a 'yes' without verbatim "
-                "excerpts is discarded. Leave model and model_version empty. "
+                "file contents given to you. Each passage must contain at "
+                "least 20 non-whitespace characters, or be a complete line "
+                "with at least 8 non-whitespace characters; shorter passages "
+                "are discarded. Leave model and model_version empty. "
                 "Confidence is your self-reported certainty (0.0-1.0); do "
                 "NOT inflate it."
             ),

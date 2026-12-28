@@ -43,10 +43,10 @@ submit_judgment(
 ) -> {status, candidate | finding | rejection}
 ```
 
-- Re-gathers the control's evidence for `local_path`, verifies each `cited_evidence` excerpt appears verbatim (whitespace-normalized) in it, and computes the evidence digest.
+- Re-gathers the control's evidence for `local_path`, verifies each `cited_evidence` excerpt appears verbatim (whitespace-normalized) in it and has at least 20 non-whitespace characters or is a whole line with at least 8 non-whitespace characters, and computes the evidence digest.
 - `verdict = "pass"` with verified citations: records a PASS candidate operator-side (feature 040 store, claim `pass_candidate`) and returns it. The control reports PENDING (confirmation) on the next audit.
 - `verdict = "fail"`: returns a suggestive FAIL finding; nothing is stored.
-- Unverifiable citations: returns a rejection naming the excerpts not found; nothing is stored.
+- Missing or too-short citations: returns a rejection naming excerpts not found and labeling short citations as too short; nothing is stored.
 - The existing confirmation tool confirms a candidate (by `control_id`, repository, and current digest); confirmation is only on the operator's explicit instruction.
 
 ## ActionPlan

@@ -76,6 +76,19 @@ class TestHarnessJudgments:
         assert json.loads(report.to_json())["compliance"] == {"1": False}
         assert "- Level 1: not compliant" in report.to_markdown()
 
+    def test_short_whole_line_citation_is_accepted_by_harness(self, repo: Path) -> None:
+        readme = repo / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "\nMIT License\n", encoding="utf-8")
+        judgment = LLMJudgment(
+            outcome="yes", confidence=0.99, reasoning="license is present", cited_evidence=["MIT License"]
+        )
+
+        control = _control(_run(_harness(repo, judgment).run()))
+
+        assert control["status"] == "PENDING"
+        assert control["pending"] == {"kind": "confirmation"}
+        assert control["candidate"]["cited_evidence"] == ["MIT License"]
+
     def test_candidate_is_not_stored_without_a_named_repository(self, repo: Path) -> None:
         judgment = LLMJudgment(outcome="yes", confidence=0.99, reasoning="purpose stated", cited_evidence=[EXCERPT])
 
@@ -92,6 +105,20 @@ class TestHarnessJudgments:
         report = _run(_harness(repo, judgment).run())
 
         assert _control(report)["status"] == "WARN"
+        assert load_candidates() == []
+
+    @pytest.mark.parametrize("citation", ["e", "tool"])
+    def test_short_present_citation_is_rejected_by_harness(self, repo: Path, citation: str) -> None:
+        judgment = LLMJudgment(
+            outcome="yes", confidence=0.99, reasoning="policy present", cited_evidence=[citation]
+        )
+
+        report = _run(_harness(repo, judgment).run())
+        control = _control(report)
+
+        assert control["status"] == "WARN"
+        assert "too short" in control["details"]
+        assert control["evidence"]["invalid_judgment"]["missing_excerpts"] == [citation]
         assert load_candidates() == []
 
     def test_negative_judgment_is_a_suggestive_fail(self, repo: Path) -> None:

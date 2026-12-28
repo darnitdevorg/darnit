@@ -466,7 +466,7 @@
     }
   },
   {
-    "description": "Submit a judgment for a control awaiting one (PENDING, pending.kind = llm_judgment). Never makes a control PASS: a 'pass' verdict whose cited_evidence excerpts all appear verbatim in the files the control's model step read becomes a PASS candidate, non-compliant until the operator confirms it; a 'fail' verdict is a suggestive FAIL finding; unverifiable citations are rejected. Never state your verdict as the audit result.",
+    "description": "Submit a judgment for a control awaiting one (PENDING, pending.kind = llm_judgment). Never makes a control PASS: a 'pass' verdict whose cited_evidence excerpts all appear verbatim in the files the control's model step read, and each has at least 20 non-whitespace characters or is a whole line with at least 8 non-whitespace characters, becomes a PASS candidate, non-compliant until the operator confirms it; a 'fail' verdict is a suggestive FAIL finding; missing or too-short citations are rejected. Never state your verdict as the audit result.",
     "inputSchema": {
       "properties": {
         "cited_evidence": {

@@ -105,7 +105,8 @@ def judgment_procedure(owner: str, repo: str, host: str, local_path: str) -> lis
         f'2. Call submit_judgment(control_id=<its control_id>, verdict="pass" or "fail", '
         "reasoning=<your reasoning>, cited_evidence=[<passages copied verbatim from those files' "
         f"content>], model=<your model>, model_version=<your model version>, {args}) once per request. "
-        "A paraphrased citation is rejected.",
+        "Each passage needs at least 20 non-whitespace characters, or must be a whole line with at least "
+        "8 non-whitespace characters. A paraphrased or too-short citation is rejected.",
         "3. A pass verdict becomes a PASS candidate that stays non-compliant until the operator "
         "confirms it; a fail verdict is a suggestive finding. Never report your verdict as the audit "
         "result.",

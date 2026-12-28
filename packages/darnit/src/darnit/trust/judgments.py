@@ -1,10 +1,11 @@
 """Model judgments and PASS candidates (feature 041, FR-010 to FR-015).
 
 A model judgment never concludes a control. A positive judgment whose cited
-excerpts all appear in the content the step gathered becomes a PASS
-candidate: non-compliant until a person confirms it through the feature 040
-confirmation store (claim ``pass_candidate``). A negative judgment is a
-suggestive FAIL; a judgment citing text that is not there is invalid.
+excerpts all appear in the content the step gathered and are sufficiently
+specific becomes a PASS candidate: non-compliant until a person confirms it
+through the feature 040 confirmation store (claim ``pass_candidate``). A
+negative judgment is a suggestive FAIL; a judgment citing text that is not
+there or is too short is invalid.
 
 The evidence digest covers the judged content and the control's rubric, so a
 confirmation lapses when either changes.
@@ -90,15 +91,52 @@ def evidence_digest(consultation: Mapping[str, Any] | None) -> str:
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
 
 
+def _citation_status(citation: str, contents: Iterable[str]) -> tuple[bool, bool]:
+    needle = normalize_whitespace(citation)
+    if not needle:
+        return False, False
+
+    documents = list(contents)
+    found = any(needle in normalize_whitespace(text) for text in documents)
+    non_space_length = sum(not char.isspace() for char in citation)
+    if non_space_length >= 20:
+        return found, True
+    if non_space_length >= 8 and any(
+        normalize_whitespace(line) == needle
+        and sum(not char.isspace() for char in line) >= 8
+        for text in documents
+        for line in text.splitlines()
+    ):
+        return found, True
+    return found, False
+
+
 def missing_excerpts(cited: Iterable[str], consultation: Mapping[str, Any] | None) -> list[str]:
-    """Cited excerpts that do not appear verbatim (whitespace-normalized) in the judged content."""
-    haystacks = [normalize_whitespace(text) for text in judged_content(consultation).values()]
+    """Citations that are absent or too short to ground the judgment."""
+    contents = judged_content(consultation).values()
     missing = []
     for excerpt in cited:
-        needle = normalize_whitespace(str(excerpt))
-        if not needle or not any(needle in haystack for haystack in haystacks):
+        found, sufficiently_specific = _citation_status(str(excerpt), contents)
+        if not found or not sufficiently_specific:
             missing.append(str(excerpt))
     return missing
+
+
+def _citation_problems(cited: Iterable[str], consultation: Mapping[str, Any] | None) -> list[str]:
+    contents = judged_content(consultation).values()
+    problems = []
+    for excerpt in cited:
+        text = str(excerpt)
+        found, sufficiently_specific = _citation_status(text, contents)
+        if found and sufficiently_specific:
+            continue
+        reasons = []
+        if not found:
+            reasons.append("not found")
+        if not sufficiently_specific:
+            reasons.append("too short")
+        problems.append(f"{text!r} ({', '.join(reasons)})")
+    return problems
 
 
 def assess_judgment(
@@ -117,7 +155,8 @@ def assess_judgment(
     if missing:
         return JudgmentAssessment(
             kind="invalid",
-            reason="cited excerpts not found in the content the step gathered: " + "; ".join(repr(m) for m in missing),
+            reason="cited excerpts invalid in the content the step gathered: "
+            + "; ".join(_citation_problems(judgment.cited_evidence, consultation)),
             missing_excerpts=tuple(missing),
         )
     if judgment.verdict == "fail":

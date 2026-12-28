@@ -653,17 +653,18 @@ confidence_threshold = 0.8
 
 **Judged content and evidence digest.** The content a judgment is checked against is the step's `file_contents` (the files it read, as capped above). The evidence digest is `sha256:` followed by the SHA-256 of a canonical JSON encoding of that content together with the step's rubric (`prompt` and `analysis_hints`), so a confirmation lapses when either the files or the rubric change. Other gathered evidence (earlier steps' outputs, other controls' statuses) is not part of the digest.
 
-**Citations.** A judgment carries `cited_evidence`: verbatim excerpts of the judged content. An excerpt is found when, after collapsing every run of whitespace to one space in both, it occurs in one of the judged files. A positive judgment MUST cite at least one excerpt. Any cited excerpt that is not found makes the judgment invalid, whatever its verdict.
+**Citations.** A judgment carries `cited_evidence`: verbatim excerpts of the judged content. An excerpt is found when, after collapsing every run of whitespace to one space in both, it occurs in one of the judged files. A citation counts only when it is found and either has at least 20 non-whitespace characters or matches a whole line of a judged file with at least 8 non-whitespace characters. A positive judgment MUST cite at least one excerpt. Any cited excerpt that is not found or is too short makes the judgment invalid, whatever its verdict; the rejection names missing excerpts and identifies short citations as too short.
 
 #### Scenario: Positive judgment
 - **WHEN** a model judgment says the evidence satisfies the control
-- **AND** it cites at least one excerpt and every excerpt it cites appears verbatim (whitespace-normalized) in the content it was given
+- **AND** it cites at least one sufficiently specific excerpt and every excerpt it cites appears verbatim (whitespace-normalized) in the content it was given
 - **THEN** the control MUST be `PENDING` with `pending.kind = "confirmation"` and a `candidate` block (a PASS candidate)
 - **AND** it MUST count as non-compliant until an operator confirms it
 
-#### Scenario: Unverifiable citation
-- **WHEN** a judgment cites an excerpt not present in the content it was given, or a positive judgment cites nothing
-- **THEN** no PASS candidate MUST be produced, nothing MUST be stored, and the control MUST be WARN, naming the excerpts not found
+#### Scenario: Unverifiable or too-short citation
+- **WHEN** a judgment cites an excerpt not present in the content it was given, cites an excerpt with fewer than 20 non-whitespace characters that is not a whole line with at least 8 non-whitespace characters, or a positive judgment cites nothing
+- **THEN** no PASS candidate MUST be produced, nothing MUST be stored, and the control MUST be WARN, naming each invalid excerpt
+- **AND** any rejected short citation MUST be identified as too short
 
 #### Scenario: Negative judgment
 - **WHEN** a model judgment says the evidence does not satisfy the control
