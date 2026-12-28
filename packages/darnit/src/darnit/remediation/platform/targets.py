@@ -33,10 +33,11 @@ from darnit.remediation.platform.model import (
 class ReadError(Exception):
     """A target's current settings could not be read (FR-002)."""
 
-    def __init__(self, error_class: ErrorClass, cause: str) -> None:
+    def __init__(self, error_class: ErrorClass, cause: str, status: int = 0) -> None:
         super().__init__(cause)
         self.error_class = error_class
         self.cause = cause
+        self.status = status
 
     def info(self) -> ErrorInfo:
         return ErrorInfo(error_class=self.error_class, cause=self.cause)
@@ -54,7 +55,8 @@ def _read(endpoint: str, what: str) -> Any:
     body, status, error = gh_api_with_status(endpoint)
     if 200 <= status < 300:
         return body
-    raise ReadError(gh_api_error_class(status, error), f"cannot read {what} ({endpoint}): {error or f'HTTP {status}'}")
+    cause = f"cannot read {what} ({endpoint}): {error or f'HTTP {status}'}"
+    raise ReadError(gh_api_error_class(status, error), cause, status)
 
 
 def _read_mapping(endpoint: str, what: str) -> dict[str, Any]:
@@ -341,6 +343,23 @@ def read_state(target: PlatformTarget) -> ObservedState:
     return ObservedState(target=target, exists=True, fields={"enabled": body["enabled"]})
 
 
+def _read_classic_protection(base: str, branch: str | None, branch_body: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The classic protection of a branch GitHub reports as protected, or None when only a ruleset protects it.
+
+    GitHub sets ``protected`` for a branch that only a ruleset covers too. Its
+    ``protection.enabled`` is then false and the protection endpoint answers
+    404. Without that flag a 404 stays an error: a token without admin access
+    also gets one for a branch that has classic protection.
+    """
+    try:
+        return _read_mapping(f"{base}/branches/{branch}/protection", f"branch protection for {branch}")
+    except ReadError as e:
+        summary = branch_body.get("protection")
+        if e.status == 404 and isinstance(summary, Mapping) and summary.get("enabled") is False:
+            return None
+        raise
+
+
 def _read_branch(target: PlatformTarget) -> ObservedState:
     base = f"/repos/{target.owner}/{target.repo}"
     branch = target.branch
@@ -348,8 +367,8 @@ def _read_branch(target: PlatformTarget) -> ObservedState:
     protected = branch_body.get("protected")
     if not isinstance(protected, bool):
         raise ReadError("evaluation", f"the platform did not report whether branch {branch} is protected")
-    if protected:
-        get = _read_mapping(f"{base}/branches/{branch}/protection", f"branch protection for {branch}")
+    get = _read_classic_protection(base, branch, branch_body) if protected else None
+    if get is not None:
         unknown = _Unknown(strict=False)
         fields = _translate(get, unknown)
         fields["required_signatures"] = _enabled(get.get("required_signatures"), "required_signatures", unknown)
@@ -360,7 +379,7 @@ def _read_branch(target: PlatformTarget) -> ObservedState:
     rules = _read(f"{base}/rules/branches/{branch}", f"active rules for branch {branch}")
     if not isinstance(rules, list):
         raise ReadError("evaluation", f"cannot read active rules for branch {branch}: the response is not a list")
-    return ObservedState(target=target, exists=protected, fields=fields, rules=rules)
+    return ObservedState(target=target, exists=get is not None, fields=fields, rules=rules)
 
 
 # =============================================================================

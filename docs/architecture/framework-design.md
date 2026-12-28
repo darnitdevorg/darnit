@@ -1181,7 +1181,7 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 
 **Branch protection writes**:
 
-1. `GET /repos/{o}/{r}` for the default branch; `GET .../branches/{b}`: a missing branch is ERROR; `protected = false` is the unprotected state; `protected = true` is followed by `GET .../protection`. Active rules come from `GET /repos/{o}/{r}/rules/branches/{b}`.
+1. `GET /repos/{o}/{r}` for the default branch; `GET .../branches/{b}`: a missing branch is ERROR; `protected = false` is the unprotected state; `protected = true` is followed by `GET .../protection`. GitHub also reports `protected = true` for a branch that only a ruleset covers: when the branch response has `protection.enabled = false` and `GET .../protection` answers 404, the branch has no classic protection and is planned as unprotected, with its active rules. Any other failed read of `.../protection` is ERROR. Active rules come from `GET /repos/{o}/{r}/rules/branches/{b}`.
 2. Unprotected: one `PUT .../protection` that sets only the required settings; every other field is sent at its platform default, which equals the current, unprotected state.
 3. Protected: review requirements through `PATCH .../required_pull_request_reviews` with only the fields that must tighten (the approval count is raised to the minimum, never lowered), including when reviews are not yet configured on the protected branch (`PATCH .../required_pull_request_reviews` enables review protection without re-sending the whole protection object; fixes #546), unless another requirement already needs a full `PUT`, in which case reviews fold into that `PUT` so only one write is sent; `enforce_admins` through `POST .../enforce_admins` only when it is off; missing status-check contexts through `POST .../required_status_checks/contexts`, keeping existing `contexts` and `checks`, when status checks are already required. The granular status-checks endpoints answer 404 when status checks are not enabled, so a requirement whose `required_status_checks` is absent from the protection GET, and `prevent_deletion` and `prevent_force_push`, which have no granular endpoint, are applied through one full `PUT` built by translating the current protection into the PUT shape with every existing value preserved and only the required settings added or tightened.
 4. The translator is total over a known field list. A protection response containing a field it does not know makes the step ERROR, "cannot preserve unknown protection setting <field>", and nothing is planned.
@@ -1210,6 +1210,11 @@ A `platform_setting` `require` value can be `${context.<key>}`. It resolves to t
 - **WHEN** the current settings, or an active ruleset, satisfy every requirement on the target
 - **THEN** the change set MUST have no operations and `satisfied_by` MUST be `already` or `ruleset`
 - **AND** nothing MUST be written
+
+#### Scenario: Branch protected only by a ruleset
+- **WHEN** the branch response has `protected = true` and `protection.enabled = false`, and `GET .../protection` answers 404
+- **THEN** the engine MUST plan from no classic protection and the active rules, and MUST NOT report a read error
+- **AND** when the rules satisfy every requirement, `satisfied_by` MUST be `ruleset` and nothing MUST be written
 
 #### Scenario: Current settings cannot be read
 - **WHEN** any read of the target fails

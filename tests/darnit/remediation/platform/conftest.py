@@ -55,12 +55,13 @@ def _repository(default_branch: str = "main", *, private: bool = False) -> dict[
     }
 
 
-def _branch(name: str, *, protected: bool, contexts: list[str] | None = None) -> dict[str, Any]:
+def _branch(name: str, *, protected: bool, contexts: list[str] | None = None, ruleset: bool = False) -> dict[str, Any]:
+    """A branch response. GitHub reports ``protected`` for a branch only a ruleset covers too."""
     contexts = contexts or []
     return {
         "name": name,
         "commit": {"sha": "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d", "url": f"{API}{REPO_PATH}/commits/7fd1a60"},
-        "protected": protected,
+        "protected": protected or ruleset,
         "protection": {
             "enabled": protected,
             "required_status_checks": {
@@ -187,7 +188,9 @@ def _base(
     contexts = (protection or {}).get("required_status_checks", {}).get("contexts", [])
     responses: Responses = {
         REPO_PATH: _ok(_repository(branch, private=private)),
-        f"{REPO_PATH}/branches/{branch}": _ok(_branch(branch, protected=protection is not None, contexts=contexts)),
+        f"{REPO_PATH}/branches/{branch}": _ok(
+            _branch(branch, protected=protection is not None, contexts=contexts, ruleset=bool(rules))
+        ),
         _protection_path(branch): _ok(protection) if protection is not None else _err(404, "Branch not protected"),
         f"{REPO_PATH}/rules/branches/{branch}": _ok(rules or []),
         f"{REPO_PATH}/rulesets": _ok(rulesets or []),
@@ -461,6 +464,7 @@ class SimulatedGitHub(RecordedGhApi):
             self._set(protection_path, _protection_from_put(branch, body, current))
             branch_body = dict(self._get(f"{REPO_PATH}/branches/{branch}"))
             branch_body["protected"] = True
+            branch_body["protection"] = {**branch_body["protection"], "enabled": True}
             self._set(f"{REPO_PATH}/branches/{branch}", branch_body)
             return
         assert current is not None, f"{verb} {path} on an unprotected branch"

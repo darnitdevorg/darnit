@@ -13,6 +13,7 @@ from tests.darnit.remediation.platform.conftest import (
     _base,
     _err,
     _protection,
+    ruleset_only,
     satisfied,
     stricter,
 )
@@ -127,6 +128,47 @@ class TestAlreadySatisfied:
         body = change_set.operations[0].body
         assert body["required_pull_request_reviews"] is None, "a requirement the ruleset satisfies is not duplicated"
         assert any("ruleset" in note for note in change_set.impact_notes)
+
+
+@pytest.mark.unit
+class TestRulesetOnlyBranch:
+    """GitHub reports ``protected: true`` with ``protection.enabled: false`` when only a ruleset covers the branch."""
+
+    def test_missing_requirement_is_applied_alongside_the_ruleset(self, simulated_gh) -> None:
+        gh = simulated_gh("ruleset_only")
+        assert ruleset_only()[f"{REPO_PATH}/branches/main"]["body"]["protected"] is True
+
+        [result] = apply(
+            REPOSITORY,
+            [bp(prevent_force_push=True)],
+            policy=ResolvedPolicy(settings=RemediationSettings(platform="auto")),
+        )
+
+        assert result.kind == "applied", result.error
+        assert [(w.method, w.endpoint) for w in gh.writes] == [("PUT", PROTECTION)]
+        assert gh.protection()["allow_force_pushes"] == {"enabled": False}
+
+    def test_unreadable_classic_protection_is_still_an_error(self, gh_platform) -> None:
+        """Without admin access GitHub answers 404 for a branch that has classic protection."""
+        responses = satisfied()
+        responses[PROTECTION] = _err(404, "Not Found")
+        gh = gh_platform(responses)
+
+        result = only(plan(REPOSITORY, BASELINE))
+
+        assert result.change_set is None
+        assert "404" in result.error.cause
+        assert gh.writes == []
+
+    def test_failed_protection_read_is_still_an_error(self, gh_platform) -> None:
+        responses = ruleset_only()
+        responses[PROTECTION] = _err(502, "Bad Gateway")
+        gh_platform(responses)
+
+        result = only(plan(REPOSITORY, BASELINE))
+
+        assert result.change_set is None
+        assert result.error.error_class == "unavailable"
 
 
 @pytest.mark.unit
