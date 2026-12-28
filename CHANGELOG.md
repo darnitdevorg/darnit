@@ -1373,3 +1373,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > and SARIF-from-TOML invariants only -- the openspec-specific "Spec Exists"
 > and "Docs Freshness" checks have been removed. See the feature documents
 > under `specs/016-openspec-migration/` for the full migration record.
+
