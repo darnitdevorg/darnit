@@ -1062,190 +1062,191 @@ def run_sieve_audit(
     stores_bundle = resolve_stores(stores_config, repo_path=Path(local_path))
     execution_context.stores = stores_bundle
 
-    from darnit.config.context_storage import framework_definitions
+    try:
+        from darnit.config.context_storage import framework_definitions
 
-    definitions = framework_definitions(framework) if framework is not None else None
-    # Resolve auto-detectable keys used by selected verification steps.
-    detect_keys = {
-        key
-        for spec in all_controls
-        for step in spec.metadata.get("handler_invocations", [])
-        for key in (step.when or {})
-        if definitions and key in definitions and definitions[key].auto_detect and definitions[key].detect
-    }
-    resolved_context = _resolve_audit_context(
-        local_path,
-        target=target,
-        operator=operator,
-        definitions=definitions,
-        owner=owner,
-        repo=repo,
-        detect_keys=detect_keys,
-    )
-    usable_project = resolved_context.usable() if resolved_context is not None else {}
-    project_context, detected_context, repository_values = _applicability_context(
-        local_path,
-        owner,
-        stores_bundle.project,
-        target=target,
-        operator=operator,
-        definitions=definitions,
-        resolved=resolved_context,
-    )
-
-    if project_context:
-        logger.info("Project context for when-clause evaluation: %s", project_context)
-
-    from darnit.trust.decision import decide_trust
-    from darnit.trust.judgments import apply_stored_judgment, load_judgment_records
-
-    trust = decide_trust(target, operator, local_path)
-
-    # Feature 041: PASS candidates and their confirmations, stored operator-side
-    # under the repository identity the operator (or CI metadata) named.
-    identity = trust.repository
-    judgment_repository = identity.canonical if identity is not None and identity.trusted_eligible else None
-    stored_candidates, candidate_confirmations = load_judgment_records(judgment_repository, checkout=local_path)
-
-    # Feature 040: not-applicable claims -- explicit ones and context values
-    # read from the repository that make a control not applicable -- count
-    # only when honored (trusted, reasoned, uncontradicted, or confirmed).
-    assessments: dict[str, Any] = {}
-    if evaluate_claims:
-        assessments = _assess_assertions(
+        definitions = framework_definitions(framework) if framework is not None else None
+        # Resolve auto-detectable keys used by selected verification steps.
+        detect_keys = {
+            key
+            for spec in all_controls
+            for step in spec.metadata.get("handler_invocations", [])
+            for key in (step.when or {})
+            if definitions and key in definitions and definitions[key].auto_detect and definitions[key].detect
+        }
+        resolved_context = _resolve_audit_context(
             local_path,
-            all_controls,
-            known_control_ids,
-            framework,
-            trust,
-            owner,
-            repo,
-            project_context,
-            detected_context,
-            repository_values,
-            operator,
-        )
-
-    from darnit.sieve.models import SieveResult
-    from darnit.trust.assertions import neutral_context
-
-    # Feature 040: a value read from the repository excludes a control or a
-    # step only when an honored claim backs it (framework-design 5.1.1).
-    unhonored_neutral = (
-        neutral_context(repository_values, project_context, detected_context, repository_values)
-        if repository_values
-        else None
-    )
-
-    # Run sieve verification for each control
-    for spec in all_controls:
-        control_id = spec.control_id
-        assessment = assessments.get(control_id)
-        honored = assessment is not None and assessment.outcome == "honored"
-        when_clause = spec.metadata.get("when")
-
-        if honored and assessment.assertion.origin == "explicit_claim":
-            result_dict = SieveResult(
-                control_id=control_id,
-                status="N/A",
-                message=f"Not applicable (asserted by {assessment.assertion.asserted_by})",
-                level=spec.level,
-                source="assertion",
-                authority="asserted",
-            ).to_legacy_dict()
-            if when_clause:
-                result_dict["when"] = when_clause
-            result_dict["assertion"] = assessment.report()
-            all_results.append(result_dict)
-            continue
-
-        # Create check context
-        context = CheckContext(
+            target=target,
+            operator=operator,
+            definitions=definitions,
             owner=owner,
             repo=repo,
-            local_path=local_path,
-            default_branch=default_branch,
-            control_id=control_id,
-            control_metadata={
-                "name": spec.name,
-                "description": spec.description,
-                "full": spec.metadata.get("full", ""),
-            },
-            locator_config=spec.locator_config,
-            project_context=dict(project_context),
-            usable_project=dict(usable_project),
-            neutral_context=None if honored or unhonored_neutral is None else dict(unhonored_neutral),
-            execution_context=execution_context,
+            detect_keys=detect_keys,
+        )
+        usable_project = resolved_context.usable() if resolved_context is not None else {}
+        project_context, detected_context, repository_values = _applicability_context(
+            local_path,
+            owner,
+            stores_bundle.project,
+            target=target,
+            operator=operator,
+            definitions=definitions,
+            resolved=resolved_context,
         )
 
-        # Run sieve verification
-        sieve_result = orchestrator.verify(spec, context)
-        stored_result = apply_stored_judgment(
-            sieve_result,
-            judgment_repository,
-            candidates=stored_candidates,
-            confirmations=candidate_confirmations,
-        )
-        if stored_result is not sieve_result:
-            sieve_result = stored_result
-            orchestrator.record_result(sieve_result)
+        if project_context:
+            logger.info("Project context for when-clause evaluation: %s", project_context)
 
-        # Convert to legacy dict format
-        result_dict = sieve_result.to_legacy_dict()
+        from darnit.trust.decision import decide_trust
+        from darnit.trust.judgments import apply_stored_judgment, load_judgment_records
 
-        # Attach when clause metadata so the formatter can hint about
-        # controls that may become N/A once project context is confirmed.
-        if when_clause:
-            result_dict["when"] = when_clause
+        trust = decide_trust(target, operator, local_path)
 
-        if assessment is not None:
-            if honored and result_dict.get("status") == "N/A":
-                result_dict["authority"] = "asserted"
-            result_dict["assertion"] = assessment.report()
+        # Feature 041: PASS candidates and their confirmations, stored operator-side
+        # under the repository identity the operator (or CI metadata) named.
+        identity = trust.repository
+        judgment_repository = identity.canonical if identity is not None and identity.trusted_eligible else None
+        stored_candidates, candidate_confirmations = load_judgment_records(judgment_repository, checkout=local_path)
 
-        all_results.append(result_dict)
-
-    summary = summarize_results(all_results)
-
-    # Write results to cache so remediate can skip re-running the audit.
-    # Feature 035: route through stores_bundle.cache so [stores.cache] TOML
-    # config actually redirects the on-disk location. Pick the cache_key
-    # by whether the operator configured a store: default store's root
-    # already encodes repo identity (uses fixed "audit-cache"); configured
-    # store's root is operator-picked and may be shared across repos, so
-    # the key must encode repo identity.
-    # Issue #542: only an unfiltered audit is cached. A subset stored here
-    # would be read back by remediation as if it were the full audit.
-    cache_filtered = _is_filtered(tags, controls, cache_filtered)
-    cache_key = audit_cache_key(local_path, stores_config)
-
-    from darnit.core.audit_cache import write_audit_cache
-
-    # write_audit_cache is best-effort per FR-007 -- it swallows and logs
-    # internally. The enclosing try/except is defensive belt-and-braces
-    # against any unexpected exception path (e.g. TypeError from a
-    # future signature change).
-    if write_cache and not cache_filtered:
-        try:
-            write_audit_cache(
+        # Feature 040: not-applicable claims -- explicit ones and context values
+        # read from the repository that make a control not applicable -- count
+        # only when honored (trusted, reasoned, uncontradicted, or confirmed).
+        assessments: dict[str, Any] = {}
+        if evaluate_claims:
+            assessments = _assess_assertions(
                 local_path,
-                all_results,
-                summary,
-                level,
-                resolved_fw or "",
-                target=target,
-                store=stores_bundle.cache,
-                cache_key=cache_key,
+                all_controls,
+                known_control_ids,
+                framework,
+                trust,
+                owner,
+                repo,
+                project_context,
+                detected_context,
+                repository_values,
+                operator,
             )
-        except Exception as exc:
-            logger.warning("Failed to write audit cache (non-fatal): %s", exc)
 
-    # Feature 033: release backend resources at audit-boundary teardown.
-    # close() implementations are required to be idempotent (FR-019); any
-    # per-store failure is logged and swallowed by close_all() itself.
-    stores_bundle.close_all()
+        from darnit.sieve.models import SieveResult
+        from darnit.trust.assertions import neutral_context
 
-    return all_results, summary
+        # Feature 040: a value read from the repository excludes a control or a
+        # step only when an honored claim backs it (framework-design 5.1.1).
+        unhonored_neutral = (
+            neutral_context(repository_values, project_context, detected_context, repository_values)
+            if repository_values
+            else None
+        )
+
+        # Run sieve verification for each control
+        for spec in all_controls:
+            control_id = spec.control_id
+            assessment = assessments.get(control_id)
+            honored = assessment is not None and assessment.outcome == "honored"
+            when_clause = spec.metadata.get("when")
+
+            if honored and assessment.assertion.origin == "explicit_claim":
+                result_dict = SieveResult(
+                    control_id=control_id,
+                    status="N/A",
+                    message=f"Not applicable (asserted by {assessment.assertion.asserted_by})",
+                    level=spec.level,
+                    source="assertion",
+                    authority="asserted",
+                ).to_legacy_dict()
+                if when_clause:
+                    result_dict["when"] = when_clause
+                result_dict["assertion"] = assessment.report()
+                all_results.append(result_dict)
+                continue
+
+            # Create check context
+            context = CheckContext(
+                owner=owner,
+                repo=repo,
+                local_path=local_path,
+                default_branch=default_branch,
+                control_id=control_id,
+                control_metadata={
+                    "name": spec.name,
+                    "description": spec.description,
+                    "full": spec.metadata.get("full", ""),
+                },
+                locator_config=spec.locator_config,
+                project_context=dict(project_context),
+                usable_project=dict(usable_project),
+                neutral_context=None if honored or unhonored_neutral is None else dict(unhonored_neutral),
+                execution_context=execution_context,
+            )
+
+            # Run sieve verification
+            sieve_result = orchestrator.verify(spec, context)
+            stored_result = apply_stored_judgment(
+                sieve_result,
+                judgment_repository,
+                candidates=stored_candidates,
+                confirmations=candidate_confirmations,
+            )
+            if stored_result is not sieve_result:
+                sieve_result = stored_result
+                orchestrator.record_result(sieve_result)
+
+            # Convert to legacy dict format
+            result_dict = sieve_result.to_legacy_dict()
+
+            # Attach when clause metadata so the formatter can hint about
+            # controls that may become N/A once project context is confirmed.
+            if when_clause:
+                result_dict["when"] = when_clause
+
+            if assessment is not None:
+                if honored and result_dict.get("status") == "N/A":
+                    result_dict["authority"] = "asserted"
+                result_dict["assertion"] = assessment.report()
+
+            all_results.append(result_dict)
+
+        summary = summarize_results(all_results)
+
+        # Write results to cache so remediate can skip re-running the audit.
+        # Feature 035: route through stores_bundle.cache so [stores.cache] TOML
+        # config actually redirects the on-disk location. Pick the cache_key
+        # by whether the operator configured a store: default store's root
+        # already encodes repo identity (uses fixed "audit-cache"); configured
+        # store's root is operator-picked and may be shared across repos, so
+        # the key must encode repo identity.
+        # Issue #542: only an unfiltered audit is cached. A subset stored here
+        # would be read back by remediation as if it were the full audit.
+        cache_filtered = _is_filtered(tags, controls, cache_filtered)
+        cache_key = audit_cache_key(local_path, stores_config)
+
+        from darnit.core.audit_cache import write_audit_cache
+
+        # write_audit_cache is best-effort per FR-007 -- it swallows and logs
+        # internally. The enclosing try/except is defensive belt-and-braces
+        # against any unexpected exception path (e.g. TypeError from a
+        # future signature change).
+        if write_cache and not cache_filtered:
+            try:
+                write_audit_cache(
+                    local_path,
+                    all_results,
+                    summary,
+                    level,
+                    resolved_fw or "",
+                    target=target,
+                    store=stores_bundle.cache,
+                    cache_key=cache_key,
+                )
+            except Exception as exc:
+                logger.warning("Failed to write audit cache (non-fatal): %s", exc)
+
+        return all_results, summary
+    finally:
+        # Release per-audit resources on success and failure. Both cleanup
+        # methods log backend failures without replacing the audit's outcome.
+        orchestrator.reset_caches()
+        stores_bundle.close_all()
 
 
 def calculate_compliance(results: list[dict[str, Any]], level: int = 3) -> dict[int, bool]:

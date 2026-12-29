@@ -2109,6 +2109,12 @@ Audit entry points that read `origin/HEAD` from a local checkout pass the full d
 - **THEN** it MUST delegate to `run_sieve_audit()` for the sieve execution
 - **AND** it MAY add implementation-specific pre-processing (config loading, tag filtering) and post-processing (attestation, custom formatting)
 
+#### Requirement: Per-audit resource cleanup
+- **WHEN** `run_sieve_audit()` returns or raises after acquiring per-audit resources
+- **THEN** it MUST tear down its MCP sessions and stop the pool's background loop
+- **AND** it MUST close the stores it constructed, including on context-resolution or verification failure
+- **AND** a backend cleanup failure MUST be logged without replacing the audit's results or original exception
+
 ### 10.2 No Duplicate Utility Functions
 
 A given function signature and purpose MUST NOT appear more than once within the `darnit` framework package. When a utility function is needed in multiple modules, it SHALL be defined in one canonical location and imported elsewhere.
