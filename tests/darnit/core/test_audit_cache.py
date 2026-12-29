@@ -243,7 +243,7 @@ class TestStalenessDetection:
         policy_file = temp_git_repo / "README.md"
         policy_file.write_text("policy present\n")
         subprocess.run(
-            ["git", "config", "diff.policy.textconv", 'python -c "print(\'same\')"'],
+            ["git", "config", "diff.policy.textconv", "python -c \"print('same')\""],
             cwd=temp_git_repo,
             capture_output=True,
             check=True,
