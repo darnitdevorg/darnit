@@ -6,7 +6,12 @@ import os
 import subprocess
 from pathlib import Path
 
-from darnit.core.audit_cache import _is_working_tree_dirty, invalidate_audit_cache, read_audit_cache
+from darnit.core.audit_cache import (
+    _get_working_tree_fingerprint,
+    _is_working_tree_dirty,
+    invalidate_audit_cache,
+    read_audit_cache,
+)
 from darnit.core.executables import program_argv
 from darnit.tools.audit import _full_audit_cache_location
 
@@ -93,6 +98,7 @@ def retain_question_audit(local_path: str, target: str, cached: dict, changed_ke
     retained = {
         **cached,
         "commit_dirty": _is_working_tree_dirty(local_path),
+        "working_tree_fingerprint": _get_working_tree_fingerprint(local_path),
         "checkout_digest": checkout_digest(local_path),
         "confirmation_digest": confirmation_digest(local_path, target),
         "results": [result for result in cached["results"] if result["id"] not in affected],
