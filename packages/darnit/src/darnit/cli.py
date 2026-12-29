@@ -599,20 +599,25 @@ def cmd_plan(args: argparse.Namespace) -> int:
     if repo_path is None:
         return 1
 
+    operator_config = _load_operator_config(args, repo_path)
+    if operator_config is None:
+        return 1
+    operator = operator_config.config
+
     # Load configuration
     try:
         if args.framework:
             framework_path = Path(args.framework)
             if framework_path.exists():
                 refuse_framework_inside_checkout(framework_path, repo_path)
-                config = load_effective_config(framework_path)
+                config = load_effective_config(framework_path, operator=operator)
             elif is_framework_path_like(args.framework):
                 logger.error(f"Framework file not found: {framework_path}")
                 return 1
             else:
-                config = load_effective_config_by_name(args.framework)
+                config = load_effective_config_by_name(args.framework, operator=operator)
         else:
-            config = load_effective_config_auto()
+            config = load_effective_config_auto(operator=operator)
     except (ValueError, FileNotFoundError, CompositionError) as e:
         logger.error(f"Failed to load framework: {e}")
         return 1
@@ -2096,6 +2101,7 @@ def create_parser() -> argparse.ArgumentParser:
         default=".",
         help="Path to repository",
     )
+    _add_operator_config_args(plan_parser)
     plan_parser.add_argument(
         "-f", "--framework",
         help="Framework to use",
