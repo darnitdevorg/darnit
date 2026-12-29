@@ -227,3 +227,19 @@ def test_sarif_pending_is_not_a_warning_alert():
     )
     results = generate_sarif_audit(audit)["runs"][0]["results"]
     assert [(r["ruleId"], r["level"]) for r in results] == [("OSPS-RE-01.02", "warning")]
+
+
+def test_sarif_all_pending_has_empty_results():
+    audit = AuditResult(
+        owner="test-owner",
+        repo="test-repo",
+        local_path="/tmp/test",
+        level=1,
+        default_branch="main",
+        all_results=[
+            {"id": "OSPS-AC-01.01", "status": "PENDING", "details": "awaiting judgment", "level": 1},
+        ],
+    )
+    doc = generate_sarif_audit(audit)
+    assert doc["version"] == "2.1.0"
+    assert doc["runs"][0]["results"] == []
