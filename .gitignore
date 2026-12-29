@@ -45,6 +45,9 @@ project.toml
 baseline-test-repo/
 .doc-cache/
 
+# Local Git worktrees
+/.worktrees/
+
 .darnit/
 
 # Feature 028: Tier 2 parity check writes skill-invocation transcripts here.
