@@ -243,6 +243,25 @@ class TestHandlerOnRealGit:
         result = gittuf_commits_signed_handler({}, _ctx(_repo(tmp_path, unsigned_commits=0)))
 
         assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.message == "No commits found to check"
+
+    def test_non_git_directory_cannot_read_git_log(self, tmp_path: Path) -> None:
+        not_a_repo = tmp_path / "not-a-repository"
+        not_a_repo.mkdir()
+
+        result = gittuf_commits_signed_handler({}, _ctx(not_a_repo))
+
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.message == "Could not read git log"
+
+    def test_corrupt_branch_ref_cannot_read_git_log(self, tmp_path: Path) -> None:
+        repo = _repo(tmp_path, unsigned_commits=0)
+        (repo / ".git" / "refs" / "heads" / "main").write_text("not-a-valid-object-id\n")
+
+        result = gittuf_commits_signed_handler({}, _ctx(repo))
+
+        assert result.status == HandlerResultStatus.INCONCLUSIVE
+        assert result.message == "Could not read git log"
 
     @pytest.mark.parametrize("status", ["B", "R", "Y", "X"])
     def test_bad_revoked_or_expired_fails(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str) -> None:
