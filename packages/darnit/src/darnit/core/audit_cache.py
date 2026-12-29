@@ -24,9 +24,9 @@ Two call forms:
   identity) or ``sha256(abspath(repo))[:16]`` for a configured store
   (root is operator-picked, key must encode repo identity).
 
-Staleness is tracked via TTL, git HEAD commit hash, and working-tree
-dirty state -- all in this wrapper, not in the store. The store is a
-plain KV over dict envelopes.
+Staleness is tracked via TTL, git HEAD commit hash, working-tree dirty state,
+and a working-tree fingerprint -- all in this wrapper, not in the store. The
+store is a plain KV over dict envelopes.
 
 Public API::
 
@@ -40,6 +40,8 @@ Public API::
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -55,7 +57,7 @@ if TYPE_CHECKING:
 logger = get_logger("core.audit_cache")
 
 CACHE_FILENAME = "audit-cache.json"
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 # Invalidation via write-expired-envelope (feature 035 clarify Q3).
 # The AuditCacheStore Protocol has no delete(key) method; instead,
@@ -66,6 +68,7 @@ _EXPIRED_ENVELOPE: dict[str, Any] = {
     "timestamp": "1970-01-01T00:00:00+00:00",
     "commit": None,
     "commit_dirty": False,
+    "working_tree_fingerprint": None,
     "level": 0,
     "framework": "",
     "target": None,
@@ -141,6 +144,83 @@ def _is_working_tree_dirty(local_path: str) -> bool | None:
     return None
 
 
+def _get_working_tree_fingerprint(local_path: str) -> str | None:
+    """Hash tracked changes and non-ignored untracked file contents.
+
+    Dirty submodules cannot be fingerprinted reliably from the superproject's
+    diff, so return None rather than allowing a cache hit for them.
+    """
+    try:
+        status = subprocess.run(
+            program_argv(
+                ["git", "status", "--porcelain=v2", "--ignore-submodules=none", "-z"],
+                local_path,
+            ),
+            cwd=local_path,
+            capture_output=True,
+            timeout=10,
+        )
+        if status.returncode != 0:
+            return None
+        for record in status.stdout.split(b"\0"):
+            fields = record.split(b" ", 3)
+            if fields[0] in {b"1", b"2", b"u"} and len(fields) > 2 and fields[2].startswith(b"S"):
+                return None
+
+        diff = subprocess.run(
+            program_argv(
+                ["git", "diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"],
+                local_path,
+            ),
+            cwd=local_path,
+            capture_output=True,
+            timeout=10,
+        )
+        if diff.returncode != 0:
+            return None
+
+        untracked = subprocess.run(
+            program_argv(["git", "ls-files", "--others", "--exclude-standard", "-z"], local_path),
+            cwd=local_path,
+            capture_output=True,
+            timeout=10,
+        )
+        if untracked.returncode != 0:
+            return None
+    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
+        return None
+
+    digest = hashlib.sha256()
+    digest.update(len(diff.stdout).to_bytes(8, "big"))
+    digest.update(diff.stdout)
+    for raw_path in untracked.stdout.split(b"\0"):
+        if not raw_path:
+            continue
+        try:
+            path = Path(local_path) / os.fsdecode(raw_path)
+            digest.update(len(raw_path).to_bytes(8, "big"))
+            digest.update(raw_path)
+            file_stat = path.lstat()
+            digest.update(stat.S_IMODE(file_stat.st_mode).to_bytes(4, "big"))
+            if stat.S_ISLNK(file_stat.st_mode):
+                digest.update(b"symlink\0")
+                target = os.fsencode(os.readlink(path))
+                digest.update(len(target).to_bytes(8, "big"))
+                digest.update(target)
+            elif stat.S_ISREG(file_stat.st_mode):
+                digest.update(b"file\0")
+                digest.update(file_stat.st_size.to_bytes(8, "big"))
+                with path.open("rb") as file:
+                    for chunk in iter(lambda: file.read(64 * 1024), b""):
+                        digest.update(chunk)
+            else:
+                return None
+        except OSError:
+            return None
+
+    return digest.hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # Internal store selection
 # ---------------------------------------------------------------------------
@@ -192,9 +272,9 @@ def write_audit_cache(
     """Write audit results to the cache via the given (or default) store.
 
     Composes the cache envelope (version, timestamp, commit, commit_dirty,
-    level, framework, target, results, summary) and hands it to
-    ``store.write(cache_key, envelope)``. Failures are logged at warning
-    level and swallowed -- per feature 035 FR-007, cache-write failure
+    working_tree_fingerprint, level, framework, target, results, summary)
+    and hands it to ``store.write(cache_key, envelope)``. Failures are logged
+    at warning level and swallowed -- per feature 035 FR-007, cache-write failure
     MUST NOT propagate to the audit's exit code. An unknown working-tree
     state is recorded as None, making the entry unusable on subsequent reads.
 
@@ -224,6 +304,7 @@ def write_audit_cache(
         "timestamp": datetime.now(UTC).isoformat(),
         "commit": _get_head_commit(local_path),
         "commit_dirty": _is_working_tree_dirty(local_path),
+        "working_tree_fingerprint": _get_working_tree_fingerprint(local_path),
         "level": level,
         "framework": framework,
         "target": target,
@@ -256,12 +337,13 @@ def read_audit_cache(
     Returns the full cache envelope (including ``results`` and
     ``summary``) when the cache exists, has a supported version, is
     within the TTL, matches expected scope (framework, level, target),
-    and its git commit + dirty state match the current repository state.
+    and its git commit + working-tree fingerprint match the current repository
+    state.
 
     Returns ``None`` on any mismatch, missing file, or corruption --
     callers should fall back to running a fresh audit. Never raises.
 
-    Staleness enforcement (TTL / commit / dirty) lives here, NOT in the
+    Staleness enforcement (TTL / commit / working tree) lives here, NOT in the
     store; the store is a plain KV.
     """
     store, cache_key = _resolve_store_and_key(local_path, store, cache_key)
@@ -364,6 +446,16 @@ def read_audit_cache(
             cached_dirty,
             current_dirty,
         )
+        return None
+
+    cached_fingerprint = data.get("working_tree_fingerprint")
+    current_fingerprint = _get_working_tree_fingerprint(local_path)
+    if (
+        not isinstance(cached_fingerprint, str)
+        or current_fingerprint is None
+        or cached_fingerprint != current_fingerprint
+    ):
+        logger.debug("Audit cache stale: working-tree fingerprint changed or unknown")
         return None
 
     logger.debug("Audit cache hit (commit=%s, dirty=%s)", cached_commit, cached_dirty)

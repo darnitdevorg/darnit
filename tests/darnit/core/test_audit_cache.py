@@ -14,6 +14,7 @@ from darnit.core.audit_cache import (
     CACHE_VERSION,
     _get_cache_dir,
     _get_head_commit,
+    _get_working_tree_fingerprint,
     _is_working_tree_dirty,
     invalidate_audit_cache,
     read_audit_cache,
@@ -142,6 +143,7 @@ class TestWriteReadRoundTrip:
             "timestamp",
             "commit",
             "commit_dirty",
+            "working_tree_fingerprint",
             "level",
             "framework",
             "target",
@@ -199,6 +201,131 @@ class TestStalenessDetection:
         )
 
         # Cache is stale: both commit AND dirty state changed
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_stale_when_already_dirty_file_changes(
+        self,
+        temp_git_repo: Path,
+        sample_results,
+        sample_summary,
+    ):
+        policy_file = temp_git_repo / "README.md"
+        policy_file.write_text("policy present\n")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        policy_file.write_text("")
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_stale_when_already_dirty_untracked_file_changes(
+        self,
+        temp_git_repo: Path,
+        sample_results,
+        sample_summary,
+    ):
+        policy_file = temp_git_repo / "new-policy.txt"
+        policy_file.write_text("policy present\n")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        policy_file.write_text("")
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_textconv_cannot_hide_tracked_file_changes(
+        self,
+        temp_git_repo: Path,
+        sample_results,
+        sample_summary,
+    ):
+        policy_file = temp_git_repo / "README.md"
+        policy_file.write_text("policy present\n")
+        subprocess.run(
+            ["git", "config", "diff.policy.textconv", 'python -c "print(\'same\')"'],
+            cwd=temp_git_repo,
+            capture_output=True,
+            check=True,
+        )
+        (temp_git_repo / ".gitattributes").write_text("README.md diff=policy\n")
+
+        converted_diff = subprocess.run(
+            ["git", "diff", "--binary", "--no-ext-diff", "HEAD"],
+            cwd=temp_git_repo,
+            capture_output=True,
+            check=True,
+        )
+        assert converted_diff.stdout == b""
+
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        policy_file.write_text("")
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
+    def test_dirty_submodule_never_reuses_cache(
+        self,
+        temp_git_repo: Path,
+        tmp_path: Path,
+        sample_results,
+        sample_summary,
+    ):
+        submodule_repo = tmp_path / "submodule-source"
+        submodule_repo.mkdir()
+        subprocess.run(["git", "init"], cwd=submodule_repo, capture_output=True, check=True)
+        subprocess.run(
+            ["git", "config", "user.email", "test@example.com"],
+            cwd=submodule_repo,
+            capture_output=True,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "Test User"],
+            cwd=submodule_repo,
+            capture_output=True,
+            check=True,
+        )
+        submodule_policy = submodule_repo / "policy.txt"
+        submodule_policy.write_text("initial policy\n")
+        subprocess.run(["git", "add", "."], cwd=submodule_repo, capture_output=True, check=True)
+        subprocess.run(
+            ["git", "commit", "-m", "initial submodule commit"],
+            cwd=submodule_repo,
+            capture_output=True,
+            check=True,
+        )
+
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                str(submodule_repo),
+                "vendor/policy",
+            ],
+            cwd=temp_git_repo,
+            capture_output=True,
+            check=True,
+        )
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, capture_output=True, check=True)
+        subprocess.run(
+            ["git", "commit", "-m", "add policy submodule"],
+            cwd=temp_git_repo,
+            capture_output=True,
+            check=True,
+        )
+
+        checked_out_policy = temp_git_repo / "vendor" / "policy" / "policy.txt"
+        checked_out_policy.write_text("first dirty version\n")
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert _get_working_tree_fingerprint(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+        checked_out_policy.write_text("second dirty version\n")
         assert read_audit_cache(str(temp_git_repo)) is None
 
     @pytest.mark.unit

@@ -47,15 +47,13 @@ The cache reader checks these conditions in order:
 | Scope | The requested framework, level, or repository trust target differs. |
 | TTL | The timestamp is missing or invalid, or the entry has expired. |
 | Git commit | HEAD changed, or the entry has no commit. |
-| Working tree | The checkout changed between clean and dirty, or the saved or current state is unknown because Git could not determine it. |
+| Working tree | The checkout changed between clean and dirty, tracked or non-ignored untracked contents changed, a submodule is dirty, or Git could not determine the state. |
 
-For example, a new commit or a clean checkout becoming dirty makes the cache
-stale. A level-1 audit cannot supply cached results for level-3 remediation.
-
-The working-tree check compares a boolean, not file contents. Editing an
-already-dirty checkout does not by itself invalidate the cache. Changes to
-GitHub settings or credentials may also leave it usable. Run a fresh full
-audit after such changes.
+For example, a new commit, a clean checkout becoming dirty, or a change to
+tracked or non-ignored untracked files makes the cache stale. A level-1 audit
+cannot supply cached results for level-3 remediation. Changes to GitHub settings
+or credentials may also leave the cache usable. Run a fresh full audit after
+such changes.
 
 ## TTL and configuration
 
