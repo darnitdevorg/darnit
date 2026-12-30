@@ -118,6 +118,35 @@ def test_config_show_missing_explicit_path_fails(tmp_path: Path, caplog) -> None
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("command", "expected_exit_code"),
+    [
+        ("config_show", 1),
+        ("audit", 1),
+        ("run", 1),
+        ("harness", 2),
+        ("serve", 1),
+    ],
+)
+def test_operator_config_directory_is_reported_as_directory(
+    tmp_path: Path, caplog, command: str, expected_exit_code: int
+) -> None:
+    config_directory = tmp_path / "config-directory"
+    config_directory.mkdir()
+    if command == "config_show":
+        argv = ["config", "show", "--operator-config", str(config_directory)]
+    elif command == "serve":
+        argv = ["serve", "--operator-config", str(config_directory)]
+    else:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        argv = [command, str(repo), "--operator-config", str(config_directory)]
+
+    assert cli_main(argv) == expected_exit_code
+    assert any("is a directory, not a file" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
 def test_invalid_operator_config_stops_the_audit(tmp_path: Path, caplog) -> None:
     cfg = _write(tmp_path / "op.toml", "schema_version = 1\n[plugins]\nunknown = true\n")
     repo = tmp_path / "repo"

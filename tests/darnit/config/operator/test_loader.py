@@ -63,6 +63,15 @@ def test_missing_explicit_path_is_an_error(config_home: Path, tmp_path: Path) ->
 
 
 @pytest.mark.unit
+def test_explicit_directory_path_is_an_error(config_home: Path, tmp_path: Path) -> None:
+    directory = tmp_path / "config-directory"
+    directory.mkdir()
+
+    with pytest.raises(OperatorConfigError, match="is a directory, not a file"):
+        load_operator_config(directory)
+
+
+@pytest.mark.unit
 def test_validation_error_names_file_and_dotted_key(config_home: Path) -> None:
     path = _write(config_home / "config.toml", 'schema_version = 1\n[trust]\nrepo = ["x"]\n')
     with pytest.raises(OperatorConfigError) as exc:

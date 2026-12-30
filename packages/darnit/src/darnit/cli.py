@@ -1875,6 +1875,10 @@ def cmd_config_trust(args: argparse.Namespace) -> int:
     )
 
     path = Path(args.operator_config).expanduser() if args.operator_config else default_config_path()
+    if path.is_dir():
+        logger.error(f"Operator configuration is a directory, not a file: {path}")
+        return 1
+
     try:
         if args.trust_command == "list":
             for entry in list_trusted_repos(path):
