@@ -1651,6 +1651,7 @@ discover = [
     "license", "license.md", "license.txt",
     "licence", "licence.md", "licence.txt",
     "copying", "copying.md", "copying.txt",
+    "LICENSE-MIT", "LICENSE-APACHE", "MIT-LICENSE",
 ]
 kind = "file"
 
@@ -1838,6 +1839,7 @@ discover = [
     "license", "license.md", "license.txt",
     "licence", "licence.md", "licence.txt",
     "copying", "copying.md", "copying.txt",
+    "LICENSE-MIT", "LICENSE-APACHE", "MIT-LICENSE",
 ]
 kind = "file"
 
