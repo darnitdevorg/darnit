@@ -243,5 +243,5 @@ def test_every_page_carries_the_judgment_procedure(tmp_path: Path) -> None:
     for page in pages:
         text = "\n".join(page["procedure"])
         assert "submit_judgment(" in text
-        assert f'owner="{OWNER}", repo="{REPO}", local_path="{checkout}"' in text
+        assert f'owner="{OWNER}", repo="{REPO}", local_path={json.dumps(str(checkout))}' in text
         assert "get_judgment_requests(" in text
