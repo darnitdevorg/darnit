@@ -63,6 +63,8 @@ async def builtin_audit(
     from darnit.tools.audit import (
         audit_report_metadata,
         calculate_compliance,
+        count_controls_per_level,
+        describe_audit_filter,
         format_results_markdown,
         format_results_sarif,
         framework_metadata,
@@ -169,7 +171,9 @@ async def builtin_audit(
 
     audited_levels = sorted({r.get("level") for r in results if r.get("level") in (1, 2, 3)})
     audit_level = audited_levels[-1] if audited_levels else level
-    compliance = calculate_compliance(results, audit_level)
+    # Issue #981: a tag-filtered audit assesses no level.
+    audit_filter = describe_audit_filter(tags_list)
+    compliance = calculate_compliance(results, audit_level, filtered=audit_filter is not None)
     if audited_levels:
         compliance = {lvl: v for lvl, v in compliance.items() if lvl in audited_levels}
 
@@ -202,6 +206,8 @@ async def builtin_audit(
         framework_info=framework_info,
         audit_metadata=metadata,
         target=target,
+        audit_filter=audit_filter,
+        controls_per_level=count_controls_per_level(all_controls),
     )
 
 
