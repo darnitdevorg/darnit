@@ -14,7 +14,10 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from concurrent.futures import Future
+from contextvars import copy_context
 from dataclasses import dataclass, field
+from threading import Thread
 from typing import TYPE_CHECKING, Any
 
 from darnit.core.llm_step import (
@@ -1134,13 +1137,24 @@ class HarnessRun:
         Bounded by ``total_run_timeout_s`` at the call site. Interactive
         collect is intentionally NOT in here -- see `run()` docstring.
         """
-        # Initial audit. run_sieve_audit is synchronous and calls out to gh/git
-        # shell handlers that can block for arbitrary time on a bad repo.
-        # Run it in a worker thread so `asyncio.wait_for(total_run_timeout_s)`
-        # around _run_audit_and_llm can actually preempt a stuck audit.
-        results, owner, repo, default_branch = await asyncio.to_thread(
-            self._initial_audit,
-        )
+        # asyncio.run() joins default-executor workers on shutdown, so using
+        # to_thread here would keep the CLI alive after a timeout. A daemon
+        # worker preserves the deadline without joining a blocked audit.
+        context = copy_context()
+        audit_future: Future[tuple[list[dict[str, Any]], str, str, str]] = Future()
+
+        def run_initial_audit() -> None:
+            if not audit_future.set_running_or_notify_cancel():
+                return
+            try:
+                result = context.run(self._initial_audit)
+            except BaseException as exc:
+                audit_future.set_exception(exc)
+            else:
+                audit_future.set_result(result)
+
+        Thread(target=run_initial_audit, name="darnit-initial-audit", daemon=True).start()
+        results, owner, repo, default_branch = await asyncio.wrap_future(audit_future)
         total_controls = len(results)
         for idx, r in enumerate(results, start=1):
             status = r.get("status", "unknown")
