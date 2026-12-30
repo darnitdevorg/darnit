@@ -1227,7 +1227,7 @@ help_md = """Create user documentation for basic functionality.
 
 [controls."OSPS-DO-01.01".locator]
 project_path = "documentation.readme"
-discover = ["README.md", "README.rst", "README.txt", "README", "readme.md"]
+discover = ["README.md", "README.rst", "README.txt", "README", "readme.md", "Readme.md"]
 kind = "file"
 
 [[controls."OSPS-DO-01.01".passes]]
@@ -1254,8 +1254,8 @@ prompt = """Evaluate whether this README adequately documents the project:
 A README with only TODO placeholders or a single heading MUST fail."""
 # Issue #402: enumerate real candidate paths so llm_eval sees content
 # even when the deterministic tier resolved INCONCLUSIVE. Handler caps
-# at 5 files; mirrors the locator's `discover` list.
-files_to_include = ["README.md", "README.rst", "README.txt", "README", "readme.md"]
+# at 5 files; $FOUND_FILE is the README the locator found, in any spelling.
+files_to_include = ["$FOUND_FILE", "README.md", "README.rst", "README.txt", "README"]
 confidence_threshold = 0.7
 analysis_hints = [
     "Check for project description beyond just the name",

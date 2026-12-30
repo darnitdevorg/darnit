@@ -298,6 +298,16 @@ class TestDocCrossReferenceRendering:
         assert "TODO: No docs/ directory was found" in rendered
         assert "TODO: No CONTRIBUTING.md was found" in rendered
 
+    @pytest.mark.parametrize("name", ["readme.md", "Readme.md"])
+    def test_support_links_readme_in_other_spellings(self, tmp_path, name):
+        (tmp_path / name).write_text("# My Project\n")
+
+        rendered = _render_template("support_template", tmp_path)
+
+        assert "TODO: No README was found" not in rendered
+        # A case-insensitive filesystem reports the file as README.md
+        assert "[readme](readme.md)" in rendered.lower()
+
     def test_governance_includes_governance_context(self, tmp_path):
         """Given CONTRIBUTING.md with governance, GOVERNANCE.md references it."""
         (tmp_path / "CONTRIBUTING.md").write_text(
