@@ -2109,6 +2109,14 @@ Audit entry points that read `origin/HEAD` from a local checkout pass the full d
 - **THEN** it MUST delegate to `run_sieve_audit()` for the sieve execution
 - **AND** it MAY add implementation-specific pre-processing (config loading, tag filtering) and post-processing (attestation, custom formatting)
 
+#### Requirement: Control dependency execution order
+- **WHEN** selected controls declare `depends_on` or `inferred_from`
+- **THEN** `run_sieve_audit()` MUST evaluate selected prerequisites before their dependents
+- **AND** it MUST preserve declaration order among controls ready to run, including an already valid declaration order
+- **AND** dependencies outside the level, tag, or control-id selection MUST NOT be added to the audit
+- **AND** a dependency cycle among selected controls MUST raise an error naming the cycle before any control runs
+- **AND** `depends_on` controls ordering only; an unresolved prerequisite MUST NOT prevent its dependent from running
+
 ### 10.2 No Duplicate Utility Functions
 
 A given function signature and purpose MUST NOT appear more than once within the `darnit` framework package. When a utility function is needed in multiple modules, it SHALL be defined in one canonical location and imported elsewhere.
