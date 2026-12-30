@@ -3,6 +3,8 @@
 
 import json
 
+import pytest
+
 from darnit_baseline.remediation.scanner import (
     APP_CAPABILITY_MAP,
     DirectoryTree,
@@ -161,6 +163,33 @@ class TestScanPackageManager:
     def test_cargo_lock(self, tmp_path):
         (tmp_path / "Cargo.lock").touch()
         assert _scan_package_manager(str(tmp_path)) == "cargo"
+
+    @pytest.mark.parametrize("lockfile", ["bun.lock", "bun.lockb"])
+    def test_bun_lock(self, tmp_path, lockfile):
+        (tmp_path / lockfile).touch()
+        assert _scan_package_manager(str(tmp_path)) == "bun"
+
+    @pytest.mark.parametrize("python_lock", ["uv.lock", "poetry.lock", "Pipfile.lock"])
+    @pytest.mark.parametrize(
+        ("js_lock", "manager", "test_command"),
+        [
+            ("yarn.lock", "yarn", "yarn test"),
+            ("pnpm-lock.yaml", "pnpm", "pnpm test"),
+            ("bun.lock", "bun", "bun run test"),
+        ],
+    )
+    def test_python_lockfile_does_not_hide_the_js_manager(
+        self, tmp_path, python_lock, js_lock, manager, test_command
+    ):
+        (tmp_path / "package.json").write_text('{"scripts": {"test": "vitest run", "build": "vite build"}}')
+        (tmp_path / python_lock).touch()
+        (tmp_path / js_lock).touch()
+
+        ctx = scan_repository(str(tmp_path))
+
+        assert (ctx.node_package_manager, ctx.node_has_lockfile) == (manager, True)
+        assert ctx.test_commands["javascript"] == test_command
+        assert ctx.build_commands["javascript"].startswith(manager)
 
     def test_no_lockfile(self, tmp_path):
         assert _scan_package_manager(str(tmp_path)) is None
