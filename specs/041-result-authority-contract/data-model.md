@@ -62,7 +62,7 @@ Compliance (single rule, `calculate_compliance`): a level is compliant only if e
 |---|---|---|
 | `verdict` | "pass" | |
 | `reasoning` | str | |
-| `cited_evidence` | list[str] | Verbatim excerpts, each verified present in the gathered content. |
+| `cited_evidence` | list[str] | Verbatim excerpts, each present in the gathered content and at least 20 non-whitespace characters, or a whole line with at least 8 non-whitespace characters. |
 | `model` | str | |
 | `model_version` | str | |
 | `evidence_digest` | str | SHA-256 over gathered content and the control's rubric. |

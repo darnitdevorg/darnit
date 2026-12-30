@@ -549,10 +549,11 @@ async def submit_judgment(
 
     A judgment never makes a control PASS. A "pass" verdict whose cited
     excerpts all appear verbatim in the files the control's model step read
-    is recorded as a PASS candidate, which stays non-compliant until the
-    operator confirms it. A "fail" verdict is returned as a suggestive FAIL
-    finding and not stored. A judgment citing text that is not in those
-    files, or a "pass" citing nothing, is rejected.
+    and meet the minimum length rule is recorded as a PASS candidate, which
+    stays non-compliant until the operator confirms it. A "fail" verdict is
+    returned as a suggestive FAIL finding and not stored. A judgment citing
+    text that is not in those files or is too short, or a "pass" citing
+    nothing, is rejected.
 
     Args:
         control_id: The control you judged.
@@ -561,6 +562,8 @@ async def submit_judgment(
         cited_evidence: Passages you relied on, copied verbatim from the
             control's files as get_judgment_requests returns them (the same
             content as the control's evidence.llm_consultation.file_contents).
+            Each passage needs at least 20 non-whitespace characters, or must
+            be a whole line with at least 8 non-whitespace characters.
         model: The model that made the judgment.
         model_version: That model's version.
         owner: Owner of the audited repository.
@@ -663,9 +666,11 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
         description=(
             "Submit a judgment for a control awaiting one (PENDING, pending.kind = llm_judgment). "
             "Never makes a control PASS: a 'pass' verdict whose cited_evidence excerpts all appear "
-            "verbatim in the files the control's model step read becomes a PASS candidate, "
+            "verbatim in the files the control's model step read, and each has at least 20 "
+            "non-whitespace characters or is a whole line with at least 8 non-whitespace characters, "
+            "becomes a PASS candidate, "
             "non-compliant until the operator confirms it; a 'fail' verdict is a suggestive FAIL "
-            "finding; unverifiable citations are rejected. Never state your verdict as the audit result."
+            "finding; missing or too-short citations are rejected. Never state your verdict as the audit result."
         ),
     )
     server.add_tool(

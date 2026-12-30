@@ -122,6 +122,59 @@ class TestJudgmentOutcomes:
 
         assert _verify(PassOutcome.PASS, [cited]).pending == {"kind": "confirmation"}
 
+    @pytest.mark.parametrize("citation", ["e", "tool"])
+    def test_short_substring_citation_is_invalid_even_when_present(self, citation: str) -> None:
+        assessment = assess_judgment(
+            Judgment(verdict="pass", reasoning="supported", cited_evidence=(citation,)),
+            CONSULTATION,
+            source="harness",
+        )
+
+        assert assessment.kind == "invalid"
+        assert assessment.missing_excerpts == (citation,)
+        assert "too short" in assessment.reason
+
+    @pytest.mark.parametrize(
+        ("citation", "content"),
+        [
+            (
+                "The security policy explains how researchers can responsibly disclose vulnerabilities.",
+                "The security policy explains how researchers can responsibly disclose vulnerabilities.\n",
+            ),
+            ("MIT License", "MIT License\n"),
+        ],
+    )
+    def test_long_excerpt_and_short_whole_line_are_valid(
+        self, citation: str, content: str
+    ) -> None:
+        assessment = assess_judgment(
+            Judgment(verdict="pass", reasoning="supported", cited_evidence=(citation,)),
+            {"file_contents": {"SECURITY.md": content}},
+            source="harness",
+        )
+
+        assert assessment.kind == "candidate"
+
+    @pytest.mark.parametrize(
+        ("citation", "content", "expected_kind"),
+        [
+            ("x" * 19, f"before {'x' * 19} after", "invalid"),
+            ("x" * 20, f"before {'x' * 20} after", "candidate"),
+            ("1234567", "1234567\n", "invalid"),
+            ("12345678", "12345678\n", "candidate"),
+        ],
+    )
+    def test_citation_length_boundaries(
+        self, citation: str, content: str, expected_kind: str
+    ) -> None:
+        assessment = assess_judgment(
+            Judgment(verdict="pass", reasoning="supported", cited_evidence=(citation,)),
+            {"file_contents": {"SECURITY.md": content}},
+            source="harness",
+        )
+
+        assert assessment.kind == expected_kind
+
     def test_confidence_does_not_decide(self) -> None:
         assert _verify(PassOutcome.PASS, [EXCERPT], confidence=0.05).pending == {"kind": "confirmation"}
 

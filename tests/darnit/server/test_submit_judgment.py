@@ -77,6 +77,16 @@ class TestSubmitJudgment:
         assert result["pending"] == {"kind": "confirmation"}
         assert result["candidate"]["source"] == "mcp_agent"
 
+    def test_short_whole_line_citation_is_accepted(self, repo: Path) -> None:
+        readme = repo / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "\nMIT License\n", encoding="utf-8")
+
+        response = _submit(repo, cited_evidence=["MIT License"])
+
+        assert response["status"] == "candidate"
+        assert response["stored"] is True
+        assert response["candidate"]["cited_evidence"] == ["MIT License"]
+
     def test_fail_is_a_suggestive_finding_and_nothing_is_stored(self, repo: Path) -> None:
         response = _submit(repo, verdict="fail", cited_evidence=[], reasoning="Too thin.")
 
@@ -95,6 +105,15 @@ class TestSubmitJudgment:
         assert response["rejection"]["missing_excerpts"] == ["Security reports go to security@example.com."]
         assert load_candidates() == []
         assert audit(repo)["pending"] == {"kind": "llm_judgment"}
+
+    @pytest.mark.parametrize("citation", ["e", "tool"])
+    def test_short_present_citation_is_rejected_and_nothing_is_stored(self, repo: Path, citation: str) -> None:
+        response = _submit(repo, cited_evidence=[citation])
+
+        assert response["status"] == "rejected"
+        assert response["rejection"]["missing_excerpts"] == [citation]
+        assert "too short" in response["rejection"]["reason"]
+        assert load_candidates() == []
 
     def test_pass_without_citations_is_rejected(self, repo: Path) -> None:
         response = _submit(repo, cited_evidence=[])

@@ -67,7 +67,7 @@ def _many_repo(tmp_path: Path, controls: int = 4, size: int = 3_000) -> Path:
     path = make_repo(tmp_path)
     passes = []
     for i in range(controls):
-        (path / f"doc{i}.md").write_text((f"Control {i} text. " * 400)[:size], encoding="utf-8")
+        (path / f"doc{i}.md").write_text((f"Control {i} text.\n" * 400)[:size], encoding="utf-8")
         passes.append(
             f'[custom_controls."MANY-{i:02d}.01"]\n'
             f'name = "Many{i}"\ndescription = "Many control {i}."\nlevel = 1\ndomain = "MANY"\n'
