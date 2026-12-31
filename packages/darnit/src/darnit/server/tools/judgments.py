@@ -650,6 +650,8 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
         logger.debug("No framework name; judgment tools not registered")
         return
 
+    from mcp.types import ToolAnnotations
+
     server.add_tool(
         _bind_framework(get_judgment_requests, framework_name),
         name="get_judgment_requests",
@@ -663,6 +665,12 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
         # The page is sized as this text; a structured copy would wrap and
         # re-escape it, and the client may show that copy instead.
         structured_output=False,
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=True,
+            openWorldHint=True,
+        ),
     )
 
     server.add_tool(
@@ -674,6 +682,11 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
             "verbatim in the files the control's model step read becomes a PASS candidate, "
             "non-compliant until the operator confirms it; a 'fail' verdict is a suggestive FAIL "
             "finding; unverifiable citations are rejected. Never state your verdict as the audit result."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
         ),
     )
     server.add_tool(
@@ -687,6 +700,12 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
             "to confirm_pass_candidate only the controls the operator confirms. Records nothing."
         ),
         structured_output=False,
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
+        ),
     )
     server.add_tool(
         _bind_framework(confirm_pass_candidate, framework_name),
@@ -696,6 +715,11 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
             "repository. Call ONLY on the operator's explicit instruction; never on your own "
             "judgment. Confirms only a candidate for the current evidence; the confirmation lapses "
             "on expiry or when the judged content or rubric changes."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
         ),
     )
     logger.debug("Registered judgment tools for framework %s", framework_name)

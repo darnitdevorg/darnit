@@ -4578,26 +4578,32 @@ Examples:
 - Security-tagged level 2: level=2, tags="security"
 - Compact output: output_format="summary"
 """
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.list_available_checks]
 handler = "list_available_checks"
 description = "List all available OpenSSF Baseline checks organized by level"
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.get_project_config]
 handler = "get_project_config"
 description = "Get the current project configuration for OpenSSF Baseline"
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.create_security_policy]
 handler = "create_security_policy"
 description = "Create SECURITY.md file for vulnerability reporting"
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.enable_branch_protection]
 handler = "enable_branch_protection"
 description = "Enable branch protection rules on GitHub repository"
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.init_project_config]
 handler = "init_project_config"
 description = "Create an empty .project/darnit.yaml when the repository has no .project/ directory. Detects and pre-fills nothing; an existing .project/ is reported, never overwritten."
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.confirm_project_data]
 handler = "confirm_project_data"
@@ -4649,6 +4655,7 @@ confirm_project_data(confirm_not_applicable=["<control id the operator named>"],
 confirm_project_data(confirm_pass_candidate=["<control id the operator named>"], owner=..., repo=...)
 ```
 """
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.get_pending_data]
 handler = "get_pending_data"
@@ -4668,14 +4675,17 @@ asking the person the questions.
 
 Do NOT pre-fill or suggest answers. Never type a detected value as an answer.
 """
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.generate_threat_model]
 handler = "generate_threat_model"
 description = "Generate a STRIDE-based threat model for a repository"
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.generate_attestation]
 handler = "generate_attestation"
 description = "Generate an in-toto attestation for OpenSSF Baseline compliance"
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }
 
 [mcp.tools.remediate_audit_findings]
 handler = "remediate_audit_findings"
@@ -4691,22 +4701,27 @@ Supports optional git workflow (ignored when dry_run=True):
 - auto_commit: Commit changes after applying (requires dry_run=false)
 - create_pr: Create a pull request after committing (requires auto_commit=true)
 """
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.create_remediation_branch]
 handler = "create_remediation_branch"
 description = "Create a new branch for remediation work"
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.commit_remediation_changes]
 handler = "commit_remediation_changes"
 description = "Commit remediation changes with a descriptive message"
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = false }
 
 [mcp.tools.create_remediation_pr]
 handler = "create_remediation_pr"
 description = "Create a pull request for remediation changes"
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }
 
 [mcp.tools.get_remediation_status]
 handler = "get_remediation_status"
 description = "Get the current git status for remediation work"
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.list_org_repos]
 handler = "list_org_repos"
@@ -4726,6 +4741,7 @@ Example workflow:
 2. audit_org(owner="my-org", repo="repo-a") → single-repo audit report
 3. audit_org(owner="my-org", repo="repo-b") → single-repo audit report
 """
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.audit_org]
 handler = "audit_org"
@@ -4748,7 +4764,9 @@ Examples:
 - audit_org(owner="my-org", repo="my-repo", level=1)
 - audit_org(owner="my-org", repo="my-repo", output_format="json")
 """
+annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.create_test_repository]
 handler = "create_test_repository"
 description = "Create a minimal test repository that fails all OpenSSF Baseline controls"
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }

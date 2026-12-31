@@ -62,3 +62,44 @@ def test_tool_surface_matches_record(framework: str) -> None:
             + "\n  ".join(changes)
             + "\nIf intended, run with DARNIT_UPDATE_TOOL_SURFACE=1 and commit the file with the change."
         )
+
+
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+def test_every_tool_declares_annotations(framework: str) -> None:
+    """Every registered MCP tool must declare ToolAnnotations (#1482)."""
+    path = resolve_framework_path(framework)
+    assert path is not None
+    tools = asyncio.run(create_server(path).list_tools())
+    missing = [t.name for t in tools if t.annotations is None]
+    assert not missing, f"Tools missing annotations in {framework}: {missing}"
+    by_name = {t.name: t.annotations for t in tools}
+    assert by_name["run_next_action"].readOnlyHint is True
+    assert by_name["submit_action_result"].readOnlyHint is False
+    if framework == "openssf-baseline":
+        assert by_name["get_pending_data"].readOnlyHint is True
+        assert by_name["get_remediation_status"].readOnlyHint is True
+        assert by_name["create_remediation_pr"].readOnlyHint is False
+        assert by_name["create_remediation_pr"].destructiveHint is None
+        assert by_name["enable_branch_protection"].destructiveHint is None
+        assert by_name["remediate_audit_findings"].destructiveHint is None
+        assert by_name["confirm_pass_candidate"].readOnlyHint is False
+        assert by_name["confirm_pass_candidate"].destructiveHint is None
+
+
+def test_unknown_annotation_key_raises_value_error() -> None:
+    """Unknown annotation keys must fail framework load instead of being dropped (#1482)."""
+    from darnit.server.registry import ToolRegistry
+
+    cfg = {
+        "mcp": {
+            "tools": {
+                "bad_tool": {
+                    "handler": "some.mod:fn",
+                    "description": "bad",
+                    "annotations": {"readOnlyHint": True, "bogusHint": True},
+                }
+            }
+        }
+    }
+    with pytest.raises(ValueError, match="unknown annotation key"):
+        ToolRegistry.from_toml(cfg)

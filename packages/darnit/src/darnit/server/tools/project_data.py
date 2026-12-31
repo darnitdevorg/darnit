@@ -425,10 +425,17 @@ def register_confirmation_tool(
         return
     if not confirmable_definitions(framework_name, framework_path=framework_path):
         return
+    from mcp.types import ToolAnnotations
+
     server.add_tool(
         neutral_confirm_tool(framework_name, framework_path=framework_path),
         name=TOOL_NAME,
         description=_NEUTRAL_DESCRIPTION,
+        annotations=ToolAnnotations(
+            readOnlyHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
+        ),
     )
     logger.debug("Registered the neutral %s for framework %s", TOOL_NAME, framework_name)
 
