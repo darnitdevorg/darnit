@@ -9,8 +9,10 @@ and can be used for programmatic access.
 """
 
 import hashlib
+import heapq
 from collections.abc import Collection
 from dataclasses import asdict
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +22,7 @@ from darnit.core.utils import (
     detect_repo_from_git,
     validate_local_path,
 )
-from darnit.sieve.models import CheckResult
+from darnit.sieve.models import CheckResult, ControlSpec
 
 if TYPE_CHECKING:
     from darnit.config.framework_schema import FrameworkMetadata
@@ -880,6 +882,38 @@ def run_checks(
     return results, skipped_controls
 
 
+def _order_controls_by_dependencies(controls: list[ControlSpec]) -> list[ControlSpec]:
+    """Order selected prerequisites first, preserving declaration order when ready.
+
+    References outside this selection are ignored: ordering must not broaden
+    a filtered audit. ``inferred_from`` is an implicit dependency.
+    """
+    positions = {spec.control_id: index for index, spec in enumerate(controls)}
+    sorter: TopologicalSorter[str] = TopologicalSorter()
+    for spec in controls:
+        dependencies = list(spec.metadata.get("depends_on") or [])
+        if source := spec.metadata.get("inferred_from"):
+            dependencies.append(source)
+        sorter.add(spec.control_id, *(dep for dep in dependencies if dep in positions))
+
+    try:
+        sorter.prepare()
+    except CycleError as exc:
+        raise ValueError(f"Control dependency cycle: {' -> '.join(exc.args[1])}") from exc
+
+    ready = [(positions[control_id], control_id) for control_id in sorter.get_ready()]
+    heapq.heapify(ready)
+    order: dict[str, int] = {}
+    while ready:
+        _, control_id = heapq.heappop(ready)
+        order[control_id] = len(order)
+        sorter.done(control_id)
+        for available in sorter.get_ready():
+            heapq.heappush(ready, (positions[available], available))
+
+    return sorted(controls, key=lambda spec: order[spec.control_id])
+
+
 def run_sieve_audit(
     owner: str,
     repo: str,
@@ -1032,6 +1066,8 @@ def run_sieve_audit(
         wanted = set(control_ids)
         all_controls = [c for c in all_controls if c.control_id in wanted]
         cache_filtered = True
+
+    all_controls = _order_controls_by_dependencies(all_controls)
 
     orchestrator = SieveOrchestrator(stop_on_llm=stop_on_llm)
     from darnit.core.models import ExecutionContext
