@@ -4,9 +4,7 @@ This guide covers the darnit core framework architecture and how to contribute t
 
 ## Package Structure
 
-The diagram and directory tree below show the core framework, the OpenSSF
-Baseline plugin, and the test plugin. See [the workspace configuration](../../pyproject.toml)
-for the full list of workspace packages.
+The project is a monorepo with eight packages:
 
 ```mermaid
 graph TD
@@ -39,8 +37,14 @@ packages/
 │       ├── formatters/      # Output formatting (Markdown, JSON, SARIF)
 │       ├── openssf-baseline.toml  # OpenSSF Baseline control definitions
 │       ├── remediation/     # Remediation orchestration
+│       ├── templates/       # Remediation file templates
 │       └── threat_model/    # Threat model generation
 │
+├── darnit-amber/            # Scientific reproducibility checks
+├── darnit-csl/              # Community Specification License (CSL 1.0) compliance
+├── darnit-gittuf/           # gittuf policy checks
+├── darnit-hello/            # Minimal worked example of a plugin
+├── darnit-reproducibility/  # Transitional package, now darnit-amber
 └── darnit-testchecks/       # Test implementation (for testing)
 ```
 
