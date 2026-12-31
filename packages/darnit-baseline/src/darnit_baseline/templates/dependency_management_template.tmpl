@@ -5,23 +5,23 @@
 << REPO >> manages dependencies with the following principles:
 - Dependencies are kept to a minimum
 - All dependencies must have compatible licenses
-- Dependencies are regularly updated
+<% if scan.dependency_config_path %>
+- Automated dependency updates are configured via << scan.dependency_tool | default('automation') >>
+<% else %>
+- TODO: Document how dependencies are reviewed and kept up to date
+<% endif %>
 
 ## Update Cadence
 
-- **Security patches**: Applied as soon as possible (within 48 hours for critical)
-- **Minor updates**: Reviewed and applied monthly
-- **Major updates**: Evaluated for compatibility and applied quarterly
+- **Security patches**: TODO: Document target timeframe for critical and non-critical security patches
+- **Minor updates**: TODO: Document cadence for reviewing and applying minor updates
+- **Major updates**: TODO: Document compatibility evaluation and major-upgrade cadence
 
 ## Vulnerability Response
 
 When a vulnerability is discovered in a dependency:
 1. Assess the impact on this project
-2. Apply the fix or upgrade within the timeframe based on severity:
-   - **Critical**: 48 hours
-   - **High**: 7 days
-   - **Medium**: 30 days
-   - **Low**: Next scheduled update
+2. Apply the fix or upgrade within the project's documented SLA for each severity (TODO: define Critical / High / Medium / Low response timelines)
 3. If no fix is available, evaluate workarounds or alternative dependencies
 
 ## Tools

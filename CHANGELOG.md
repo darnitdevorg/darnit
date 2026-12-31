@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
+- Replaced unverified practice and SLA claims in `architecture_template.tmpl`, `dependency_management_template.tmpl`, `support_template.tmpl`, and `contributing_standard.tmpl` with `TODO` placeholders (or `scan.code_of_conduct_link` / `scan.dependency_config_path` gated text) so default remediation does not assert unverified project commitments (fixes #1487).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
