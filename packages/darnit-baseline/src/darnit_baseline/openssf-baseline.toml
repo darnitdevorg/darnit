@@ -1845,15 +1845,32 @@ kind = "file"
 handler = "file_exists"
 use_locator = true
 
-# Existence requirement (feature 041): license grant language in the
-# license file concludes PASS. The file_exists step above does not, since
-# a LICENSE that says only TODO is not a license.
+# Grant-language matching is suggestive only: it cannot establish that the
+# complete license text is present or unmodified. The judgment pass below
+# receives the discovered license contents and evaluates completeness.
 [[controls."OSPS-LE-03.01".passes]]
 handler = "regex"
 file = "$FOUND_FILE"
 pattern = '(?i)(licensed under|permission is hereby granted|redistribute|subject to the terms|provided "as is"|without warranty)'
 min_matches = 2
-existence = true
+
+[[controls."OSPS-LE-03.01".passes]]
+handler = "llm_eval"
+prompt = """Evaluate whether the provided LICENSE or COPYING file contains the complete text of a software license.
+
+1. Determine whether the file contains the full license terms, rather than a title, summary, excerpt, or text truncated before the license is complete.
+2. Treat grant-language matches as insufficient by themselves. Check whether the terms appear to stop partway through or omit required concluding sections.
+3. Do not fail a complete license merely because it includes a project copyright notice, a dual-license note, or ordinary formatting differences.
+4. If completeness is unclear from the supplied content, state that the evidence is insufficient instead of concluding that the license is complete.
+
+Explain which portions of the supplied text support the judgment. A positive judgment is a candidate for human confirmation, not an automatic compliance PASS."""
+files_to_include = ["$FOUND_FILE", "LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"]
+confidence_threshold = 0.7
+analysis_hints = [
+    "Evaluate the full license text supplied, not the filename or isolated keywords",
+    "Common licenses may include project-specific copyright and dual-license notices",
+    "Do not treat an excerpt or a file ending before the license terms are complete as a complete license",
+]
 
 [[controls."OSPS-LE-03.01".passes]]
 handler = "manual"
