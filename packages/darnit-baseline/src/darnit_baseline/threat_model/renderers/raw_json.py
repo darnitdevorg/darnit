@@ -13,6 +13,7 @@ from typing import Any
 
 from ..discovery_models import (
     CandidateFinding,
+    CommandFamily,
     DiscoveryResult,
 )
 from .common import repo_display_name
@@ -22,6 +23,24 @@ from .common import repo_display_name
 # ---------------------------------------------------------------------------
 
 
+def cli_family_record(family: CommandFamily) -> dict[str, Any]:
+    """Represent a CLI family consistently in both JSON report formats."""
+    return {
+        "kind": "cli_command",
+        "family_key": family.family_key,
+        "display_name": family.display_name,
+        "source_root": family.source_root,
+        "members": [
+            {"name": member.name, "location": {"file": member.location.file, "line": member.location.line}}
+            for member in family.members
+        ],
+        "stride_categories": list(family.stride_categories),
+        "import_signatures": sorted(family.import_signatures),
+        "needs_reviewer_attention": family.needs_reviewer_attention,
+        "source_query": family.source_query,
+    }
+
+
 def render_raw_json(
     result: DiscoveryResult,
     all_findings: list[CandidateFinding],
@@ -29,6 +48,7 @@ def render_raw_json(
     repo_path: str = ".",
     owner: str | None = None,
     repo: str | None = None,
+    cli_families: list[CommandFamily] | None = None,
 ) -> str:
     """Render the ``raw-findings.json`` output file.
 
@@ -138,7 +158,7 @@ def render_raw_json(
     # -- assemble payload ---------------------------------------------------
     payload: dict[str, Any] = {
         "metadata": metadata,
-        "findings": findings_json,
+        "findings": findings_json + [cli_family_record(family) for family in cli_families or []],
         "entry_points": entry_points_json,
         "data_stores": data_stores_json,
         "file_scan_stats": file_scan_stats_json,
