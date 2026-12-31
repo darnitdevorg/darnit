@@ -22,6 +22,27 @@ def _repos(config: Path) -> list[str]:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("command", "identity"),
+    [
+        ("add", "github.com/example/own"),
+        ("remove", "github.com/example/own"),
+        ("list", None),
+    ],
+)
+def test_directory_config_is_rejected(tmp_path: Path, caplog, command: str, identity: str | None) -> None:
+    config_directory = tmp_path / "config-directory"
+    config_directory.mkdir()
+    args = [command, *([identity] if identity is not None else [])]
+
+    assert _trust(config_directory, *args) == 1
+    assert any(
+        record.getMessage() == f"Operator configuration is a directory, not a file: {config_directory}"
+        for record in caplog.records
+    )
+
+
+@pytest.mark.unit
 class TestAdd:
     def test_creates_file_with_schema_version_and_private_modes(self, tmp_path: Path) -> None:
         config = tmp_path / "darnit" / "config.toml"

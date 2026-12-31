@@ -136,6 +136,8 @@ def load_operator_config(
 
     if explicit_path is not None:
         path = Path(explicit_path).expanduser()
+        if path.is_dir():
+            raise OperatorConfigError(f"Operator configuration is a directory, not a file: {path}")
         if not path.is_file():
             raise OperatorConfigError(f"Operator configuration not found: {path}")
     elif default_path.is_file():
