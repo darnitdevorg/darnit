@@ -12,7 +12,13 @@ import pytest
 
 from darnit.config.operator.schema import OperatorConfig
 from darnit.trust import confirmations
-from darnit.trust.confirmations import find_confirmation, load_confirmations, record_confirmation
+from darnit.trust.confirmations import (
+    find_confirmation,
+    load_confirmations,
+    record_candidate,
+    record_confirmation,
+    record_context_confirmation,
+)
 
 REPO = "github.com/example/repo"
 CONTROL = "OSPS-BR-02.01"
@@ -124,6 +130,29 @@ class TestConfirmationStore:
         (data_root / "trust" / "confirmations.json").write_text("{not json", encoding="utf-8")
 
         assert load_confirmations() == []
+
+    @pytest.mark.parametrize("damage", ["truncated", "unknown_field"])
+    def test_a_store_that_cannot_be_read_is_not_replaced(self, data_root: Path, damage: str) -> None:
+        """Recording rewrites the whole file, so an unreadable store must stop it, not count as empty."""
+        _record()
+        _record(repository="github.com/example/other")
+        path = data_root / "trust" / "confirmations.json"
+        if damage == "truncated":
+            path.write_text(path.read_text(encoding="utf-8")[:-20], encoding="utf-8")
+        else:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["confirmations"][0]["note"] = "a field this version does not know"
+            path.write_text(json.dumps(data), encoding="utf-8")
+        before = path.read_bytes()
+
+        with pytest.raises(ValueError, match="cannot be read"):
+            _record(control_id="OSPS-DO-01.01")
+        with pytest.raises(ValueError, match="cannot be read"):
+            record_candidate(REPO, "OSPS-DO-02.01", "pass_candidate", "d1", {"verdict": "pass"})
+        with pytest.raises(ValueError, match="cannot be read"):
+            record_context_confirmation(REPO, "maintainers", "d1", ["@alice"], None, _operator())
+
+        assert path.read_bytes() == before
 
 
 _CI_VARS = ("GITHUB_ACTIONS", "GITLAB_CI", "CI", "JENKINS_URL", "TF_BUILD", "BUILDKITE", "CIRCLECI", "TRAVIS")
