@@ -432,7 +432,9 @@ class DotProjectReader:
             yaml = YAML()
             yaml.preserve_quotes = True
 
-            with open_in_repository(self.repo_path, self.project_yaml, encoding="utf-8") as f:
+            with open_in_repository(
+                self.repo_path, self.project_yaml.relative_to(self.repo_path), encoding="utf-8"
+            ) as f:
                 data = yaml.load(f)
 
             if data is None:
@@ -473,7 +475,9 @@ class DotProjectReader:
             from ruamel.yaml import YAML
 
             yaml = YAML()
-            with open_in_repository(self.repo_path, self.maintainers_yaml, encoding="utf-8") as f:
+            with open_in_repository(
+                self.repo_path, self.maintainers_yaml.relative_to(self.repo_path), encoding="utf-8"
+            ) as f:
                 data = yaml.load(f)
 
             if data is None:
