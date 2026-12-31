@@ -807,19 +807,23 @@ def prepare_audit(
 
     # Auto-detect owner/repo if not provided
     detected = detect_repo_from_git(resolved_path)
-    if detected:
+    if detected and detected.get("owner") and detected.get("repo"):
         owner = owner or detected["owner"]
         repo = repo or detected["repo"]
         default_branch = detected.get("default_branch", "main")
         return owner, repo, resolved_path, default_branch, None
-    else:
-        return (
-            None,
-            None,
-            resolved_path,
-            default_branch,
-            ("Could not auto-detect owner/repo. Please provide owner and repo parameters."),
-        )
+    if detected:
+        # The remote names this checkout, not a GitHub repository. Keep the
+        # directory name so the audit still runs, and leave the owner empty
+        # so platform checks are not sent.
+        return owner or "", repo or Path(resolved_path).name, resolved_path, default_branch, None
+    return (
+        None,
+        None,
+        resolved_path,
+        default_branch,
+        ("Could not auto-detect owner/repo. Please provide owner and repo parameters."),
+    )
 
 
 def run_checks(
@@ -1411,7 +1415,7 @@ def format_results_markdown(
     # same bytes (#436). The JSON and SARIF metadata still carry generated_at.
     lines = [
         *header_lines,
-        f"**Repository:** {owner}/{repo}",
+        f"**Repository:** {f'{owner}/{repo}' if owner else repo}",
         f"**Level Assessed:** {level}",
         *mode_lines,
         *_format_audit_metadata_markdown(audit_metadata),

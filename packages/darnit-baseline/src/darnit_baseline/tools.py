@@ -79,16 +79,19 @@ def _detect_repository(repo_path: Path, *, prefer_upstream: bool = False) -> tup
     """``(owner, repo, identity)`` detected from the checkout's git remotes.
 
     ``identity`` is the remote's ``host/namespace/name``, with the path spelled
-    as the remote spells it (None when it cannot be read). With no usable
-    remote, owner is "" and repo is the directory name, as
-    :func:`darnit.core.utils.detect_owner_repo` returns.
+    as the remote spells it (None when it cannot be read). Owner and repo are
+    a GitHub owner and name. When the remote does not name one, owner is ""
+    and repo is the directory name, as
+    :func:`darnit.core.utils.detect_owner_repo` returns, and ``identity`` is
+    still returned when the remote has one.
     """
     from darnit.core.utils import detect_repo_from_git
 
     info = detect_repo_from_git(str(repo_path), prefer_upstream=prefer_upstream)
-    if not info:
-        return "", repo_path.name, None
-    return info["owner"], info["repo"], info.get("spelled_identity")
+    identity = info.get("spelled_identity") if info else None
+    if not info or not info.get("owner") or not info.get("repo"):
+        return "", repo_path.name, identity
+    return info["owner"], info["repo"], identity
 
 
 def _repository_url(target: str | None, owner: str, repo: str, detected: tuple[str, str, str | None]) -> str:
@@ -222,7 +225,10 @@ def audit_openssf_baseline(
     detected = _detect_repository(repo_path, prefer_upstream=prefer_upstream)
     owner = owner or detected[0]
     repo = repo or detected[1]
-    repository_url = _repository_url(target, owner, repo, detected) if owner and repo else None
+    # A non-GitHub remote has no owner, but its identity is still the URL.
+    repository_url = (
+        _repository_url(target, owner, repo, detected) if target or detected[2] or (owner and repo) else None
+    )
 
     # Load framework config
     try:

@@ -391,20 +391,34 @@ def validate_local_path(
                 )
                 if result.returncode == 0:
                     remote_url = result.stdout.strip()
-                    match = re.search(r'[:/]([^/:]+)/([^/]+?)(?:\.git)?$', remote_url)
-                    if match:
-                        detected_owner, detected_repo = match.groups()
-                        if detected_owner.lower() != expected_owner.lower() or detected_repo.lower() != expected_repo.lower():
-                            return abs_path, (
-                                f"Path mismatch detected!\n\n"
-                                f"You requested audit for: {expected_owner}/{expected_repo}\n"
-                                f"But local_path='.' resolved to: {abs_path}\n"
-                                f"Which is actually: {detected_owner}/{detected_repo}\n\n"
-                                f"When using MCP tools, '.' resolves to the MCP server's directory, "
-                                f"NOT your current working directory.\n\n"
-                                f"Solution: Use an absolute path:\n"
-                                f"  local_path=\"/path/to/{expected_repo}\""
-                            )
+                    parsed = _github_owner_repo(remote_url)
+                    if parsed:
+                        detected_owner, detected_repo = parsed
+                        if (
+                            detected_owner.lower() == expected_owner.lower()
+                            and detected_repo.lower() == expected_repo.lower()
+                        ):
+                            return abs_path, None
+                        return abs_path, (
+                            f"Path mismatch detected!\n\n"
+                            f"You requested audit for: {expected_owner}/{expected_repo}\n"
+                            f"But local_path='.' resolved to: {abs_path}\n"
+                            f"Which is actually: {detected_owner}/{detected_repo}\n\n"
+                            f"When using MCP tools, '.' resolves to the MCP server's directory, "
+                            f"NOT your current working directory.\n\n"
+                            f"Solution: Use an absolute path:\n"
+                            f"  local_path=\"/path/to/{expected_repo}\""
+                        )
+                    return abs_path, (
+                        f"Potential path mismatch!\n\n"
+                        f"You requested audit for: {expected_owner}/{expected_repo}\n"
+                        f"But local_path='.' resolved to: {abs_path}\n"
+                        f"Directory name '{dir_name}' doesn't match expected repo '{expected_repo}'.\n\n"
+                        f"When using MCP tools, '.' resolves to the MCP server's directory, "
+                        f"NOT your current working directory.\n\n"
+                        f"Solution: Use an absolute path:\n"
+                        f"  local_path=\"/path/to/{expected_repo}\""
+                    )
                 else:
                     return abs_path, (
                         f"Potential path mismatch!\n\n"
@@ -461,12 +475,24 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
     return None
 
 
-def _parse_github_url(url: str) -> tuple[str, str] | None:
-    """Parse owner/repo from a GitHub remote URL."""
-    match = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?$", url)
-    if match:
-        return match.group(1), match.group(2)
-    return None
+def _github_owner_repo(url: str) -> tuple[str, str] | None:
+    """Owner and name of a github.com remote, or None.
+
+    ``spelled_identity`` keeps the host and rejects ``.``, ``..``, and any
+    other character that is not a repository path segment. A remote on
+    another host is not a GitHub repository, so it must not be queried
+    with the operator's GitHub credentials.
+    """
+    spelled = spelled_identity(url)
+    if spelled is None:
+        return None
+    host, _, path = spelled.partition("/")
+    if host != "github.com":
+        return None
+    owner, sep, name = path.partition("/")
+    if not sep or "/" in name:
+        return None
+    return owner, name
 
 
 def detect_checkout_identity(
@@ -500,8 +526,12 @@ def detect_repo_from_git(
 
     Resolution order:
     1. If both owner and repo are provided explicitly, return immediately.
-    2. Check git remotes (origin first, then upstream) for owner/repo.
-    3. Enrich with metadata from gh CLI if available.
+    2. Check git remotes (origin first, then upstream). Owner and name are
+       taken only from a github.com identity. Any other host is still
+       returned as ``identity`` / ``spelled_identity``, with owner and repo
+       empty, and ``gh`` is not called.
+    3. Enrich with metadata from gh CLI when the remote is a github.com
+       repository.
 
     The result describes the checkout and is never a basis for trust; see
     :func:`detect_checkout_identity`.
@@ -550,26 +580,45 @@ def detect_repo_from_git(
 
     for remote in remotes:
         url = _get_remote_url(remote, resolved_path)
-        if url:
-            parsed = _parse_github_url(url)
-            if parsed:
-                detected_owner, detected_repo = parsed
-                source = remote
-                identity = canonical_identity(url)
-                spelled = spelled_identity(url)
-                break
+        if not url:
+            continue
+        spelled = spelled_identity(url)
+        if spelled is None:
+            continue
+        source = remote
+        identity = canonical_identity(url)
+        parsed = _github_owner_repo(url)
+        if parsed:
+            detected_owner, detected_repo = parsed
+        break
 
     # Apply explicit overrides for partial specification
     final_owner = owner or detected_owner
     final_repo = repo or detected_repo
 
     if not final_owner or not final_repo:
-        return None
+        # A non-GitHub remote still names the checkout. It does not name a
+        # github.com repository, so gh is not called.
+        if identity is None:
+            return None
+        if (owner and not repo) or (repo and not owner):
+            source = source or "explicit"
+        return {
+            "owner": final_owner or "",
+            "repo": final_repo or "",
+            "url": "",
+            "is_private": False,
+            "default_branch": "main",
+            "resolved_path": resolved_path,
+            "source": source or "fallback",
+            "identity": identity,
+            "spelled_identity": spelled,
+        }
 
     if (owner and not repo) or (repo and not owner):
         source = source or "explicit"
 
-    # Enrich with gh metadata
+    # Enrich with gh metadata. Only a github.com owner and name reach here.
     metadata = _gh_enrich(final_owner, final_repo, resolved_path)
 
     return {
@@ -636,7 +685,7 @@ def detect_owner_repo(
         owner=owner,
         repo=repo,
     )
-    if info:
+    if info and info.get("owner") and info.get("repo"):
         return info["owner"], info["repo"]
     path_name = os.path.basename(os.path.abspath(local_path))
     return "", path_name

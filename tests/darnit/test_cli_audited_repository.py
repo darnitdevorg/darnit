@@ -50,6 +50,13 @@ def test_repo_flag_wins_and_is_named(tmp_path: Path) -> None:
     assert "org/darnit (from --repo)" in format_audited_repository(repository)
 
 
+def test_non_github_origin_does_not_name_a_github_repository(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, origin="https://gitlab.com/company/app.git")
+    repository = audited_repository(repo, None)
+    assert repository == {"owner": "", "repo": "checkout", "source": "none", "path": str(repo)}
+    assert "no owner known" in format_audited_repository(repository)
+
+
 def test_no_remote_says_no_owner_is_known(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     repository = audited_repository(repo, None)

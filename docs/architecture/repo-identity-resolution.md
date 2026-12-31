@@ -29,6 +29,15 @@ A fork clone is identified as itself, not as its parent. Remotes are part of the
 - **WHEN** the local repo has only an `upstream` remote
 - **THEN** `detect_repo_from_git()` SHALL return the owner/repo from the `upstream` remote
 
+#### Scenario: Remote host is not github.com
+- **WHEN** the remote's host is not `github.com`
+- **THEN** `detect_repo_from_git()` SHALL leave owner and repo empty and SHALL NOT call `gh`
+- **THEN** it SHALL still return the remote's identity when `spelled_identity()` accepts the URL
+
+#### Scenario: Remote path is not a repository identity
+- **WHEN** `spelled_identity()` rejects the remote, for example because a path segment is `..`
+- **THEN** owner and repo SHALL NOT be taken from that remote
+
 #### Scenario: Explicit opt-in to upstream
 - **WHEN** a caller passes `prefer_upstream=True`
 - **THEN** `detect_repo_from_git()` SHALL check `upstream` first, then `origin`

@@ -125,7 +125,7 @@ def audited_repository(repo_path: Path, target: str | None) -> dict[str, str]:
         owner, repo = owner_repo_from_identity(target)
         return {"owner": owner, "repo": repo, "source": "--repo", "path": str(repo_path)}
     info = detect_repo_from_git(str(repo_path))
-    if info:
+    if info and info.get("owner") and info.get("repo"):
         return {"owner": info["owner"], "repo": info["repo"], "source": info["source"], "path": str(repo_path)}
     return {"owner": "", "repo": repo_path.name, "source": "none", "path": str(repo_path)}
 
