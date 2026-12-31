@@ -1850,3 +1850,185 @@ repositories: []
         from darnit.context.dot_project import DOT_PROJECT_SPEC_VERSION
 
         assert DOT_PROJECT_SPEC_VERSION == "1.0.0"
+
+
+class TestDotProjectNullAndEmptySections:
+    """Verify DotProjectReader tolerates empty (null) YAML sections and entries."""
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "section",
+        [
+            "security",
+            "governance",
+            "legal",
+            "documentation",
+            "landscape",
+            "extensions",
+            "maturity_log",
+            "audits",
+            "mailing_lists",
+            "social",
+            "package_managers",
+            "adopters",
+        ],
+    )
+    def test_empty_yaml_section_does_not_crash_read(self, temp_dir: Path, section: str):
+        """An empty YAML section (`<section>:`) parses as None and should not crash read()."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            f"name: test-proj\nrepositories:\n  - https://github.com/org/repo\n{section}:\n",
+            encoding="utf-8",
+        )
+
+        config = DotProjectReader(temp_dir).read()
+        assert config.name == "test-proj"
+        assert config.repositories == ["https://github.com/org/repo"]
+
+    @pytest.mark.unit
+    def test_all_optional_sections_null_together(self, temp_dir: Path):
+        """A scaffolded project.yaml with all optional section headers empty loads cleanly."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            """
+name: scaffolded
+repositories:
+  - https://github.com/org/repo
+adopters:
+mailing_lists:
+social:
+package_managers:
+maturity_log:
+audits:
+security:
+governance:
+legal:
+documentation:
+landscape:
+extensions:
+""",
+            encoding="utf-8",
+        )
+
+        config = DotProjectReader(temp_dir).read()
+        assert config.name == "scaffolded"
+        assert config.mailing_lists == []
+        assert config.social == {}
+        assert config.package_managers == {}
+        assert config.maturity_log == []
+        assert config.audits == []
+        assert config.extensions == {}
+        assert config.security is None
+        assert config.governance is None
+        assert config.legal is None
+        assert config.documentation is None
+        assert config.landscape is None
+
+    @pytest.mark.unit
+    def test_non_dict_entries_in_maturity_log_and_audits_skipped(self, temp_dir: Path):
+        """Null or scalar entries inside maturity_log and audits are skipped safely."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            """
+name: test-proj
+repositories:
+  - https://github.com/org/repo
+maturity_log:
+  -
+  - "invalid-scalar"
+  - phase: incubating
+    date: "2026-01-01"
+audits:
+  -
+  - date: "2026-02-01"
+    type: security
+    url: https://example.com/audit.pdf
+""",
+            encoding="utf-8",
+        )
+
+        config = DotProjectReader(temp_dir).read()
+        assert len(config.maturity_log) == 1
+        assert config.maturity_log[0].phase == "incubating"
+        assert len(config.audits) == 1
+        assert config.audits[0].type == "security"
+
+    @pytest.mark.unit
+    def test_null_nested_extension_and_lifecycle_fields(self, temp_dir: Path):
+        """Null metadata/config in extensions and null mentoring_program default to empty."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            """
+name: test-proj
+repositories:
+  - https://github.com/org/repo
+governance:
+  maintainer_lifecycle:
+    mentoring_program:
+extensions:
+  custom_ext:
+    metadata:
+    config:
+""",
+            encoding="utf-8",
+        )
+
+        config = DotProjectReader(temp_dir).read()
+        assert config.governance is not None
+        assert config.governance.maintainer_lifecycle is not None
+        assert config.governance.maintainer_lifecycle.mentoring_program == []
+        assert "custom_ext" in config.extensions
+        assert config.extensions["custom_ext"].metadata == {}
+        assert config.extensions["custom_ext"].config == {}
+
+    @pytest.mark.unit
+    def test_maintainers_yaml_null_teams_and_null_members(self, temp_dir: Path):
+        """Empty teams or members keys in maintainers.yaml do not raise TypeError."""
+        from darnit.context.dot_project import DotProjectReader
+
+        project_dir = temp_dir / ".project"
+        project_dir.mkdir()
+        (project_dir / "project.yaml").write_text(
+            "name: test-proj\nrepositories:\n  - https://github.com/org/repo\n",
+            encoding="utf-8",
+        )
+        (project_dir / "maintainers.yaml").write_text(
+            "project_id:\norg:\nteams:\n",
+            encoding="utf-8",
+        )
+
+        config = DotProjectReader(temp_dir).read()
+        assert config.maintainer_project_id == ""
+        assert config.maintainer_org == ""
+        assert config.maintainer_teams == []
+
+        # Also test a team whose members key is null
+        (project_dir / "maintainers.yaml").write_text(
+            """
+project_id: p
+org: o
+teams:
+  - name: maintainers
+    members:
+  - name: triage
+    members:
+      - "@alice"
+""",
+            encoding="utf-8",
+        )
+        config2 = DotProjectReader(temp_dir).read()
+        assert len(config2.maintainer_teams) == 2
+        assert config2.maintainer_teams[0].members == []
+        assert config2.maintainers == ["alice"]
