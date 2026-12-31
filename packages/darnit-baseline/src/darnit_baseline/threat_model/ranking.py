@@ -19,7 +19,11 @@ from collections import Counter
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .discovery_models import CommandFamily  # noqa: F401  (typing only)
+    from .discovery_models import (  # noqa: F401  (typing only)
+        CommandFamily,
+        GrpcServiceGroup,
+        MessageConsumerGroup,
+    )
 
 from .discovery_models import (
     CandidateFinding,
@@ -319,6 +323,48 @@ def assign_stride_for_cli_families(
         family.stride_categories = assign_cli_stride_categories(union)
 
 
+# ---------------------------------------------------------------------------
+# STRIDE heuristics for gRPC and message consumers
+# ---------------------------------------------------------------------------
+
+
+def assign_stride_for_grpc_services(groups: list[GrpcServiceGroup]) -> None:
+    """Assign heuristic STRIDE categories to gRPC service groups.
+
+    gRPC services expose remote RPC boundaries:
+    - Spoofing: unauthenticated or missing interceptor auth checks.
+    - Tampering: protobuf payload validation and deserialization boundaries.
+    - Information Disclosure: unencrypted transport (missing ``grpc.Creds``)
+      or sensitive response fields.
+    - Denial of Service: streaming RPCs or unbounded message sizes.
+    """
+    for group in groups:
+        cats = ["Spoofing", "Tampering", "Information Disclosure"]
+        if any("Stream" in ic for ic in group.interceptors):
+            cats.append("Denial of Service")
+        group.stride_categories = cats
+        group.needs_reviewer_attention = True
+
+
+def assign_stride_for_message_consumers(groups: list[MessageConsumerGroup]) -> None:
+    """Assign heuristic STRIDE categories to message-consumer groups.
+
+    Message consumers process asynchronous broker payloads:
+    - Spoofing: message authenticity / producer identity verification.
+    - Tampering: untrusted message payload validation / deserialization.
+    - Repudiation: missing audit logging or delivery/ack tracking.
+    - Denial of Service: poison-pill messages, replay, or unbounded queues.
+    """
+    for group in groups:
+        group.stride_categories = [
+            "Spoofing",
+            "Tampering",
+            "Repudiation",
+            "Denial of Service",
+        ]
+        group.needs_reviewer_attention = True
+
+
 __all__ = [
     "severity_for",
     "confidence_for",
@@ -329,4 +375,6 @@ __all__ = [
     "CLI_STRIDE_FALLBACK",
     "assign_cli_stride_categories",
     "assign_stride_for_cli_families",
+    "assign_stride_for_grpc_services",
+    "assign_stride_for_message_consumers",
 ]

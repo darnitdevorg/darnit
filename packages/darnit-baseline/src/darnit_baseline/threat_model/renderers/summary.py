@@ -21,6 +21,8 @@ from .common import (
     VERIFICATION_PROMPT_CLOSE,
     VERIFICATION_PROMPT_OPEN,
     GeneratorOptions,
+    render_grpc_entry_points,
+    render_message_consumer_entry_points,
     repo_display_name,
     risk_counts,
     severity_band,
@@ -391,6 +393,8 @@ def render_summary(
     cli_families: list[Any] | None = None,
     owner: str | None = None,
     repo: str | None = None,
+    grpc_groups: list[Any] | None = None,
+    message_groups: list[Any] | None = None,
 ) -> str:
     """Render the top-level ``SUMMARY.md`` for the multi-file threat model.
 
@@ -434,12 +438,20 @@ def render_summary(
     md.extend(_render_executive_summary(result, all_findings, repo_path, owner=owner, repo=repo))
     md.extend(_render_top_risks(groups, sidecar_matches, options, overflow_hint))
     md.extend(_render_unmitigated(groups, sidecar_matches))
-    md.extend(
-        _render_cli_entry_points(
-            cli_families or [],
-            command_metadata=getattr(result, "cobra_command_metadata", None),
-        )
+    cli_block = _render_cli_entry_points(
+        cli_families or [],
+        command_metadata=getattr(result, "cobra_command_metadata", None),
     )
+    grpc_block = render_grpc_entry_points(grpc_groups or [])
+    msg_block = render_message_consumer_entry_points(message_groups or [])
+    if cli_block:
+        md.extend(cli_block)
+        md.extend(grpc_block)
+        md.extend(msg_block)
+    elif grpc_block or msg_block:
+        md.extend(["## Entry Points", ""])
+        md.extend(grpc_block)
+        md.extend(msg_block)
     md.extend(_render_companion_links())
     md.extend(_render_recommendations(groups, sidecar_matches))
     md.extend(_render_verification_prompts(has_cli_families=bool(cli_families)))
