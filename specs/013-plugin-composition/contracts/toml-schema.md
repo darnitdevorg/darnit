@@ -115,7 +115,7 @@ The key in the table header is the target control ID, quoted because control IDs
 | `security_severity` | `number` | no | If present, replaces the control's `security_severity` (0.0–10.0 CVSS-like). |
 | `description` | `string` | no | If present, replaces the control's `description`. |
 | `docs_url` | `string` | no | If present, replaces the control's `docs_url`. |
-| `tags` | `table<string, any>` | no | Shallow-merged into the control's `tags`. Reserved keys `_composed_from` and `_original_control_id` are silently dropped if redefined (with a WARNING log). |
+| `tags` | `table<string, any>` | no | Shallow-merged into the control's `tags`. Reserved keys `_composed_from`, `_original_control_id`, and `_passes_from` are silently dropped if redefined (with a WARNING log). |
 
 **Rules**:
 
@@ -145,12 +145,13 @@ When two paths through the composition produce the same control ID:
 
 ## 6. Provenance contract
 
-Every control in the resolved set carries two framework-stamped tags:
+Every control in the resolved set carries framework-stamped tags:
 
 | Tag key | Meaning |
 |---|---|
 | `_composed_from` | The slug of the **ultimate non-composite** source the control originated in. For recursive composition (composite-includes-composite), this is preserved from the source's already-resolved control, not overwritten with the intermediate composite's slug. |
 | `_original_control_id` | The control's ID as it appears in the originating non-composite source. Identical to the resolved control's ID in v1; recorded explicitly to future-proof for rename support. |
+| `_passes_from` | When a composite replaces the entire `passes` list, the slug of the framework that supplied the active list. This is separate from the control's origin and is used to register that framework's step types during validation. |
 
 Inline controls (defined directly in the composite's own TOML) are stamped with `_composed_from = "<composite-slug>"` and `_original_control_id = "<their-own-id>"`.
 

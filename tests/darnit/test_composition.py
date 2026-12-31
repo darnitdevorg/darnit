@@ -626,6 +626,7 @@ def test_three_level_chain_resolves(composite_fixtures_dir, fixture_source_loade
             f"{ctrl.tags.get(_TAG_COMPOSED_FROM)!r}"
         )
         assert ctrl.tags.get(_TAG_ORIGINAL_CONTROL_ID) == cid
+    assert result.controls["LEAF-01.01"].tags.get("_passes_from") == "mock-source-mid-composite"
 
 
 @pytest.mark.unit

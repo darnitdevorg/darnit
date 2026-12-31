@@ -11,3 +11,6 @@ spec_version = "mock v1"
 [[compose]]
 source = "mock-source-c-leaf"
 include_all = true
+
+[overrides."LEAF-01.01"]
+passes = [{ handler = "mid_composite_check" }]

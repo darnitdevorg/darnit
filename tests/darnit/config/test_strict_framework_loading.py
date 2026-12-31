@@ -244,6 +244,34 @@ class TestStepTypes:
 
         assert attempts == ["strict-fw"]
 
+    def test_composed_pass_owner_is_registered(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        import darnit.core.discovery as discovery
+
+        attempts: list[str | None] = []
+        registry = get_sieve_handler_registry()
+
+        def register(framework_name: str | None) -> bool:
+            attempts.append(framework_name)
+            if framework_name != "mid-fw":
+                return False
+            registry.set_plugin_context("mid-fw")
+            try:
+                registry.register("mid_owned_check", "deterministic", _loose)
+            finally:
+                registry.set_plugin_context(None)
+            return True
+
+        monkeypatch.setattr(discovery, "register_implementation_handlers", register)
+        path = _toml(
+            tmp_path,
+            '[controls."STR-01".tags]\n_composed_from = "leaf-fw"\n_passes_from = "mid-fw"\n'
+            '[[controls."STR-01".passes]]\nhandler = "mid_owned_check"\n',
+        )
+
+        load_controls_from_framework(load_framework_config(path))
+
+        assert attempts == ["strict-fw", "mid-fw"]
+
     def test_operator_pass_override_naming_a_missing_plugin_step_type_is_error(self, tmp_path: Path) -> None:
         framework = load_framework_config(
             _toml(tmp_path, '[[controls."STR-01".passes]]\nhandler = "file_exists"\nfiles = ["README.md"]\n')
