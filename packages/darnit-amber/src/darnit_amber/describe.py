@@ -10,7 +10,11 @@ reads that statement and writes it in two forms, next to the attestations it cam
               an artifact appendix, with the run id and the command that repeats the run
 
 Nothing here is inferred or looked up: every value is copied from the statement, and what the record does
-not hold (hardware, for one) is said to be missing rather than guessed. No model is involved.
+not hold (hardware, for one) is said to be missing rather than guessed. No model is involved in this part.
+
+With `--paper`, the descriptor also gets a `paper` section (paper.py): where the paper is, its digest, and,
+once `darnit harness -f amber` has run control RE-02.04 and `--report` names its JSON report, the sentences
+the model cited from the paper as stating the environment, the procedure and the results.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .paper import find_paper, statements_from_report, write_paper_text
 from .utils import RunError, read_run, run_dir
 
 DESCRIPTOR_TYPE = "https://darnit.dev/amber/paper-descriptor/v1"
@@ -181,13 +186,53 @@ def render_markdown(descriptor: dict[str, Any]) -> str:
     )
     lines.append(f"- **To repeat:** `{procedure['rerun']}` (compare: `darnit-amber verify {run['id']}`).")
     lines.append(f"- **Not recorded:** {'; '.join(environment['not_recorded'])}.")
+
+    paper = descriptor.get("paper")
+    if paper:
+        lines.append(
+            f"- **Paper:** `{paper['source']}` (sha256 {paper['sha256']}), {paper['pages']} page(s); excerpt of {paper['excerpt_chars']} characters in `{paper['excerpt']}`."
+        )
+        statements = paper.get("statements")
+        if statements is None:
+            lines.append(
+                "- **Paper states:** not read yet; run `darnit harness <checkout> -f amber --format json --output report.json` and `describe --paper ... --report report.json`."
+            )
+        elif statements["cited"]:
+            lines.append(f"- **Paper states** (verbatim, as cited by {statements.get('model') or 'the model'}):")
+            lines += [f"  - {quote}" for quote in statements["cited"]]
+        else:
+            lines.append(
+                f"- **Paper states:** no accepted citation ({statements.get('status')}: {statements.get('reasoning')})."
+            )
     return "\n".join(lines) + "\n"
 
 
-def describe(bundle: Path, run_id: str, *, write: bool = False) -> tuple[dict[str, Any], str]:
-    """Describe a stored run; with `write`, store paper.json and paper.md in its directory."""
+def describe(
+    bundle: Path,
+    run_id: str,
+    *,
+    write: bool = False,
+    paper: Path | None = None,
+    report: Path | None = None,
+) -> tuple[dict[str, Any], str]:
+    """Describe a stored run; with `write`, store paper.json and paper.md in its directory.
+
+    paper:  the paper to excerpt into `<bundle>/paper.txt` (paper.py); `Path()` means find it in the checkout.
+    report: a `darnit harness --format json` report whose RE-02.04 result holds what the model cited.
+    """
     statement = read_run(bundle, run_id)[0]
     descriptor = describe_run(run_id, statement)
+    if paper is not None:
+        if str(paper) in ("", "."):
+            found = find_paper(bundle.resolve().parent)
+            if found is None:
+                raise RunError("no paper found next to the bundle; pass --paper <file>")
+            paper = found
+        descriptor["paper"] = write_paper_text(bundle, paper)
+        if report is not None:
+            descriptor["paper"]["statements"] = statements_from_report(report)
+    elif report is not None:
+        raise RunError("--report needs --paper")
     text = render_markdown(descriptor)
     if write:
         directory = run_dir(bundle, run_id)

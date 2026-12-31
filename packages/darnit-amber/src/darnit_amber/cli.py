@@ -136,6 +136,17 @@ def main(argv: list[str] | None = None) -> int:
     describe_args.add_argument(
         "--write", action="store_true", help=f"also store {PARAGRAPH_FILE} and {DESCRIPTOR_FILE} in the run's directory"
     )
+    describe_args.add_argument(
+        "--paper",
+        nargs="?",
+        const=".",
+        type=Path,
+        help="the paper (.pdf, .tex, .md); writes its setup and results text to <bundle>/paper.txt for RE-02.04"
+        " (no value: find it next to the bundle)",
+    )
+    describe_args.add_argument(
+        "--report", type=Path, help="a `darnit harness -f amber --format json` report: keep what the model cited"
+    )
 
     for q in (verify_args, rerun_args, describe_args):
         q.add_argument("run_id", nargs="?", help="the run (default: the bundle's newest)")
@@ -198,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         run_id = a.run_id or newest_run(a.bundle)
 
         if a.cmd == "describe":
-            descriptor, text = describe(a.bundle, run_id, write=a.write)
+            descriptor, text = describe(a.bundle, run_id, write=a.write, paper=a.paper, report=a.report)
             print(json.dumps(descriptor, indent=2) if a.json else text, end="" if not a.json else "\n")
             if a.write:
                 where = os.path.relpath(a.bundle / "runs" / run_id)

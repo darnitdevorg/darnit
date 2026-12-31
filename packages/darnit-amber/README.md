@@ -61,6 +61,8 @@ It exits 2 on drift.
 
 **`describe`** writes what a paper needs about a run, from its record alone: the artifact and its digest, the command and the image it ran in, the operating system, runtimes and package versions from the lock, the result files with their digests, the signer, and the command that repeats the run. It prints a short "Artifact and reproduction" block in Markdown (`--json` prints the same facts as `paper.json`); `--write` also stores both as `paper.md` and `paper.json` in the run's directory. Nothing is inferred: what the record does not hold (hardware, for one) is listed as not recorded. It does not verify the run; `verify` does.
 
+With `--paper paper.pdf` (or just `--paper` to find `paper.pdf`, `main.tex`, `paper.md` next to the bundle) it also writes `.amber/paper.txt`: the paper's setup, evaluation and results sections and the sentences that name hardware, software versions, datasets or numbers, under the 10,000 characters one model consultation reads. That file is what control RE-02.04 gives a model. Run `darnit harness <checkout> -f amber --format json --output report.json`, then `describe --paper paper.pdf --report report.json`: the sentences the model cited verbatim from the excerpt are kept as `paper.statements` next to the run's record. Nothing from the paper is paraphrased; a citation that is not in the text is rejected by the harness, not kept.
+
 ## Signing
 
 By default a run is signed **keyless** with [Sigstore](https://www.sigstore.dev/). After the experiment finishes you sign in (a browser link, or automatically in CI), and the run is signed as that identity. There is no key to keep.
@@ -90,6 +92,7 @@ A run names its own signer, and a bundle carries its own `key.pub`, but anyone c
     witness.intoto.json         Witness's attestation
     outputs/<path>              copies of the results
     paper.md, paper.json        what a paper needs about the run (`describe --write`)
+  paper.txt                     the paper's setup and results text, for RE-02.04 (`describe --paper`)
   reruns/<time>-<id>/           each rerun: its own runs/, the checkout it ran in, Dockerfile,
                                 commands.log, result.json
 ```
@@ -109,6 +112,7 @@ The audit only reads the repository; it never runs the experiment.
 | RE-02.01 | 2     | no network fetches while building, from a verified run's trace or CI |
 | RE-02.02 | 2     | provenance exists                                                    |
 | RE-02.03 | 2     | a run of the audited commit is in `.amber/`, verifies, and exited 0  |
+| RE-02.04 | 2     | the paper states the setup, procedure and results (`.amber/paper.txt`, a model judgment) |
 | RE-03.01 | 3     | the build is bit-for-bit reproducible                                |
 
 RE-02.03 passes only for a signer the operator trusts. The `repro_run_verified` step's settings list them: `trusted_keys` (key fingerprints) or `trusted_identities` (`[identity, issuer]` pairs). Without one, the control is inconclusive. A run of the commit that does not verify fails it.

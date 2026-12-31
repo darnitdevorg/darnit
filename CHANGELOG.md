@@ -60,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `darnit-amber describe --paper` writes the paper's setup and results text to `.amber/paper.txt`, and the new amber control RE-02.04 asks a model whether the paper states what repeating the experiment needs; with `--report` the sentences it cited are kept as `paper.statements` in `paper.json` (#1522).
 - `darnit-amber describe` writes what a paper needs about a recorded run, from the record alone: artifact, command and image, environment from the lock, results with digests, signer, and how to repeat it, as a Markdown block and as `paper.json` next to the attestations (#1522).
 - `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
   `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
