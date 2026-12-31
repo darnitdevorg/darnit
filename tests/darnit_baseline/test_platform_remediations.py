@@ -78,3 +78,30 @@ def test_org_two_factor_is_manual_only_and_states_its_impact(framework) -> None:
 @pytest.mark.unit
 def test_allow_forking_remediation_is_removed(framework) -> None:
     assert framework.controls["OSPS-AC-02.01"].remediation is None
+
+
+GH_SECURE_CONTROLS = (
+    "OSPS-AC-03.01",
+    "OSPS-AC-03.02",
+    "OSPS-QA-03.01",
+    "OSPS-QA-07.01",
+    "OSPS-VM-03.01",
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("control_id", GH_SECURE_CONTROLS)
+def test_gh_secure_manual_guidance_is_suggestion_only(framework, control_id: str) -> None:
+    control = framework.controls[control_id]
+    handlers = control.remediation.handlers
+
+    assert "gh secure" in (control.help_md or "")
+    assert "--dry-run" in (control.help_md or "")
+
+    manual_handlers = [h for h in handlers if h.handler == "manual"]
+    assert len(manual_handlers) == 1
+    steps_text = " ".join(manual_handlers[0].model_extra["steps"])
+    assert "gh secure" in steps_text
+    assert "--dry-run" in steps_text
+
+    assert all(h.handler != "exec" for h in handlers)
