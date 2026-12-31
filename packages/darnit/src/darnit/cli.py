@@ -1071,21 +1071,19 @@ _JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
 _JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
 
 
+def _strip_jsonc_comment(match: re.Match[str]) -> str:
+    token = match.group(0)
+    if token.startswith('"'):
+        return token
+    newlines = token.count("\n")
+    return "\n" * newlines if newlines else " "
+
+
 def _loads_jsonc(text: str) -> Any:
-    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    without_comments = _JSONC_COMMENT_RE.sub(_strip_jsonc_comment, text)
     normalized = _JSONC_TRAILING_COMMA_RE.sub(
         lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments
     )
-    return json.loads(normalized)
-
-
-_JSONC_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/')
-_JSONC_TRAILING_COMMA_RE = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])')
-
-
-def _loads_jsonc(text: str) -> Any:
-    without_comments = _JSONC_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
-    normalized = _JSONC_TRAILING_COMMA_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", without_comments)
     return json.loads(normalized)
 
 
