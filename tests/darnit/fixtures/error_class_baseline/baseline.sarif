@@ -19,7 +19,7 @@
       "text": "LLM consultation required"
     },
     "partialFingerprints": {
-      "primaryLocationLineHash": "ecb26296f4888ee5"
+      "primaryLocationLineHash": "39f5141385188302"
     },
     "properties": {
       "ospsLevel": 1,
@@ -86,7 +86,7 @@
       "text": "None of the required files found: ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'LICENCE.md', 'LICENCE.txt', 'COPYING', 'COPYING.md', 'COPYING.txt', 'license', 'license.md', 'license.txt', 'licence', 'licence.md', 'licence.txt', 'copying', 'copying.md', 'copying.txt']"
     },
     "partialFingerprints": {
-      "primaryLocationLineHash": "ed25f5476f46ab94"
+      "primaryLocationLineHash": "bc4345ecae4cdd38"
     },
     "properties": {
       "ospsLevel": 1,
