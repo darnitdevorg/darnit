@@ -1096,6 +1096,7 @@ docs_url = "https://keepachangelog.com/"
 name = "StandardizedDependencyTools"
 description = "Use standardized tooling for dependency ingestion"
 tags = { level = 2, domain = "BR", build = true, dependencies = true }
+when = { package_manager_support = "supported" }
 
 # Deterministic: Check for standard dependency manifest files
 docs_url = "https://baseline.openssf.org/versions/2026-02-19#osps-br-0501"
