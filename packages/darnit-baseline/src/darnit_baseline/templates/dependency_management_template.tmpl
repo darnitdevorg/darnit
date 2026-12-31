@@ -6,7 +6,7 @@
 - Dependencies are kept to a minimum
 - All dependencies must have compatible licenses
 <% if scan.dependency_config_path %>
-- Automated dependency updates are configured via << scan.dependency_tool | default('automation') >> ([config](../<< scan.dependency_config_path >>))
+- Automated dependency updates are configured via << scan.dependency_tool | default('automation') >>
 <% else %>
 - TODO: Document how dependencies are reviewed and kept up to date
 <% endif %>
