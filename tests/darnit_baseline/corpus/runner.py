@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from tests.conftest_helpers import write_stand_in_tool
+from tests.conftest_helpers import write_stand_in_tool, write_windows_python_exe
 
 CORPUS_ROOT = Path(__file__).resolve().parent
 LABELS_FILE = "labels.toml"
@@ -570,9 +570,12 @@ def run_fixture(fixture: Fixture, framework: Framework) -> FixtureRun:
         bin_dir.mkdir()
         stub_path = bin_dir / "gh.py"
         stub_path.write_text(_GH_STUB, encoding="utf-8")
-        write_stand_in_tool(
-            bin_dir, "gh", script=f'exec {shlex.quote(sys.executable)} -I {shlex.quote(str(stub_path))} "$@"'
-        )
+        if os.name == "nt":
+            write_windows_python_exe(bin_dir, "gh", stub_path)
+        else:
+            write_stand_in_tool(
+                bin_dir, "gh", script=f'exec {shlex.quote(sys.executable)} -I {shlex.quote(str(stub_path))} "$@"'
+            )
         _write_tools(bin_dir, fixture.tools)
         recordings = fixture.recordings()
         recordings_path = scratch / "platform.json"

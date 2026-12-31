@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -66,10 +67,23 @@ def _keypair(directory: Path) -> tuple[Path, Path]:
 @pytest.fixture
 def amber(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """An experiment in a git repository, a fake witness, a key pair, and one recorded run."""
-    (tmp_path / "bin").mkdir()
-    (tmp_path / "bin/witness").write_text(f"#!{sys.executable}\n{FAKE_WITNESS}")
-    (tmp_path / "bin/witness").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    path_entries = [str(bin_dir)]
+    if os.name == "nt":
+        from tests.conftest_helpers import find_windows_sh, write_windows_python_exe
+
+        witness_py = bin_dir / "witness.py"
+        witness_py.write_text(FAKE_WITNESS, encoding="utf-8", newline="\n")
+        write_windows_python_exe(bin_dir, "witness", witness_py)
+        if not shutil.which("sh.exe") and (sh_exe := find_windows_sh()):
+            path_entries.append(str(Path(sh_exe).parent))
+    else:
+        (bin_dir / "witness").write_text(f"#!{sys.executable}\n{FAKE_WITNESS}")
+        (bin_dir / "witness").chmod(0o755)
+    if existing_path := os.environ.get("PATH"):
+        path_entries.append(existing_path)
+    monkeypatch.setenv("PATH", os.pathsep.join(path_entries))
     monkeypatch.setattr(amber_rerun, "timestamps", lambda e: [{"signature": 0, "trusted": True}])
     key, pub = _keypair(tmp_path)
 

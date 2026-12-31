@@ -209,9 +209,16 @@ def test_gh_stub_runs_when_the_python_path_has_a_space(
 ) -> None:
     """A space in the interpreter's path must not stop the gh stub from starting (#892)."""
     spaced = tmp_path / "with space"
-    spaced.mkdir()
-    python = spaced / "python"
-    python.symlink_to(sys.executable)
+    if sys.platform == "win32":
+        import _winapi
+
+        target_python = Path(getattr(sys, "_base_executable", sys.executable))
+        _winapi.CreateJunction(str(target_python.parent), str(spaced))
+        python = spaced / target_python.name
+    else:
+        spaced.mkdir()
+        python = spaced / "python"
+        python.symlink_to(sys.executable)
     monkeypatch.setattr(sys, "executable", str(python))
     recorded = '[fixture.platform."/repos/$OWNER/$REPO"]\nstatus = 200\nbody = { private = false }\n\n'
     _fixture(corpus, "public", recorded + _label("SYN-04", "PASS"))
