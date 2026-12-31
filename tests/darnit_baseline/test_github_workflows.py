@@ -248,6 +248,22 @@ class TestRegistration:
         assert info.existence_ceiling is None
         assert set(info.settings) == {"actions"}
 
+    def test_zizmor_audit_registration_metadata(self) -> None:
+        info = get_sieve_handler_registry().get("zizmor_audit")
+
+        assert info is not None
+        assert set(info.ceiling) == {"pass", "fail"}
+        assert info.existence_ceiling is None
+        assert set(info.settings) == {
+            "actions",
+            "pass_exit_codes",
+            "fail_exit_codes",
+            "output_format",
+            "timeout",
+            "env",
+        }
+        assert set(info.expression_names) == {"output", "project"}
+
 
 class TestShippedSteps:
     @pytest.fixture(scope="class")
@@ -258,8 +274,9 @@ class TestShippedSteps:
     def test_step_runs_first(self, controls, control_id: str) -> None:
         handlers = [step.handler for step in controls[control_id].passes]
 
-        assert handlers[:2] == ["github_workflows_present", "exec"]
+        assert handlers[:2] == ["github_workflows_present", "zizmor_audit"]
         assert handlers.count("github_workflows_present") == 1
+        assert handlers.count("zizmor_audit") == 1
         assert handlers[-1] == "manual"
 
     @pytest.mark.parametrize(
@@ -269,10 +286,12 @@ class TestShippedSteps:
     def test_only_br_01_01_counts_action_definitions(self, controls, control_id: str, settings: dict) -> None:
         """BR-01.01's zizmor audit (template-injection) reads actions; AC-04.02's (excessive-permissions)
         does not."""
-        step = controls[control_id].passes[0]
+        step0 = controls[control_id].passes[0]
+        step1 = controls[control_id].passes[1]
 
-        assert step.model_extra == settings
-        assert (step.concludes, step.existence, step.promotion, step.when) == (None, False, None, None)
+        assert step0.model_extra == settings
+        assert (step0.concludes, step0.existence, step0.promotion, step0.when) == (None, False, None, None)
+        assert step1.model_extra.get("actions", None) is (True if settings else None)
 
     def test_no_other_control_uses_it(self, controls) -> None:
         using = sorted(
