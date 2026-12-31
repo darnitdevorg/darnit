@@ -683,7 +683,15 @@ def get_git_commit(local_path: str) -> str | None:
 
 
 def detect_default_branch(repo_path: str | Path) -> str:
-    """Read the full default branch name from origin/HEAD, falling back to main."""
+    """Read the full default branch name of origin, falling back to main.
+
+    ``refs/remotes/origin/HEAD`` is read first. ``git clone`` creates it, but a
+    checkout that only fetches one ref, as ``actions/checkout`` does, has no
+    such ref (#1274). The CI platform's default branch is then used, when the
+    CI run is for the repository the checkout's origin names. No git
+    transport is started in the checkout: its configuration could run
+    commands (#617). ``main`` is used only when neither answers.
+    """
     try:
         result = subprocess.run(
             program_argv(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], repo_path),
@@ -700,7 +708,29 @@ def detect_default_branch(repo_path: str | Path) -> str:
         prefix = "refs/remotes/origin/"
         if ref.startswith(prefix):
             return ref.removeprefix(prefix)
-    return "main"
+    return _ci_default_branch(repo_path) or "main"
+
+
+def _ci_default_branch(repo_path: str | Path) -> str | None:
+    """The default branch the CI platform reports, when the run is for this checkout's origin, or None.
+
+    GitHub Actions gives it in the event payload (``repository.default_branch``),
+    GitLab CI in ``CI_DEFAULT_BRANCH``; both are read by ``detect_ci_run``.
+    A CI job may audit a checkout of another repository, so the value is used
+    only when the run's repository is the one the checkout's origin names.
+    """
+    from darnit.trust.ci import detect_ci_run
+
+    run = detect_ci_run()
+    if run is None or not run.repository:
+        return None
+    branch = run.facts.get("default_branch")
+    if not isinstance(branch, str) or not branch:
+        return None
+    checkout = detect_checkout_identity(str(repo_path))
+    if checkout is None or checkout.canonical != run.repository:
+        return None
+    return branch
 
 
 def get_git_ref(local_path: str) -> str | None:
