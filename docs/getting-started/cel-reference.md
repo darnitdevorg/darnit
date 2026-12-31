@@ -114,44 +114,62 @@ output.json.items.exists(x, x.name == "README.md")
 
 ## TOML String Escaping
 
-This is the most common source of bugs. TOML has two string types relevant to CEL:
+This is the most common source of bugs. A regex inside a CEL expression goes
+through two layers of escaping: TOML reads the string first, then CEL reads the
+string literal inside the expression (the `"..."` passed to `matches()`).
 
 ### Literal strings (single-quoted) — PREFERRED
 
-In TOML literal strings (`'...'`), backslashes are **literal characters**. No escape processing occurs.
+In TOML literal strings (`'...'`), backslashes are **literal characters**. TOML
+passes them to CEL unchanged.
+
+CEL then expands the escape sequences in its own string literal (the `"..."`
+passed to `matches()`): `\\` becomes one backslash, and `\n`, `\t`, `\b`
+and the other CEL escapes become control characters. So write **two
+backslashes for every backslash the regex needs**:
 
 ```toml
-# What you write in TOML → What CEL receives
-expr = 'output.stdout.matches("version\\s+\\d+\\.\\d+")'
-#                                                  ^^
-# WRONG — this sends two backslashes to CEL
-
-expr = 'output.stdout.matches("version\s+\d+\.\d+")'
-#                                              ^^
-# CORRECT — CEL receives \. which is regex for "literal dot"
+# matches() gets the regex  \bversion\s+\d+\.\d+\b
+expr = 'output.stdout.matches("\\bversion\\s+\\d+\\.\\d+\\b")'
 ```
 
-**Rule**: In literal strings, `\.` in TOML = `\.` in CEL regex (matches literal dot).
+One backslash only works by accident. `\.`, `\d` and `\s` are not CEL
+escapes; darnit's CEL library (cel-python) keeps them as written, although the
+CEL specification makes an unknown escape a parse error. `\b`, `\t` and the
+other CEL escapes are expanded, so with one backslash `\b` becomes a backspace
+character and a word boundary silently never matches.
+
+`openssf-baseline.toml` uses the two-backslash form, for example
+`Apache-2\\.0` in `OSPS-LE-02.01`.
 
 ### Basic strings (double-quoted)
 
-In TOML basic strings (`"..."`), backslashes ARE escape characters. You need double escaping:
+In TOML basic strings (`"..."`), backslashes ARE escape characters, so TOML
+expands them before CEL does:
 
 ```toml
 expr = "output.stdout.matches(\"version\\s+\\d+\\\\.\\d+\")"
 # Messy — avoid this. Use literal strings instead.
 ```
 
-### Common escaping mistakes
+### Escaping in a TOML literal string
 
-| TOML literal string | CEL receives | Regex meaning |
-|---------------------|-------------|---------------|
-| `'\.'` | `\.` | Literal dot |
-| `'\\.'` | `\\.` | Backslash + any char (WRONG) |
-| `'\n'` | `\n` | Newline |
-| `'\\n'` | `\\n` | Literal backslash + n |
+| TOML literal string | Regex `matches()` uses | Matches |
+|---------------------|------------------------|---------|
+| `'\\.'` | `\.` | A literal dot (recommended) |
+| `'\.'` | `\.` | A literal dot (works in cel-python only) |
+| `'\\\\.'` | `\\.` | A backslash, then any character |
+| `'\\b'` | `\b` | A word boundary |
+| `'\b'` | A backspace character | A backspace, so a word boundary never matches |
+| `'\\n'` | `\n` | A newline |
+| `'\n'` | A newline character | A newline |
 
-**Bottom line**: In TOML literal strings, use `\.` not `\\.` for regex literal dots.
+### Patterns in `regex` and `pattern` steps are not CEL
+
+The `pattern` of a `regex` or `pattern` step goes to Python's `re` directly,
+with no CEL layer. There, in a TOML literal string, `'\.env'` matches `.env`,
+but `'\\.env'` is a backslash followed by any character and never matches
+`.env` (#918). The two-backslash rule above applies only to `expr`.
 
 ## Common Pitfalls
 
@@ -167,15 +185,18 @@ expr = '!(output.any_match)'
 expr = 'output.json.enabled && output.exit_code == 0'
 ```
 
-### 2. Over-escaping in TOML literal strings
+### 2. Two backslashes in a `regex` step pattern
 
 ```toml
-# WRONG — sends \\ to CEL regex
-expr = 'output.stdout.matches("v\\d+\\.\\d+")'
+# WRONG — Python re receives \\.env: a backslash, then any character
+pattern = { patterns = { env_files = '\\.env' } }
 
-# CORRECT — sends \ to CEL regex
-expr = 'output.stdout.matches("v\d+\.\d+")'
+# CORRECT — Python re receives \.env: a literal dot
+pattern = { patterns = { env_files = '\.env' } }
 ```
+
+Inside a CEL `expr` it is the other way round: use two backslashes; see
+[TOML String Escaping](#toml-string-escaping).
 
 ### 3. Missing parentheses with negation
 

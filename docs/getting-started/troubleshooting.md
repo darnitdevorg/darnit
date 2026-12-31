@@ -173,14 +173,17 @@ Use `--force-with-lease` (not `--force`) to safely update your fork's branch.
    expr = '!(output.any_match)'
    ```
 
-2. **Use `\.` not `\\.`** in TOML literal strings for regex dots:
+2. **Use two backslashes for a regex inside `matches()`** in TOML literal strings.
+   CEL expands escapes in its own strings, so a single `\b` becomes a backspace:
    ```toml
-   # WRONG — over-escaped
-   expr = 'output.stdout.matches("v\\d+\\.\\d+")'
+   # WRONG — \b reaches the regex as a backspace, so this never matches
+   expr = 'output.stdout.matches("\bv\d+\.\d+")'
 
    # CORRECT
-   expr = 'output.stdout.matches("v\d+\.\d+")'
+   expr = 'output.stdout.matches("\\bv\\d+\\.\\d+")'
    ```
+   A `regex` step's `pattern` has no CEL layer: there use one backslash
+   (see [TOML String Escaping](cel-reference.md#toml-string-escaping)).
 
 3. **Use `&&` and `||`** not `and` and `or`:
    ```toml
