@@ -139,10 +139,65 @@ db = ['pymongo>=4.0', 'django']
         assert "mongodb" in declared
         assert "django" in declared
 
+    def test_parses_poetry_and_dependency_groups(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            """
+[tool.poetry.dependencies]
+python = "^3.11"
+redis = "^5.0"
+
+[tool.poetry.group.db.dependencies]
+pymongo = { version = "^4.0", optional = true }
+
+[tool.poetry.dev-dependencies]
+flask = "*"
+
+[dependency-groups]
+test = ["django>=4.2", { include-group = "lint" }]
+lint = []
+""",
+            encoding="utf-8",
+        )
+        declared: set[str] = set()
+        _parse_pyproject_toml(str(tmp_path), declared)
+        assert declared == {"redis", "mongodb", "flask", "django"}
+
+    def test_ignores_strings_that_are_not_dependencies(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            """
+[project]
+name = "redis"
+keywords = ["mysql", "flask"]
+dependencies = ["fastapi"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["django"]
+""",
+            encoding="utf-8",
+        )
+        declared: set[str] = set()
+        _parse_pyproject_toml(str(tmp_path), declared)
+        assert declared == {"fastapi"}
+
+    def test_parses_pyproject_with_utf8_bom(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["redis>=5"]\n', encoding="utf-8-sig")
+        declared: set[str] = set()
+        _parse_pyproject_toml(str(tmp_path), declared)
+        assert declared == {"redis"}
+
+    def test_invalid_pyproject_does_not_stop_the_others(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text("dependencies = [", encoding="utf-8")
+        nested = tmp_path / "service"
+        nested.mkdir()
+        (nested / "pyproject.toml").write_text('[project]\ndependencies = ["redis"]\n', encoding="utf-8")
+        declared: set[str] = set()
+        _parse_pyproject_toml(str(tmp_path), declared)
+        assert declared == {"redis"}
+
     def test_skips_excluded_directories(self, tmp_path: Path) -> None:
         venv_dir = tmp_path / ".venv" / "sub"
         venv_dir.mkdir(parents=True)
-        (venv_dir / "pyproject.toml").write_text('dependencies = ["flask"]', encoding="utf-8")
+        (venv_dir / "pyproject.toml").write_text('[project]\ndependencies = ["flask"]', encoding="utf-8")
 
         declared: set[str] = set()
         _parse_pyproject_toml(str(tmp_path), declared)
@@ -345,7 +400,7 @@ class TestParseDependencyManifests:
     """Tests for the aggregated parse_dependency_manifests entry point."""
 
     def test_aggregates_across_multiple_manifests(self, tmp_path: Path) -> None:
-        (tmp_path / "pyproject.toml").write_text('dependencies = ["fastapi"]\n', encoding="utf-8")
+        (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["fastapi"]\n', encoding="utf-8")
         (tmp_path / "package.json").write_text('{"dependencies": {"next": "^14.0"}}', encoding="utf-8")
         (tmp_path / "requirements.txt").write_text("redis>=4.0\n", encoding="utf-8")
         (tmp_path / "go.mod").write_text("module demo\n\nrequire github.com/gin-gonic/gin v1.9.1\n", encoding="utf-8")
