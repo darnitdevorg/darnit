@@ -2123,6 +2123,14 @@ Audit entry points that read `origin/HEAD` from a local checkout pass the full d
 - **THEN** it MUST delegate to `run_sieve_audit()` for the sieve execution
 - **AND** it MAY add implementation-specific pre-processing (config loading, tag filtering) and post-processing (attestation, custom formatting)
 
+#### Requirement: Harness timeout shutdown
+- **WHEN** the harness's total audit deadline expires
+- **THEN** `HarnessRun.run()` MUST raise `HarnessRunTimeout` and the CLI MUST exit with `INTERNAL_ERROR` (3)
+- **AND** loop and interpreter shutdown MUST NOT wait for a blocked initial-audit worker thread
+- **AND** the deadline MUST cover the initial audit and model judgments together, excluding interactive question collection
+
+A synchronous audit thread cannot be forcibly cancelled. In an embedding process that remains alive after a timeout, it may finish in the background; the CLI does not join it at exit.
+
 ### 10.2 No Duplicate Utility Functions
 
 A given function signature and purpose MUST NOT appear more than once within the `darnit` framework package. When a utility function is needed in multiple modules, it SHALL be defined in one canonical location and imported elsewhere.
