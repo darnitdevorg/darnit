@@ -1,4 +1,4 @@
-"""Mitigation sidecar: load, save, fingerprint, match, stale detection.
+﻿"""Mitigation sidecar: load, save, fingerprint, match, stale detection.
 
 The sidecar file at ``.project/threatmodel/mitigations.yaml`` stores
 reviewer decisions about threat model findings.  It is human-edited;
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ def compute_fingerprint(finding: CandidateFinding, repo_root: Path) -> str:
 
     The fingerprint incorporates the query ID, the repository-relative file
     path, and a whitespace-normalized representation of the code snippet.
-    This means file renames invalidate the fingerprint (by design — see
+    This means file renames invalidate the fingerprint (by design â€” see
     spec FR-009).
 
     Returns a string like ``sha256:a1b2c3d4e5f6g7h8`` (16 hex chars).
@@ -47,7 +48,7 @@ def compute_fingerprint(finding: CandidateFinding, repo_root: Path) -> str:
 def load_sidecar(repo_root: Path) -> MitigationSidecar | None:
     """Load the mitigation sidecar from ``.project/threatmodel/mitigations.yaml``.
 
-    Returns ``None`` if the file does not exist (first run — not an error).
+    Returns ``None`` if the file does not exist (first run â€” not an error).
     Raises ``ValueError`` if the file exists but is malformed (FR-018).
     """
     sidecar_path = repo_root / SIDECAR_REL_PATH
@@ -57,46 +58,109 @@ def load_sidecar(repo_root: Path) -> MitigationSidecar | None:
     try:
         raw = yaml.safe_load(read_repository_text(repo_root, sidecar_path))
     except OutsideRepositoryError as exc:
-        raise ValueError(f"Sidecar file {exc.entry} resolves outside the repository") from exc
+        raise ValueError(
+            f"Sidecar file {exc.entry} resolves outside the repository"
+        ) from exc
     except yaml.YAMLError as exc:
-        raise ValueError(f"Malformed sidecar file at {sidecar_path}: {exc}") from exc
+        raise ValueError(
+            f"Malformed sidecar file at {sidecar_path}: {exc}"
+        ) from exc
 
     if not isinstance(raw, dict):
-        raise ValueError(f"Sidecar file at {sidecar_path} must be a YAML mapping, got {type(raw).__name__}")
+        raise ValueError(
+            f"Sidecar file at {sidecar_path} must be a YAML mapping, "
+            f"got {type(raw).__name__}"
+        )
 
     version = raw.get("version")
-    if version != "1":
-        raise ValueError(f"Unsupported sidecar version {version!r} at {sidecar_path}; expected '1'")
+    if not isinstance(version, str) or version != "1":
+        raise ValueError(
+            f"Unsupported sidecar version {version!r} at {sidecar_path}; "
+            "expected '1'"
+        )
+
+    entries_data = raw.get("entries")
+    if not isinstance(entries_data, list):
+        raise ValueError(
+            f"Sidecar field 'entries' at {sidecar_path} must be a list, "
+            f"got {type(entries_data).__name__}"
+        )
 
     entries: list[MitigationEntry] = []
     seen_fingerprints: set[str] = set()
-    for item in raw.get("entries", []):
+    text_fields = ("note", "reviewer", "reviewed_at", "query_id", "file_hint")
+
+    for index, item in enumerate(entries_data):
         if not isinstance(item, dict):
-            raise ValueError(f"Sidecar entry must be a mapping, got {type(item).__name__}")
-        fp = item.get("fingerprint", "")
-        if fp in seen_fingerprints:
-            raise ValueError(f"Duplicate fingerprint {fp!r} in sidecar at {sidecar_path}")
-        seen_fingerprints.add(fp)
+            raise ValueError(
+                f"Sidecar entry {index} must be a mapping, "
+                f"got {type(item).__name__}"
+            )
+
+        fp = item.get("fingerprint")
+        if not isinstance(fp, str):
+            raise ValueError(
+                f"Sidecar entry {index} field 'fingerprint' must be a string"
+            )
+
+        if re.fullmatch(r"sha256:[0-9a-f]{16}", fp) is None:
+            raise ValueError(
+                f"Invalid fingerprint {fp!r} in sidecar entry {index}; "
+                "expected 'sha256:' followed by 16 lowercase hexadecimal characters"
+            )
+
+        status_value = item.get("status")
+        if not isinstance(status_value, str):
+            raise ValueError(
+                f"Sidecar entry {index} field 'status' must be a string"
+            )
 
         try:
-            status = MitigationStatus(item["status"])
-        except (KeyError, ValueError) as exc:
-            raise ValueError(f"Invalid or missing status in sidecar entry (fingerprint={fp!r}): {exc}") from exc
+            status = MitigationStatus(status_value)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid or missing status in sidecar entry "
+                f"(fingerprint={fp!r}): {exc}"
+            ) from exc
+
+        optional_text = {}
+        for field_name in text_fields:
+            value = item.get(field_name, "")
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"Sidecar entry {index} field "
+                    f"'{field_name}' must be a string"
+                )
+            optional_text[field_name] = value
+
+        stale = item.get("stale", False)
+        if not isinstance(stale, bool):
+            raise ValueError(
+                f"Sidecar entry {index} field 'stale' must be a boolean"
+            )
+
+        if fp in seen_fingerprints:
+            raise ValueError(
+                f"Duplicate fingerprint {fp!r} in sidecar at {sidecar_path}"
+            )
+
+        seen_fingerprints.add(fp)
 
         entries.append(
             MitigationEntry(
                 fingerprint=fp,
                 status=status,
-                note=item.get("note", ""),
-                reviewer=item.get("reviewer", ""),
-                reviewed_at=item.get("reviewed_at", ""),
-                query_id=item.get("query_id", ""),
-                file_hint=item.get("file_hint", ""),
-                stale=item.get("stale", False),
+                note=optional_text["note"],
+                reviewer=optional_text["reviewer"],
+                reviewed_at=optional_text["reviewed_at"],
+                query_id=optional_text["query_id"],
+                file_hint=optional_text["file_hint"],
+                stale=stale,
             )
         )
 
     return MitigationSidecar(entries=entries)
+
 
 
 def save_sidecar(repo_root: Path, sidecar: MitigationSidecar) -> None:
@@ -117,7 +181,7 @@ def render_sidecar(sidecar: MitigationSidecar) -> str:
         "#\n"
         "# Mitigation decisions for threat model findings.\n"
         "# This file is hand-edited by reviewers and read by the threat model generator.\n"
-        "# The generator NEVER creates or deletes entries — only sets the `stale` flag.\n"
+        "# The generator NEVER creates or deletes entries â€” only sets the `stale` flag.\n"
         "#\n"
         "# Fingerprints include the file path. Renaming a file will make its entries stale.\n"
         "# Re-record decisions against the new path after a deliberate rename.\n"
@@ -154,7 +218,7 @@ def match_findings(
 ) -> dict[str, MitigationEntry]:
     """Match finding fingerprints against sidecar entries.
 
-    Returns a dict mapping ``fingerprint → MitigationEntry`` for every
+    Returns a dict mapping ``fingerprint â†’ MitigationEntry`` for every
     finding that has a matching sidecar entry.
     """
     lookup = {e.fingerprint: e for e in sidecar.entries}
@@ -181,7 +245,7 @@ def detect_stale(
     for entry in sidecar.entries:
         is_active = entry.fingerprint in active_fingerprints
         if is_active and entry.stale:
-            # Fingerprint reappeared — clear stale flag.
+            # Fingerprint reappeared â€” clear stale flag.
             new_entries.append(
                 MitigationEntry(
                     fingerprint=entry.fingerprint,
@@ -196,7 +260,7 @@ def detect_stale(
             )
             changed = True
         elif not is_active and not entry.stale:
-            # Fingerprint no longer present — mark stale.
+            # Fingerprint no longer present â€” mark stale.
             new_entries.append(
                 MitigationEntry(
                     fingerprint=entry.fingerprint,

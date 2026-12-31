@@ -1,4 +1,4 @@
-"""Tests for the mitigation sidecar module."""
+﻿"""Tests for the mitigation sidecar module."""
 
 from __future__ import annotations
 
@@ -81,6 +81,57 @@ class TestComputeFingerprint:
 class TestLoadSidecar:
     def test_returns_none_when_file_missing(self, tmp_path: Path) -> None:
         assert load_sidecar(tmp_path) is None
+    def test_rejects_null_entries(self, tmp_path):
+        sidecar = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text('version: "1"\nentries: null', encoding="utf-8")
+
+        with pytest.raises(ValueError, match="entries.*list"):
+            load_sidecar(tmp_path)
+
+    def test_rejects_non_string_fingerprint(self, tmp_path):
+        sidecar = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text(
+            'version: "1"\nentries:\n  - fingerprint: []\n    status: mitigated',
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="fingerprint.*string"):
+            load_sidecar(tmp_path)
+
+    def test_rejects_invalid_fingerprint_format(self, tmp_path):
+        sidecar = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text(
+            'version: "1"\nentries:\n  - fingerprint: invalid\n    status: mitigated',
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="Invalid fingerprint"):
+            load_sidecar(tmp_path)
+
+    def test_rejects_non_string_optional_field(self, tmp_path):
+        sidecar = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text(
+            'version: "1"\nentries:\n  - fingerprint: sha256:abcdef0123456789\n    status: mitigated\n    note: []',
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="note.*string"):
+            load_sidecar(tmp_path)
+
+    def test_rejects_non_boolean_stale(self, tmp_path):
+        sidecar = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
+        sidecar.parent.mkdir(parents=True)
+        sidecar.write_text(
+            'version: "1"\nentries:\n  - fingerprint: sha256:abcdef0123456789\n    status: mitigated\n    stale: "false"',
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="stale.*boolean"):
+            load_sidecar(tmp_path)
 
     def test_loads_valid_yaml(self, tmp_path: Path) -> None:
         sidecar_path = tmp_path / ".project" / "threatmodel" / "mitigations.yaml"
@@ -163,16 +214,16 @@ class TestSaveSidecar:
     def test_preserves_entry_ordering(self, tmp_path: Path) -> None:
         sidecar = MitigationSidecar(
             entries=[
-                MitigationEntry(fingerprint="sha256:cccc", status=MitigationStatus.ACCEPTED),
-                MitigationEntry(fingerprint="sha256:aaaa", status=MitigationStatus.MITIGATED),
-                MitigationEntry(fingerprint="sha256:bbbb", status=MitigationStatus.FALSE_POSITIVE),
+               MitigationEntry(fingerprint="sha256:cccccccccccccccc", status=MitigationStatus.ACCEPTED),
+               MitigationEntry(fingerprint="sha256:aaaaaaaaaaaaaaaa", status=MitigationStatus.MITIGATED),
+               MitigationEntry(fingerprint="sha256:bbbbbbbbbbbbbbbb", status=MitigationStatus.FALSE_POSITIVE),
             ]
         )
         save_sidecar(tmp_path, sidecar)
         loaded = load_sidecar(tmp_path)
         assert loaded is not None
         fps = [e.fingerprint for e in loaded.entries]
-        assert fps == ["sha256:cccc", "sha256:aaaa", "sha256:bbbb"]
+        assert fps == ["sha256:cccccccccccccccc", "sha256:aaaaaaaaaaaaaaaa", "sha256:bbbbbbbbbbbbbbbb"]
 
     def test_includes_header_comment(self, tmp_path: Path) -> None:
         save_sidecar(tmp_path, MitigationSidecar(entries=[]))
