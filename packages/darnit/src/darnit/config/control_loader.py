@@ -18,7 +18,6 @@ Example:
         register_control(control)
 """
 
-import shlex
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -535,7 +534,7 @@ def validate_remediation_steps(
             reject(f"step type {inv.handler!r} is not registered")
         _validate_step_keys(inv, info, reject)
         if inv.handler == "exec":
-            _validate_exec_personal_record(inv.model_extra or {}, reject)
+            _validate_exec_command(inv.model_extra or {}, reject)
 
 
 def validate_step_authority(
@@ -647,7 +646,7 @@ def validate_step_authority(
             _validate_evidence_fields(inv.model_extra or {}, reject)
             _validate_auth_fields(inv.model_extra or {}, reject)
         if inv.handler == "exec":
-            _validate_exec_personal_record(inv.model_extra or {}, reject)
+            _validate_exec_command(inv.model_extra or {}, reject)
 
 
 def _validate_expr_decides(handler: str, expr: Any, provided: frozenset[str], reject: Callable[[str], None]) -> None:
@@ -715,13 +714,16 @@ def _validate_auth_fields(step: dict[str, Any], reject: Callable[[str], None]) -
     reject(f"auth_fields must be a mapping of response body keys to reasons, not {fields!r}")
 
 
-def _validate_exec_personal_record(step: dict[str, Any], reject: Callable[[str], None]) -> None:
-    """An exec step may not run ``gh api`` against a personal record (feature 044, framework-design 3.8)."""
+def _validate_exec_command(step: dict[str, Any], reject: Callable[[str], None]) -> None:
+    """An exec ``command`` is a list (framework-design 3.3) that may not run ``gh api`` on a personal record (3.8)."""
     command = step.get("command")
-    if isinstance(command, str):
-        command = shlex.split(command)
-    if not isinstance(command, list):
+    if command is None:
         return
+    if not isinstance(command, list):
+        reject(
+            f"command must be a list of arguments, not {type(command).__name__}; "
+            'write command = ["program", "argument"]'
+        )
     args = [str(a) for a in command]
     for i in range(len(args) - 1):
         if Path(args[i]).name != "gh" or args[i + 1] != "api":
