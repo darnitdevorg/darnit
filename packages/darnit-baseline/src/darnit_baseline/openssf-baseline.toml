@@ -2057,6 +2057,8 @@ project_path = "dependencies.manifest"
 discover = [
     "package.json", "requirements.txt", "pyproject.toml",
     "Cargo.toml", "go.mod", "pom.xml", "build.gradle", "Gemfile",
+    "build.gradle.kts", "composer.json", "mix.exs", "Package.swift",
+    "Pipfile", "pubspec.yaml", "setup.py",
 ]
 kind = "file"
 
