@@ -272,6 +272,44 @@ def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monk
     assert data["mcp"]["servers"]["darnit"]["type"] == "local"
 
 
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        '{"timeout": 1/*note*/2}',
+        '{"enabled": tr/*x*/ue}',
+        '{"disabled": fa/*x*/lse}',
+        '{"empty": nu/*x*/ll}',
+        '{"items": [1/*test*/2]}',
+        '{"items": [1/*a\nb*/2]}',
+    ],
+)
+def test_loads_jsonc_rejects_comment_merged_tokens(malformed: str) -> None:
+    from darnit.cli import _loads_jsonc
+
+    with pytest.raises(json.JSONDecodeError):
+        _loads_jsonc(malformed)
+
+
+def test_loads_jsonc_valid_comments_strings_and_trailing_commas() -> None:
+    from darnit.cli import _loads_jsonc
+
+    raw = (
+        "// leading comment\n"
+        "{\n"
+        '  "url": "https://example.com/*not-a-comment*/", // inline\n'
+        "  /* multi-line\n"
+        '     comment */ "count": /* inline */ 42,\n'
+        '  "items": [1, /* trailing */ ],\n'
+        "} // eof comment"
+    )
+
+    assert _loads_jsonc(raw) == {
+        "url": "https://example.com/*not-a-comment*/",
+        "count": 42,
+        "items": [1],
+    }
+
+
 @pytest.mark.parametrize(("client", "filename"), [("claude-code", ".claude.json"), ("cursor", ".cursor/mcp.json")])
 @pytest.mark.parametrize("has_backup", [False, True])
 @pytest.mark.parametrize("response", ["n", "", "y", None], ids=["decline", "default", "accept", "force"])
