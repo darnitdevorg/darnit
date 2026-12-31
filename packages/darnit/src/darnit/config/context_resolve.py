@@ -201,6 +201,14 @@ def _repository_records(files: ProjectFiles) -> dict[str, ConfirmationRecord]:
         return {}
     records = {}
     for name, entry in confirmations.items():
+        if not isinstance(entry, dict):
+            logger.warning(
+                "Ignoring %s confirmations.%s: expected a mapping, got %s",
+                EXTENSION_FILE,
+                name,
+                type(entry).__name__,
+            )
+            continue
         try:
             fields = {k: _timestamp_text(v) for k, v in entry.items()}
             records[canonical_key(str(name))] = ConfirmationRecord.model_validate({**fields, "location": "repository"})

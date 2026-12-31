@@ -127,7 +127,8 @@ def _repository_record(
     a recorded ``expires_at`` is kept unless a new one is given.
     """
     files = load_project_config_checked(local_path)
-    existing = ((files.extension.data or {}).get("confirmations") or {}).get(key)
+    confirmations = (files.extension.data or {}).get("confirmations")
+    existing = confirmations.get(key) if isinstance(confirmations, dict) else None
     existing = existing if isinstance(existing, dict) else {}
     project_expiry = existing.get("expires_at")
     if existing.get("value_digest") != digest:
@@ -521,7 +522,8 @@ def delete_stored_value(local_path: str, key: str) -> WriteResult:
     names = [name for name in (key, *legacy_names(key)) if name in context]
     ci = extension.get("ci")
     in_ci = key == "ci_provider" and isinstance(ci, dict) and ci.get("provider") is not None
-    if names or in_ci or key in (extension.get("confirmations") or {}):
+    confirmations = extension.get("confirmations") if isinstance(extension.get("confirmations"), dict) else {}
+    if names or in_ci or key in confirmations:
 
         def mutate(data: Any) -> None:
             for name in names:

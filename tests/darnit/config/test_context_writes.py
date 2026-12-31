@@ -313,6 +313,19 @@ class TestRefusals:
         assert result.outcome == "confirmed"
         assert _darnit(repo)["context"]["required_status_checks"] == checks
 
+    @pytest.mark.parametrize("bad_confirmations", ["none", ["maintainers"], 123])
+    def test_non_mapping_confirmations_section_does_not_crash_confirm(
+        self, repo: Path, bad_confirmations: Any
+    ) -> None:
+        _write(repo, "darnit.yaml", yaml.safe_dump({"confirmations": bad_confirmations}))
+
+        result = _confirm(repo, "maintainers", ["@alice"])
+
+        assert result.outcome == "confirmed"
+        data = _darnit(repo)
+        assert data["context"]["maintainers"] == ["@alice"]
+        assert data["confirmations"]["maintainers"]["value_digest"] == value_digest("maintainers", ["@alice"])
+
 
 @pytest.mark.unit
 class TestRecordOperatorSide:
@@ -364,3 +377,14 @@ class TestDeleteStoredValue:
         assert result.file == ".project/project.yaml"
         assert result.reason == "security.contact"
         assert project.read_bytes() == before
+
+    @pytest.mark.parametrize("bad_confirmations", ["maintainers", ["maintainers"], 123])
+    def test_non_mapping_confirmations_section_does_not_crash_delete(
+        self, repo: Path, bad_confirmations: Any
+    ) -> None:
+        _write(repo, "darnit.yaml", yaml.safe_dump({"confirmations": bad_confirmations}))
+
+        result = delete_stored_value(str(repo), "maintainers")
+
+        assert result.outcome == "refused"
+        assert result.reason == "no stored value"
