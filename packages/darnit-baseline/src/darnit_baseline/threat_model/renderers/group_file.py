@@ -7,6 +7,7 @@ table.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -18,6 +19,7 @@ from .common import STRIDE_HEADINGS, severity_band
 # ---------------------------------------------------------------------------
 
 _MITIGATED_STATUSES = frozenset({"mitigated", "accepted", "false_positive"})
+_STRATEGY_NAME_MAX_LENGTH = 72
 
 
 def _entry_status_str(entry: Any) -> str:
@@ -43,6 +45,23 @@ def _finding_status(
 def _entry_note(entry: Any) -> str:
     """Extract the note string from a sidecar entry."""
     return str(getattr(entry, "note", "") or entry.get("note", "") or "")  # type: ignore[union-attr]
+
+
+def _strategy_name(note: str) -> str:
+    """Derive a concise heading from the opening phrase of a mitigation note."""
+    text = " ".join(note.split())
+    if not text or text == "(no rationale provided)":
+        return "Unspecified mitigation"
+
+    name = re.split(r"(?<=[.!?])\s+|;\s+|:\s+", text, maxsplit=1)[0]
+    name = re.split(r"\s+(?:with|using|via)\s+|[—–]", name, maxsplit=1)[0]
+    name = name.replace("`", "").replace("*", "").strip(" \t\r\n-–—:;,.")
+    if not name:
+        return "Unspecified mitigation"
+    if len(name) > _STRATEGY_NAME_MAX_LENGTH:
+        shortened = name[: _STRATEGY_NAME_MAX_LENGTH - 3].rsplit(" ", 1)[0]
+        name = f"{shortened or name[: _STRATEGY_NAME_MAX_LENGTH - 3]}..."
+    return name[0].upper() + name[1:]
 
 
 # ---------------------------------------------------------------------------
@@ -105,15 +124,45 @@ def _render_mitigation(
             md.append(f"*Applies to {len(findings)} of {len(group.findings)} instances.*")
             md.append("")
         else:
-            # Multiple strategies — render each as a sub-section.
-            for idx, (note, findings) in enumerate(strategies.items(), 1):
+            # Larger and higher-severity strategies appear before smaller ones.
+            strategy_items = sorted(
+                strategies.items(),
+                key=lambda item: (
+                    -len(item[1]),
+                    -max(f.severity * f.confidence for f in item[1]),
+                    _strategy_name(item[0]).casefold(),
+                    item[0].casefold(),
+                    item[0],
+                ),
+            )
+            # Reserve natural names so generated suffixes cannot steal them.
+            base_names = {
+                _strategy_name(note).casefold()
+                for note, _ in strategy_items
+            }
+            used_names: set[str] = set()
+            for note, findings in strategy_items:
+                name = _strategy_name(note)
+                unique_name = name
+                suffix = 2
+                while (
+                    unique_name.casefold() in used_names
+                    or (
+                        unique_name.casefold() in base_names
+                        and unique_name.casefold() != name.casefold()
+                    )
+                ):
+                    unique_name = f"{name} ({suffix})"
+                    suffix += 1
+                used_names.add(unique_name.casefold())
+
                 # Pick a few representative locations for this strategy.
                 examples = findings[:3]
                 locations = ", ".join(
                     f"`{f.primary_location.file}:{f.primary_location.line}`"
                     for f in examples
                 )
-                md.append(f"### Strategy {idx} ({len(findings)} instances)")
+                md.append(f"### {unique_name} ({len(findings)} instances)")
                 md.append("")
                 md.append(f"> {note}")
                 md.append("")

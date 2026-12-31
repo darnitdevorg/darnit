@@ -119,6 +119,14 @@ result = subprocess.run(command, shell=True, capture_output=True)
 > 27 instances total. Status reflects `.project/threatmodel/mitigations.yaml`.
 ```
 
+When a detail file contains multiple distinct mitigated notes, each strategy
+heading MUST use a concise name derived from its note rather than a generic
+number. Strategies MUST be ordered by descending instance count, then
+descending maximum finding severity * confidence, then by name
+case-insensitively. Duplicate names MUST receive stable numeric suffixes.
+Missing or blank notes use the name "Unspecified mitigation". This ordering
+does not change the association between a mitigation note and its findings.
+
 ## data-flow.md
 
 Same structure as the current `THREAT_MODEL.md` sections for asset inventory and DFD. Extracted verbatim from the existing `_render_asset_inventory()` and `_render_dfd()` output.
