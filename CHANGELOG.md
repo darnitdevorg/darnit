@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `--tags` control filtering (`darnit.filtering.filters`) now requires truthy values for bare-tag checks on dict `tags` (and falls back to `control.tags` when `control.metadata` has no `"tags"` key), and evaluates same-field range bounds (`<`, `<=`, `>`, `>=`) and negations (`!=`) with AND logic instead of OR so filters like `severity>=5.0,severity<=8.0` and `domain!=AC,domain!=VM` narrow results instead of matching every control.
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
