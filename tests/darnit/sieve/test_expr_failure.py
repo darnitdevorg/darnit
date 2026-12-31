@@ -51,6 +51,8 @@ ZIZMOR_CONTROLS = {
 }
 # The zizmor step follows github_workflows_present (#584).
 ZIZMOR_STEP = 1
+# AC-04.02 has two: the first can only conclude FAIL, the second only PASS.
+ZIZMOR_PASS_STEP = {"OSPS-BR-01.01": 1, "OSPS-AC-04.02": 2}
 
 
 def _context(repo: Path, control_id: str, project: dict[str, Any] | None = None) -> CheckContext:
@@ -129,13 +131,14 @@ class TestShippedZizmorControls:
         # zizmor exits in pass_exit_codes for findings of any kind, so the
         # handler PASSes; the step sets expr_decides, so the false expression
         # is FAIL (FR-015, framework-design 3.7).
-        zizmor(stdout=json.dumps([{"ident": ZIZMOR_CONTROLS[control_id]}]), exit_code=14)
+        finding = {"ident": ZIZMOR_CONTROLS[control_id], "determinations": {"persona": "Regular"}}
+        zizmor(stdout=json.dumps([finding]), exit_code=14)
 
         result = _verify(_shipped(control_id), repo)
 
         assert result.status == "FAIL"
         assert result.resolving_pass_index == ZIZMOR_STEP
-        assert result.pass_history[ZIZMOR_STEP].result.evidence["json"] == [{"ident": ZIZMOR_CONTROLS[control_id]}]
+        assert result.pass_history[ZIZMOR_STEP].result.evidence["json"] == [finding]
 
     @pytest.mark.parametrize("control_id", sorted(ZIZMOR_CONTROLS))
     def test_other_findings_are_pass(self, control_id: str, repo: Path, zizmor) -> None:
@@ -168,11 +171,12 @@ class TestShippedZizmorControls:
 
         result = _verify(_shipped(control_id), repo)
 
-        step = result.pass_history[ZIZMOR_STEP].result
+        pass_step = ZIZMOR_PASS_STEP[control_id]
+        step = result.pass_history[pass_step].result
         assert step.evidence["command"][0] == "zizmor"
         assert step.evidence["exit_code"] == exit_code
         assert step.evidence["json"] == [{"ident": "unpinned-uses"}]
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", ZIZMOR_STEP)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", pass_step)
         assert step.evidence["expr"].startswith("!output.json.exists")
 
     @pytest.mark.parametrize("control_id", sorted(ZIZMOR_CONTROLS))
