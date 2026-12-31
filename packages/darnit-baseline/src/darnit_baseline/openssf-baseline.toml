@@ -701,6 +701,7 @@ actions = true
 [[controls."OSPS-BR-01.01".passes]]
 handler = "exec"
 command = ["zizmor", "--format", "json", "--offline", "$PATH"]
+install_hint = "pip install zizmor"
 pass_exit_codes = [0, 10, 11, 12, 13, 14]
 output_format = "json"
 expr = '!output.json.exists(f, f.ident == "template-injection")'
@@ -739,6 +740,7 @@ safe = false
 [[controls."OSPS-BR-01.01".remediation.handlers]]
 handler = "exec"
 command = ["zizmor", "--fix=all", "--offline", "$PATH"]
+install_hint = "pip install zizmor"
 pass_exit_codes = [0, 11, 12, 13, 14]
 timeout = 60
 effects = "working_tree"
@@ -2992,6 +2994,7 @@ handler = "github_workflows_present"
 [[controls."OSPS-AC-04.02".passes]]
 handler = "exec"
 command = ["zizmor", "--format", "json", "--offline", "$PATH"]
+install_hint = "pip install zizmor"
 pass_exit_codes = [0, 10, 11, 12, 13, 14]
 output_format = "json"
 expr = '!output.json.exists(f, f.ident == "excessive-permissions")'

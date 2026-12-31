@@ -1664,3 +1664,45 @@ class TestProjectUpdateHandler:
     def test_inconclusive_when_updates_missing(self, ctx):
         result = project_update_handler({}, ctx)
         assert result.status == HandlerResultStatus.INCONCLUSIVE
+
+
+class TestExecMissingToolInstallHint:
+    """Regression tests for install_hint on missing external commands (#1485)."""
+
+    def test_missing_known_tool_includes_default_install_hint(self, ctx, monkeypatch):
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        monkeypatch.setattr(
+            "darnit.sieve.builtin_handlers.program_argv",
+            lambda argv, _repo, **kw: argv,
+        )
+        monkeypatch.setattr(
+            "subprocess.run",
+            lambda *a, **kw: (_ for _ in ()).throw(FileNotFoundError("zizmor not found")),
+        )
+        result = exec_handler({"command": ["zizmor", "--version"]}, ctx)
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "missing_tool"
+        assert "Command not found: zizmor" in result.message
+        assert "(install: pip install zizmor)" in result.message
+        assert result.evidence["install_hint"] == "pip install zizmor"
+
+    def test_missing_tool_prefers_explicit_config_install_hint(self, ctx, monkeypatch):
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        monkeypatch.setattr(
+            "darnit.sieve.builtin_handlers.program_argv",
+            lambda argv, _repo, **kw: argv,
+        )
+        monkeypatch.setattr(
+            "subprocess.run",
+            lambda *a, **kw: (_ for _ in ()).throw(FileNotFoundError("custom not found")),
+        )
+        result = exec_handler(
+            {"command": ["my-scanner", "."], "install_hint": "brew install my-scanner"},
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "missing_tool"
+        assert "Command not found: my-scanner (install: brew install my-scanner)" == result.message
+        assert result.evidence["install_hint"] == "brew install my-scanner"
