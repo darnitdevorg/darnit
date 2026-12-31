@@ -14,7 +14,7 @@ from ..discovery_models import (
     DiscoveredEntryPoint,
     DiscoveryResult,
 )
-from .common import GeneratorOptions
+from .common import GeneratorOptions, table_code
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -32,13 +32,13 @@ def _render_asset_inventory(result: DiscoveryResult) -> list[str]:
         md.append("|------|-----------|--------|-------------|----------|")
         _dash = "\u2014"
         for ep in result.entry_points[:30]:
-            path_or_name = ep.route_path or ep.name
+            path_or_name = table_code(ep.route_path or ep.name)
             framework = ep.framework or _dash
             method = ep.http_method or _dash
             md.append(
                 f"| {ep.kind.value} | {framework} | "
-                f"{method} | `{path_or_name}` | "
-                f"`{ep.location.file}:{ep.location.line}` |"
+                f"{method} | {path_or_name} | "
+                f"{table_code(f'{ep.location.file}:{ep.location.line}')} |"
             )
         if len(result.entry_points) > 30:
             md.append(f"| \u2026 | | | | *{len(result.entry_points) - 30} more entries not shown* |")

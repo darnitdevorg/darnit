@@ -44,10 +44,13 @@ from .renderers.common import (
     VERIFICATION_PROMPT_CLOSE,
     VERIFICATION_PROMPT_OPEN,
     GeneratorOptions,
+    cli_label,
     repo_display_name,
     risk_counts,
     severity_band,
+    table_code,
 )
+from .renderers.raw_json import cli_family_record
 
 # Backward-compat aliases for internal use (underscore-prefixed names)
 _STRIDE_ORDER = STRIDE_ORDER
@@ -115,11 +118,11 @@ def _render_asset_inventory(result: DiscoveryResult) -> list[str]:
         md.append("| Kind | Framework | Method | Path / Name | Location |")
         md.append("|------|-----------|--------|-------------|----------|")
         for ep in result.entry_points[:30]:
-            path_or_name = ep.route_path or ep.name
+            path_or_name = table_code(ep.route_path or ep.name)
             md.append(
                 f"| {ep.kind.value} | {ep.framework or '—'} | "
-                f"{ep.http_method or '—'} | `{path_or_name}` | "
-                f"`{ep.location.file}:{ep.location.line}` |"
+                f"{ep.http_method or '—'} | {path_or_name} | "
+                f"{table_code(f'{ep.location.file}:{ep.location.line}')} |"
             )
         if len(result.entry_points) > 30:
             md.append(f"| … | | | | *{len(result.entry_points) - 30} more entries not shown* |")
@@ -595,10 +598,10 @@ def _render_cli_subsection(families: list[CommandFamily]) -> list[str]:
         return []
     md: list[str] = ["### CLI Entry Points", ""]
     for family in families:
-        md.append(f"#### Family: {family.display_name}")
+        md.append(f"#### Family: {cli_label(family.display_name)}")
         md.append("")
         md.append(f"**Source root**: `{family.source_root}`")
-        sub_names = [m.name for m in family.members]
+        sub_names = [cli_label(m.name) for m in family.members]
         md.append(
             f"**Subcommands**: {len(family.members)} ({', '.join(sub_names)})"
         )
@@ -610,8 +613,8 @@ def _render_cli_subsection(families: list[CommandFamily]) -> list[str]:
         md.append("| Subcommand | Location | Notes |")
         md.append("|---|---|---|")
         for member in family.members:
-            loc = f"`{member.location.file}:{member.location.line}`"
-            md.append(f"| {member.name} | {loc} |  |")
+            loc = table_code(f"{member.location.file}:{member.location.line}")
+            md.append(f"| {cli_label(member.name, in_table=True)} | {loc} |  |")
         md.append("")
         md.append(
             "_Refinement notes: This family was categorised by "
@@ -722,9 +725,6 @@ def generate_markdown_threat_model(
     return "\n".join(md) + "\n"
 
 
-#: Synthetic SARIF ruleId for cobra CLI command families.
-_CLI_FAMILY_RULE_ID = "cobra.cli_family"
-
 
 def generate_sarif_threat_model(
     result: DiscoveryResult,
@@ -813,19 +813,20 @@ def generate_sarif_threat_model(
     # SARIF level is always "note" — heuristic CLI findings should not trip
     # strict-mode consumers that gate on warning/error.
     for family in cli_families or []:
-        if _CLI_FAMILY_RULE_ID not in rules_index:
-            rules_index[_CLI_FAMILY_RULE_ID] = len(rules)
+        framework = family.members[0].framework
+        rule_id = f"{framework}.cli_family"
+        if rule_id not in rules_index:
+            rules_index[rule_id] = len(rules)
             rules.append(
                 {
-                    "id": _CLI_FAMILY_RULE_ID,
-                    "name": _CLI_FAMILY_RULE_ID,
+                    "id": rule_id,
+                    "name": rule_id,
                     "shortDescription": {
-                        "text": "CLI command family (cobra)"
+                        "text": f"CLI command family ({framework})"
                     },
                     "fullDescription": {
                         "text": (
-                            "A group of sibling cobra commands sharing a "
-                            "source-tree root. STRIDE categories are assigned "
+                            f"A group of sibling {framework} commands. STRIDE categories are assigned "
                             "by an import-based heuristic; reviewers must "
                             "confirm or recategorise each family."
                         )
@@ -833,7 +834,7 @@ def generate_sarif_threat_model(
                     "defaultConfiguration": {"level": "note"},
                 }
             )
-        rule_idx = rules_index[_CLI_FAMILY_RULE_ID]
+        rule_idx = rules_index[rule_id]
 
         # Pick the primary location: the parent literal's file if a member
         # lives directly at the family's source_root, otherwise the first
@@ -860,7 +861,7 @@ def generate_sarif_threat_model(
             f"STRIDE: {', '.join(family.stride_categories) or '—'})"
         )
         entry = {
-            "ruleId": _CLI_FAMILY_RULE_ID,
+            "ruleId": rule_id,
             "ruleIndex": rule_idx,
             "level": "note",
             "message": {"text": message},
@@ -880,7 +881,7 @@ def generate_sarif_threat_model(
                 "stride_categories": list(family.stride_categories),
                 "import_signatures": sorted(family.import_signatures),
                 "needs_reviewer_attention": family.needs_reviewer_attention,
-                "source_query": "go.entry.cobra_command_literal",
+                "source_query": family.source_query,
             },
         }
         if related:
@@ -997,33 +998,7 @@ def generate_json_summary(
             }
             for f in capped_findings
         ]
-        + [
-            # T034: cobra CLI families are emitted as structured entries in
-            # the same array per the output contract. The shape is disjoint
-            # from vulnerability findings (no severity/confidence/category);
-            # consumers disambiguate via the `kind` field.
-            {
-                "kind": "cli_command",
-                "family_key": family.family_key,
-                "display_name": family.display_name,
-                "source_root": family.source_root,
-                "members": [
-                    {
-                        "name": m.name,
-                        "location": {
-                            "file": m.location.file,
-                            "line": m.location.line,
-                        },
-                    }
-                    for m in family.members
-                ],
-                "stride_categories": list(family.stride_categories),
-                "import_signatures": sorted(family.import_signatures),
-                "needs_reviewer_attention": family.needs_reviewer_attention,
-                "source_query": "go.entry.cobra_command_literal",
-            }
-            for family in (cli_families or [])
-        ],
+        + [cli_family_record(family) for family in cli_families or []],
         "file_scan_stats": _stats_to_dict(result),
         "trimmed_overflow": (
             {
