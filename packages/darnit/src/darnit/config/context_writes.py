@@ -233,14 +233,23 @@ def record_value_confirmation(
     decision = decide_trust(target, operator, local_path, env)
 
     if decision.trusted:
+        from darnit.config.context_resolve import lapsed
+
         record = _repository_record(local_path, key, digest, confirmed_by, now, expires_at, basis)
+        proposed = ConfirmationRecord.model_validate({**record, "location": "repository"})
+        if lapsed(proposed, definition, now):
+            return WriteResult(
+                key,
+                "refused",
+                reason="the confirmation has expired or has an invalid expiry; supply a future expires_at for this key",
+            )
         update_extension_file(local_path, _set_value_and_record(key, value, record))
         return WriteResult(
             key,
             "confirmed",
             location="repository",
             file=EXTENSION_FILE,
-            record=ConfirmationRecord.model_validate({**record, "location": "repository"}),
+            record=proposed,
         )
 
     identity = decision.repository
