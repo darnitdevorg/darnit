@@ -7,6 +7,7 @@ files as the remediation executor would, so the content tests read them back.
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -179,6 +180,73 @@ class TestContainment:
         assert "outside the repository" in result.message
         assert _planned(result) == {}
         assert list(outside.iterdir()) == []
+
+
+class TestFilesNextToTheSummary:
+    """A file next to SUMMARY.md is replaced only when that SUMMARY.md is darnit's (#1367)."""
+
+    SUMMARY = "docs/threatmodel/SUMMARY.md"
+    DATA_FLOW = "docs/threatmodel/data-flow.md"
+
+    def _repo(self, tmp_path: Path, summary: str | None = None) -> Path:
+        repo = tmp_path / "repo"
+        (repo / "src").mkdir(parents=True)
+        (repo / "src" / "app.py").write_text(
+            "import subprocess\n\n\ndef run(cmd):\n    return subprocess.run(cmd, shell=True)\n"
+        )
+        if summary is None:
+            _run({"path": self.SUMMARY}, _make_context(str(repo)))
+        else:
+            (repo / "docs" / "threatmodel").mkdir(parents=True)
+            (repo / self.SUMMARY).write_text(summary)
+            (repo / self.DATA_FLOW).write_text("# Data flow (hand written)\n")
+        _commit_all(repo)
+        return repo
+
+    def _scratch(self, tmp_path: Path, repo: Path) -> Path:
+        scratch = tmp_path / "scratch"
+        shutil.copytree(repo, scratch, ignore=shutil.ignore_patterns(".git"))
+        return scratch
+
+    def _plan(self, repo: Path, scratch: Path | None = None) -> dict[str, FileChange]:
+        context = _make_context(str(repo))
+        context.scratch_path = str(scratch) if scratch else None
+        before = snapshot(repo)
+        result = generate_threat_model_handler({"path": self.SUMMARY, "overwrite": True}, context)
+        assert snapshot(repo) == before, "the handler must not write"
+        assert result.status == HandlerResultStatus.PASS, result.message
+        return _planned(result)
+
+    def test_hand_written_file_next_to_a_hand_written_summary_is_kept(self, tmp_path):
+        repo = self._repo(tmp_path, summary="# Our threat model\n")
+
+        change = self._plan(repo)[self.DATA_FLOW]
+
+        assert (change.action, change.reason) == ("none", "already_exists")
+
+    def test_files_next_to_a_darnit_summary_are_replaced(self, tmp_path):
+        repo = self._repo(tmp_path)
+        (repo / self.DATA_FLOW).write_text("# Data flow\n\nOld.\n")
+        _commit_all(repo)
+
+        assert self._plan(repo)[self.DATA_FLOW].action == "modify"
+
+    def test_the_scratch_tree_summary_decides_when_it_is_not_darnits(self, tmp_path):
+        repo = self._repo(tmp_path)
+        scratch = self._scratch(tmp_path, repo)
+        (scratch / self.SUMMARY).write_text("# Our threat model\n")
+        (scratch / self.DATA_FLOW).write_text("# Data flow (hand written)\n")
+
+        change = self._plan(repo, scratch)[self.DATA_FLOW]
+
+        assert (change.action, change.reason) == ("none", "already_exists")
+
+    def test_the_scratch_tree_summary_decides_when_it_is_darnits(self, tmp_path):
+        repo = self._repo(tmp_path, summary="# Our threat model\n")
+        scratch = self._scratch(tmp_path, repo)
+        (scratch / self.SUMMARY).write_text("# Threat Model Report\n\n<!-- darnit:verification-prompt-block -->\n")
+
+        assert self._plan(repo, scratch)[self.DATA_FLOW].action == "modify"
 
 
 class TestEdgeCases:

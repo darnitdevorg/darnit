@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import posixpath
 from pathlib import Path
 from typing import Any
 
@@ -1238,7 +1239,8 @@ def _write_threat_model_files(
     for change in left:
         lines.append(
             f"Not written: {change.path} ({change.reason}; an existing file is replaced only when "
-            "git tracks it and it has no uncommitted changes)"
+            "git tracks it and it has no uncommitted changes, and a file next to SUMMARY.md only "
+            "when that SUMMARY.md was written by darnit)"
         )
     for error in errors:
         lines.append(f"Error: {error}")
@@ -1272,6 +1274,11 @@ def generate_threat_model(
             in a remediation run, so commit_remediation_changes can commit
             them. A missing file is created; an existing file is replaced
             only when git tracks it and it has no uncommitted changes.
+            With output_format "markdown" and a path named SUMMARY.md, the
+            multi-file model is written: SUMMARY.md, and data-flow.md,
+            raw-findings.json and findings/*.md next to it. An existing file
+            next to it is replaced only when the SUMMARY.md already there was
+            written by darnit. Any other path gets one file in output_format.
         detail_level: Detail level for Markdown output - "summary" or "detailed"
             (default). Only affects Markdown; SARIF/JSON always include full detail.
 
@@ -1344,8 +1351,10 @@ def generate_threat_model(
         if relative is not None:
             from darnit_baseline.threat_model.remediation import planned_file_change
 
-            # Use multi-file pipeline for the new canonical location.
-            if relative.endswith("SUMMARY.md") or "threatmodel" in relative:
+            # The multi-file pipeline writes Markdown only, and only for a
+            # SUMMARY.md path; any other path gets the one file it names, in
+            # the requested format (#1367).
+            if output_format == "markdown" and posixpath.basename(relative) == "SUMMARY.md":
                 from darnit.remediation.plan import FileChange
                 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
                 from darnit_baseline.threat_model.remediation import (
