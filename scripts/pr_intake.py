@@ -4,12 +4,17 @@
     python scripts/pr_intake.py check --repo OWNER/NAME --pr N [--reopened-by LOGIN] [--since DATE] [--enforce]
     python scripts/pr_intake.py sweep --repo OWNER/NAME --since DATE [--enforce]
 
-AI_POLICY.md, "Communication": a new contributor (fewer than
-MERGED_THRESHOLD merged pull requests here) works from an issue a maintainer
-has assigned to them, and keeps one pull request open at a time. A pull
-request that breaks either rule is closed with a comment that says why and
-what to do next. When an author has several open pull requests, the oldest
-one stays open and the newer ones are closed. Maintainers, bots, pull
+Both take --trusted-file PATH (default TRUSTED_FILE, read from the base
+branch's checkout; a missing file lists nobody).
+
+AI_POLICY.md, "Communication": everyone who is not a maintainer fills in
+the pull request template and keeps at most OPEN_LIMIT pull requests open. A
+new contributor (fewer than MERGED_THRESHOLD merged pull requests here) also
+works from an issue a maintainer has assigned to them, and keeps one pull
+request open at a time. A pull request that breaks a rule is closed with a
+comment that says why and what to do next. When an author has too many open
+pull requests, the oldest ones stay open and the newer ones are closed.
+Maintainers, bots, logins listed in the trusted file (TRUSTED_FILE), pull
 requests labelled EXEMPT_LABEL, pull requests opened before --since, and pull
 requests someone other than their author reopened (only a maintainer can do
 that) are not checked.
@@ -35,8 +40,11 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 MERGED_THRESHOLD = 3
+OPEN_LIMIT = 3
+TRUSTED_FILE = ".github/pr-intake-trusted.txt"
 EXEMPT_LABEL = "skip-intake-check"
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 POLICY_URL = "https://github.com/darnitdevorg/darnit/blob/main/AI_POLICY.md#communication"
@@ -47,9 +55,58 @@ SEARCH_INTERVAL = 2.1
 
 NO_ASSIGNED_ISSUE = "no_assigned_issue"
 ANOTHER_OPEN_PR = "another_open_pr"
+OVER_OPEN_LIMIT = "over_open_limit"
+TEMPLATE_INCOMPLETE = "template_incomplete"
+
+# Sections of .github/pull_request_template.md that must be answered: the
+# summary in words, the others with at least one ticked box.
+SUMMARY_SECTION = "Summary"
+TICKED_SECTIONS = ("Type of Change", "How this was verified", "AI assistance")
+SUMMARY_MIN_CHARS = 20
+_HEADING = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_TICKED = re.compile(r"^\s*[-*]\s+\[[xX]\]", re.MULTILINE)
 
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$")
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def read_trusted(path: str | Path) -> frozenset[str]:
+    """Logins in the trusted file, one per line, lower-cased; `#` starts a comment. A missing file is empty."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return frozenset()
+    logins = set()
+    for number, line in enumerate(text.splitlines(), 1):
+        login = line.split("#", 1)[0].strip()
+        if not login:
+            continue
+        if not _LOGIN.match(login):
+            raise ValueError(f"{path}:{number}: not a GitHub login: {login!r}")
+        logins.add(login.lower())
+    return frozenset(logins)
+
+
+def template_problems(body: str) -> tuple[str, ...]:
+    """What the description leaves out of the pull request template, or () when it is filled in."""
+    text = _HTML_COMMENT.sub("", body or "")
+    headings = list(_HEADING.finditer(text))
+    sections: dict[str, str] = {}
+    for i, m in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+        sections.setdefault(m.group(1).lower(), text[m.end() : end])
+    wanted = (SUMMARY_SECTION, *TICKED_SECTIONS)
+    missing = [name for name in wanted if name.lower() not in sections]
+    if missing:
+        return (f"the template's sections are missing ({', '.join(missing)})",)
+    problems = []
+    if len(sections[SUMMARY_SECTION.lower()].strip()) < SUMMARY_MIN_CHARS:
+        problems.append("the Summary is empty")
+    problems += [
+        f'no box is ticked under "{name}"' for name in TICKED_SECTIONS if not _TICKED.search(sections[name.lower()])
+    ]
+    return tuple(problems)
 
 
 def parse_time(value: str) -> datetime:
@@ -69,6 +126,7 @@ class PullRequest:
     linked_issues: dict[int, frozenset[str]] = field(default_factory=dict)
     created_at: str = "2100-01-01T00:00:00Z"
     state: str = "open"
+    body: str = ""
 
 
 @dataclass(frozen=True)
@@ -77,14 +135,24 @@ class Decision:
     why: str
     reasons: tuple[str, ...] = ()
     other_open: tuple[int, ...] = ()
+    # Whether the new-contributor rules applied (fewer than MERGED_THRESHOLD merged).
+    new_contributor: bool = True
+    template: tuple[str, ...] = ()
 
 
-def exemption(pr: PullRequest, reopened_by: str | None = None, since: datetime | None = None) -> str | None:
+def exemption(
+    pr: PullRequest,
+    reopened_by: str | None = None,
+    since: datetime | None = None,
+    trusted: frozenset[str] = frozenset(),
+) -> str | None:
     """Why the pull request is not checked at all, or None. Needs no lookups."""
     if pr.author_type == "Bot":
         return "author is a bot"
     if pr.association in TRUSTED_ASSOCIATIONS:
         return f"author is {pr.association.lower()}"
+    if pr.author.lower() in trusted:
+        return f"author is listed in {TRUSTED_FILE}"
     if EXEMPT_LABEL in pr.labels:
         return f"labelled {EXEMPT_LABEL}"
     if reopened_by is not None and reopened_by.lower() != pr.author.lower():
@@ -99,31 +167,37 @@ def decide(
     merged_count: int,
     other_open: Iterable[int],
     reopened_by: str | None = None,
+    trusted: frozenset[str] = frozenset(),
 ) -> Decision:
     """Apply the intake rules.
 
     `other_open` is the author's open pull requests. Only older ones count
-    against this one, so that of several the oldest stays open; a pull request
-    the author reopened counts all of them.
+    against this one, so that the oldest stay open; a pull request the author
+    reopened counts all of them.
     """
-    why = exemption(pr, reopened_by)
+    why = exemption(pr, reopened_by, trusted=trusted)
     if why is not None:
         return Decision("skip", why)
-    if merged_count >= MERGED_THRESHOLD:
-        return Decision("skip", f"author has {merged_count} merged pull requests")
 
+    new = merged_count < MERGED_THRESHOLD
     count_newer = reopened_by is not None
     others = tuple(sorted(n for n in set(other_open) if n != pr.number and (count_newer or n < pr.number)))
     reasons: list[str] = []
     author = pr.author.lower()
-    if not any(author in {a.lower() for a in assignees} for assignees in pr.linked_issues.values()):
+    if new and not any(author in {a.lower() for a in assignees} for assignees in pr.linked_issues.values()):
         reasons.append(NO_ASSIGNED_ISSUE)
-    if others:
+    if new and others:
         reasons.append(ANOTHER_OPEN_PR)
+    if not new and len(others) >= OPEN_LIMIT:
+        reasons.append(OVER_OPEN_LIMIT)
+    template = template_problems(pr.body)
+    if template:
+        reasons.append(TEMPLATE_INCOMPLETE)
     why = f"author has {merged_count} merged pull request{'' if merged_count == 1 else 's'}"
     if not reasons:
-        return Decision("pass", why)
-    return Decision("close", why, tuple(reasons), others)
+        return Decision("pass", why, new_contributor=new)
+    listed = others if OVER_OPEN_LIMIT in reasons or ANOTHER_OPEN_PR in reasons else ()
+    return Decision("close", why, tuple(reasons), listed, new, template)
 
 
 def render_comment(pr: PullRequest, decision: Decision) -> str:
@@ -132,14 +206,24 @@ def render_comment(pr: PullRequest, decision: Decision) -> str:
         f"Thanks for opening this, @{pr.author}. It has been closed automatically: "
         "nobody has reviewed it yet, and closing it says nothing about the change itself.",
         "",
-        "darnit asks people who are new to the project to start from an issue a maintainer "
-        f"has assigned to them, and to work on one pull request at a time ([AI policy, Communication]({POLICY_URL})). "
-        "Anyone can ask an AI tool to fix a bug. What the project needs is people who are "
-        "interested in darnit, understand what it is for, and take ownership of what they write; "
-        "claiming an issue first is how you show that, and it lets a maintainer say whether the "
-        "work is wanted and how to approach it before you spend time on it.",
-        "",
     ]
+    if decision.new_contributor:
+        lines.append(
+            "darnit asks people who are new to the project to start from an issue a maintainer "
+            "has assigned to them, to work on one pull request at a time, and to fill in the pull "
+            f"request template ([AI policy, Communication]({POLICY_URL})). "
+            "Anyone can ask an AI tool to fix a bug. What the project needs is people who are "
+            "interested in darnit, understand what it is for, and take ownership of what they write; "
+            "claiming an issue first is how you show that, and it lets a maintainer say whether the "
+            "work is wanted and how to approach it before you spend time on it."
+        )
+    else:
+        lines.append(
+            f"darnit asks everyone who is not a maintainer to keep at most {OPEN_LIMIT} pull requests "
+            "open at a time and to fill in the pull request template, so that maintainers can review "
+            f"what is open ([AI policy, Communication]({POLICY_URL}))."
+        )
+    lines.append("")
     if NO_ASSIGNED_ISSUE in decision.reasons:
         if pr.linked_issues:
             linked = ", ".join(f"#{n}" for n in sorted(pr.linked_issues))
@@ -157,10 +241,24 @@ def render_comment(pr: PullRequest, decision: Decision) -> str:
     if ANOTHER_OPEN_PR in decision.reasons:
         others = ", ".join(f"#{n}" for n in decision.other_open)
         lines.append(f"- You already have an open pull request ({others}). Please keep one open at a time.")
+    if OVER_OPEN_LIMIT in decision.reasons:
+        others = ", ".join(f"#{n}" for n in decision.other_open)
+        lines.append(
+            f"- You already have {len(decision.other_open)} open pull requests ({others}). "
+            f"Please keep at most {OPEN_LIMIT} open at a time."
+        )
+    if TEMPLATE_INCOMPLETE in decision.reasons:
+        lines.append(
+            "- The description does not fill in the pull request template: "
+            f"{'; '.join(decision.template)}. Edit the description before you open it again."
+        )
+    lines += ["", "Once that is sorted out, you are welcome to open it again."]
+    if decision.new_contributor:
+        lines[-1] += (
+            f" The issue and one-at-a-time rules lift once you have {MERGED_THRESHOLD} merged pull "
+            f"requests; after that the limit is {OPEN_LIMIT} open."
+        )
     lines += [
-        "",
-        f"Once that is sorted out, you are welcome to open it again. These limits lift once you "
-        f"have {MERGED_THRESHOLD} merged pull requests.",
         "",
         f"If you have questions, please ask them in {SLACK}.",
     ]
@@ -187,7 +285,7 @@ def render_summary(pr: PullRequest, decision: Decision, enforced: bool) -> str:
 def render_sweep_summary(since: datetime, rows: list[tuple[PullRequest, Decision]], enforced: bool) -> str:
     out = [f"### Intake sweep of pull requests opened since {since.isoformat()}", ""]
     if not rows:
-        return "\n".join([*out, "No open pull requests from new contributors to check.", ""])
+        return "\n".join([*out, "No open pull requests to check.", ""])
     closed = sum(1 for _, d in rows if d.action == "close")
     out += [f"{len(rows)} checked, {closed} to close. {_mode(enforced) if closed else ''}".rstrip(), ""]
     out += ["| Pull request | Author | Decision | Why |", "|---|---|---|---|"]
@@ -277,6 +375,7 @@ class GitHub:
             linked_issues={n["number"]: frozenset(a["login"] for a in n["assignees"]["nodes"]) for n in nodes},
             created_at=data["created_at"],
             state=data["state"],
+            body=data.get("body") or "",
         )
 
     def state(self, number: int) -> str:
@@ -342,20 +441,23 @@ def check(
     reopened_by: str | None,
     enforce: bool,
     since: datetime | None = None,
+    trusted: frozenset[str] = frozenset(),
 ) -> Decision:
     pr = gh.pull_request(number)
-    why = exemption(pr, reopened_by, since)
+    why = exemption(pr, reopened_by, since, trusted)
     if why is not None:
         decision = Decision("skip", why)
     else:
-        decision = decide(pr, gh.merged_count(pr.author), gh.open_pull_requests(pr.author), reopened_by)
+        decision = decide(pr, gh.merged_count(pr.author), gh.open_pull_requests(pr.author), reopened_by, trusted)
     if decision.action == "close" and enforce:
         gh.close_with_comment(pr.number, render_comment(pr, decision))
     sys.stdout.write(render_summary(pr, decision, enforce))
     return decision
 
 
-def sweep(gh: GitHub, since: datetime, enforce: bool) -> list[tuple[PullRequest, Decision]]:
+def sweep(
+    gh: GitHub, since: datetime, enforce: bool, trusted: frozenset[str] = frozenset()
+) -> list[tuple[PullRequest, Decision]]:
     """Check every open pull request opened since `since`, oldest first.
 
     A pull request closed here (or, without --enforce, that would be) no
@@ -370,11 +472,11 @@ def sweep(gh: GitHub, since: datetime, enforce: bool) -> list[tuple[PullRequest,
         pr = gh.pull_request(p.number)
         if pr.state != "open":
             continue
-        why = exemption(pr, None, since)
+        why = exemption(pr, None, since, trusted)
         if why is not None:
             continue
         author = pr.author.lower()
-        decision = decide(pr, gh.merged_count(pr.author), open_by_author[author])
+        decision = decide(pr, gh.merged_count(pr.author), open_by_author[author], trusted=trusted)
         if decision.action == "close":
             reopened_by = gh.last_reopened_by(pr.number)
             if reopened_by is not None and reopened_by.lower() != author:
@@ -399,15 +501,17 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--repo", required=True)
         p.add_argument("--since", default="", help="ISO 8601 date or time; older pull requests are not checked")
         p.add_argument("--enforce", action="store_true", help="comment and close; otherwise report only")
+        p.add_argument("--trusted-file", default=TRUSTED_FILE, help="logins that are not checked, one per line")
     args = parser.parse_args(argv)
     since = parse_time(args.since) if args.since else None
+    trusted = read_trusted(args.trusted_file)
     gh = GitHub(args.repo)
     if args.command == "check":
-        check(gh, args.pr, args.reopened_by or None, args.enforce, since)
+        check(gh, args.pr, args.reopened_by or None, args.enforce, since, trusted)
     elif since is None:
         sys.stdout.write("### Intake sweep\n\nPR_INTAKE_SINCE is not set; nothing was checked.\n")
     else:
-        sweep(gh, since, args.enforce)
+        sweep(gh, since, args.enforce, trusted)
     return 0
 
 

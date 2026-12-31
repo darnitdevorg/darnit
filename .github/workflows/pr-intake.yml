@@ -1,8 +1,10 @@
 name: PR Intake
 
-# AI_POLICY.md, "Communication": a new contributor works from an issue a
-# maintainer assigned to them, with one pull request open at a time
-# (scripts/pr_intake.py).
+# AI_POLICY.md, "Communication": everyone who is not a maintainer fills in
+# the pull request template and keeps at most three pull requests open; a new
+# contributor also works from an issue a maintainer assigned to them, with one
+# pull request open at a time (scripts/pr_intake.py). Logins in
+# .github/pr-intake-trusted.txt, read from the base branch, are not checked.
 #
 # - `intake` checks a pull request when it is opened or reopened.
 # - `sweep` runs every two hours (and on demand) and checks every open pull
