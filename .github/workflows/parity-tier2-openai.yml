@@ -96,7 +96,7 @@ jobs:
           # inside run.py resolve. FIXTURE_GLOB and MODEL are passed via env
           # (not interpolated directly into this shell block) to prevent
           # shell injection.
-          uv run python -m tests.darnit.parity.tier2.run \
+          uv run python -m tests.darnit.conformance.tier2.run \
             --backend openai \
             --model "$MODEL" \
             --fixture-glob "$FIXTURE_GLOB"
