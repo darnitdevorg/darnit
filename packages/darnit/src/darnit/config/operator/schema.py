@@ -78,15 +78,9 @@ class LlmSettings(BaseModel):
     def _validate_base_url(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        from urllib.parse import urlsplit
+        from darnit.core.llm_step import validate_base_url
 
-        parsed = urlsplit(v if "://" in v else f"http://{v}")
-        if parsed.username or parsed.password:
-            raise ValueError(
-                "operator configuration llm.base_url must not contain credentials (username or password); "
-                "API keys belong in the environment"
-            )
-        return v
+        return validate_base_url(v, label="operator configuration llm.base_url")
 
 
 class CiTrustRule(BaseModel):

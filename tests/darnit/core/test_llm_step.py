@@ -182,6 +182,30 @@ class TestProviders:
         with pytest.raises(ValueError, match="base_url must not contain credentials"):
             PydanticAILLMStep(base_url="http://user:pass@127.0.0.1:11434")
 
+    @pytest.mark.parametrize(
+        ("bad_url", "expected_msg"),
+        [
+            ("ftp://example.com", "must start with http:// or https://"),
+            ("invalid-url", "must start with http:// or https://"),
+            ("http://", "must include a hostname"),
+            ("http://127.0.0.1:notaport/v1", "is invalid"),
+            ("http://127.0.0.1:99999/v1", "is invalid"),
+            ("http://user:pass@127.0.0.1:11434", "must not contain credentials"),
+        ],
+    )
+    def test_validate_base_url_and_callers_reject_invalid_urls(
+        self, bad_url: str, expected_msg: str
+    ) -> None:
+        from darnit.config.operator.schema import LlmSettings
+        from darnit.core.llm_step import validate_base_url
+
+        with pytest.raises(ValueError, match=expected_msg):
+            validate_base_url(bad_url)
+        with pytest.raises(ValueError, match=expected_msg):
+            PydanticAILLMStep(base_url=bad_url)
+        with pytest.raises(ValueError, match=expected_msg):
+            LlmSettings(base_url=bad_url)
+
     def test_explicit_provider_ignores_ambient_env_base_url(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

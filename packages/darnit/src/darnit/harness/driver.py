@@ -25,6 +25,7 @@ from darnit.core.llm_step import (
     PydanticAILLMStep,
     api_key_env,
     model_provider,
+    validate_base_url,
 )
 from darnit.core.logging import get_logger
 from darnit.harness.answer_sources import (
@@ -303,29 +304,12 @@ class HarnessRun:
                     "darnit has no default model for it"
                 )
             if llm.base_url:
-                if not (llm.base_url.startswith("http://") or llm.base_url.startswith("https://")):
-                    raise HarnessSetupError(
-                        f"operator configuration llm.base_url {llm.base_url!r} must start with http:// or https://"
-                    )
-                from urllib.parse import urlsplit
-
                 try:
-                    parsed = urlsplit(llm.base_url)
-                    _ = parsed.port
+                    self.llm_base_url = validate_base_url(
+                        llm.base_url, label="operator configuration llm.base_url"
+                    )
                 except ValueError as exc:
-                    raise HarnessSetupError(
-                        f"operator configuration llm.base_url is invalid: {exc}"
-                    ) from exc
-                if parsed.username or parsed.password:
-                    raise HarnessSetupError(
-                        "operator configuration llm.base_url must not contain credentials (username or password); "
-                        "API keys belong in the environment"
-                    )
-                if not parsed.hostname:
-                    raise HarnessSetupError(
-                        f"operator configuration llm.base_url {llm.base_url!r} must include a hostname"
-                    )
-                self.llm_base_url = llm.base_url
+                    raise HarnessSetupError(str(exc)) from exc
             if llm.model and isinstance(self.llm_step, PydanticAILLMStep):
                 self.llm_step.model = f"{provider}:{llm.model}"
             if llm.base_url and isinstance(self.llm_step, PydanticAILLMStep):
