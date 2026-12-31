@@ -1663,7 +1663,7 @@ def format_results_markdown(
             else "remediate_audit_findings"
         )
         branch_name = remediation_map.get("branch_name", "fix/compliance") if remediation_map else "fix/compliance"
-        framework_name = remediation_map.get("framework_name", "Compliance") if remediation_map else "Compliance"
+        framework_label = remediation_map.get("framework_name", "Compliance") if remediation_map else "Compliance"
 
         if remediation_suggestions:
             lines.append("### Available MCP Tools")
@@ -1703,11 +1703,11 @@ def format_results_markdown(
         lines.append("")
         lines.append("# 3. Commit the changes")
         lines.append(
-            f'commit_remediation_changes(message="Add {framework_name} compliance files", local_path="/path/to/repo")'
+            f'commit_remediation_changes(message="Add {framework_label} compliance files", local_path="/path/to/repo")'
         )
         lines.append("")
         lines.append("# 4. Open a pull request")
-        lines.append(f'create_remediation_pr(title="{framework_name} Compliance", local_path="/path/to/repo")')
+        lines.append(f'create_remediation_pr(title="{framework_label} Compliance", local_path="/path/to/repo")')
         lines.append("```")
         lines.append("")
         lines.append("Use `get_remediation_status()` at any time to check current git state and next steps.")
@@ -1720,7 +1720,8 @@ def format_results_markdown(
 
     # Add "Next Steps" section with ordered agent directives
     next_steps_lines = _get_next_steps_section(
-        local_path, counts, target=target, owner=owner, repo=repo, remediation_map=remediation_map
+        local_path, counts, target=target, owner=owner, repo=repo, remediation_map=remediation_map,
+        framework_name=framework_name,
     )
     if next_steps_lines:
         lines.extend(next_steps_lines)
@@ -1852,6 +1853,7 @@ def _get_next_steps_section(
     owner: str | None = None,
     repo: str | None = None,
     remediation_map: dict[str, Any] | None = None,
+    framework_name: str | None = None,
 ) -> list[str]:
     """Get the "Next Steps" section with ordered agent directives.
 
@@ -1872,6 +1874,7 @@ def _get_next_steps_section(
         remediation_map: The implementation's tool names (see
             :func:`format_results_markdown`). A step names a tool only when
             the map gives it (``pending_data_tool``, ``bulk_tool``) (#932).
+        framework_name: Audited framework, whose context questions are counted
 
     Returns:
         List of markdown lines, or empty list when no steps apply
@@ -1888,7 +1891,13 @@ def _get_next_steps_section(
         try:
             from darnit.config.context_storage import get_pending_context
 
-            pending_context = get_pending_context(local_path, owner=owner or None, repo=repo or None, target=target)
+            pending_context = get_pending_context(
+                local_path,
+                owner=owner or None,
+                repo=repo or None,
+                target=target,
+                framework_name=framework_name,
+            )
         except ImportError:
             logger.debug("Context storage not available for next steps section")
         except Exception as e:

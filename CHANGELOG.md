@@ -298,6 +298,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An audit's `platform` is now the audited repository's: the host of the repository named with `--repo` (or the MCP tools' `owner`/`repo`/`host`), otherwise of the remote the owner and name come from, `origin` before `upstream`. Before, `upstream` was checked first and the named repository was ignored, so a GitHub fork with a GitLab `upstream` had every `platform = "github"` control reported N/A (11 at Level 1), real failures included (fixes #1272).
 
 - Updated container `entrypoint.sh` subcommand dispatch and container installation docs (`docs/install/README.md`, `docs/install/container.md`, `packaging/container/README.md`) to match current `darnit` CLI subcommands (fixes #909).
+- The audit report and `darnit harness` ask the audited framework's own context questions, not openssf-baseline's. A plugin with no `[context]` section is asked none.
 
 ### Added
 

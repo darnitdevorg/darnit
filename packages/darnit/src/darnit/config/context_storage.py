@@ -54,7 +54,7 @@ def framework_definitions(framework: Any) -> dict[str, ContextDefinition]:
     return {key: _runtime_definition(defn) for key, defn in framework.context.definitions.items()}
 
 
-def get_context_definitions(local_path: str) -> dict[str, ContextDefinition]:
+def get_context_definitions(local_path: str, framework_name: str | None = None) -> dict[str, ContextDefinition]:
     """Get context definitions from the framework TOML.
 
     This function loads the declarative context definitions from the
@@ -62,6 +62,7 @@ def get_context_definitions(local_path: str) -> dict[str, ContextDefinition]:
 
     Args:
         local_path: Path to the repository (the framework is not read from it)
+        framework_name: Framework whose keys to return (default: openssf-baseline)
 
     Returns:
         Dict of context_key -> ContextDefinition
@@ -69,7 +70,7 @@ def get_context_definitions(local_path: str) -> dict[str, ContextDefinition]:
     from darnit.config.merger import load_effective_config_auto
 
     try:
-        effective_config = load_effective_config_auto()
+        effective_config = load_effective_config_auto(framework_name=framework_name)
         # Access the underlying framework config
         framework = effective_config._framework_config
         if framework is None:
@@ -115,13 +116,13 @@ def get_context_definitions_with_detect(
         return {}
 
 
-def _applicable_controls_for_pending(usable: Mapping[str, Any]) -> set[str] | None:
+def _applicable_controls_for_pending(usable: Mapping[str, Any], framework_name: str | None) -> set[str] | None:
     """Control IDs whose ``when`` clause is not excluded by ``usable`` context, or None if unavailable."""
     try:
         from darnit.config.merger import load_effective_config_auto
         from darnit.config.when_evaluator import evaluate_when
 
-        framework = load_effective_config_auto()._framework_config
+        framework = load_effective_config_auto(framework_name=framework_name)._framework_config
         if framework is None or not framework.controls:
             return None
         return {
@@ -141,6 +142,7 @@ def get_pending_context(
     repo: str | None = None,
     *,
     target: str | None = None,
+    framework_name: str | None = None,
 ) -> list[ContextPromptRequest]:
     """Context keys that are candidates or unknown and affect a loaded control.
 
@@ -154,13 +156,14 @@ def get_pending_context(
         owner: Repository owner, for detection (auto-detected from git if not provided)
         repo: Repository name, for detection (auto-detected from git if not provided)
         target: Repository identity the operator named, for operator-side confirmations
+        framework_name: Framework whose questions to ask (default: openssf-baseline)
 
     Returns:
         List of ContextPromptRequest sorted by priority (highest first)
     """
     from darnit.config.context_resolve import resolve_context
 
-    definitions = get_context_definitions(local_path)
+    definitions = get_context_definitions(local_path, framework_name)
     if not definitions:
         return []
 
@@ -172,7 +175,7 @@ def get_pending_context(
         repo = repo or detected_repo or None
 
     resolved = resolve_context(local_path, definitions, target=target, owner=owner, repo=repo)
-    applicable_controls = _applicable_controls_for_pending(resolved.usable())
+    applicable_controls = _applicable_controls_for_pending(resolved.usable(), framework_name)
 
     pending: list[ContextPromptRequest] = []
     for candidate in resolved.pending(control_ids):
