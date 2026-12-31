@@ -265,6 +265,24 @@ class TestPreviewEqualsApply:
                 control_id, remediation, dry_run=False
             )
 
+        planning_errors = [
+            handler for handler in preview.details.get("handlers", []) if handler.get("status") == "error"
+        ]
+        if planning_errors:
+            assert result.success is False
+            assert result.message.startswith("Planning failed; no remediation handlers were run:")
+            result_errors = [
+                handler for handler in result.details.get("handlers", []) if handler.get("status") == "error"
+            ]
+            assert result_errors
+            assert all(handler.get("message") for handler in result_errors)
+            assert result.plan == preview.plan
+            assert result.file_changes == []
+            assert result.changed is False
+            assert snapshot(repo) == before
+            assert gh.writes == []
+            return
+
         if gated:
             assert result.needs_approval == [item.digest for item in gated]
             assert result.changed is False

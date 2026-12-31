@@ -235,6 +235,34 @@ class TestApplyMode:
         assert result.success
         assert not result.changed
 
+    @pytest.mark.parametrize(
+        "status",
+        [HandlerResultStatus.WARN, HandlerResultStatus.INCONCLUSIVE],
+        ids=lambda status: status.value,
+    )
+    def test_plan_warning_does_not_block_a_valid_apply(
+        self, repo: Path, data_root: Path, status: HandlerResultStatus
+    ) -> None:
+        calls: list[str] = []
+        registry = get_sieve_handler_registry()
+
+        def _warning(config, context):
+            calls.append(context.mode)
+            return HandlerResult(status=status, message="needs review")
+
+        registry.register("_plan_warning", "deterministic", _warning, supports_plan=True)
+        try:
+            result = _executor(repo).execute(
+                "C-1", _config(HandlerInvocation(handler="_plan_warning"), FILE_CREATE), dry_run=False
+            )
+        finally:
+            registry._handlers.pop("_plan_warning", None)
+
+        assert result.success
+        assert calls == ["plan", "apply"]
+        assert (repo / "SECURITY.md").read_text(encoding="utf-8") == "# Security\n"
+        assert result.details["handlers"][0]["status"] == status.value
+
     def test_error_is_not_a_change(self, repo: Path, data_root: Path) -> None:
         result = _executor(repo).execute(
             "C-1", _config(HandlerInvocation(handler="file_create", path="NO_CONTENT.md")), dry_run=False
