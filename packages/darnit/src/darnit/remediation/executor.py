@@ -34,6 +34,7 @@ Example:
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -153,11 +154,57 @@ def _template_environment() -> Environment:
     )
 
 
+# GitHub CODEOWNERS owner formats: @username (including EMU @user_shortcode),
+# @org/team-name, or email address.
+# See https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+_GITHUB_HANDLE = r"[A-Za-z0-9](?:-(?=[A-Za-z0-9])|[A-Za-z0-9]){0,38}(?:_[A-Za-z0-9]+)?"
+_GITHUB_TEAM = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+_EMAIL_ADDR = (
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+)
+_CODEOWNERS_OWNER_RE = re.compile(rf"^(?:@{_GITHUB_HANDLE}(?:/{_GITHUB_TEAM})?|{_EMAIL_ADDR})$")
+
+
+def _check_codeowners(template: str, path: str, content: str) -> None:
+    """Raise :class:`TemplateRenderError` when rendered CODEOWNERS has invalid owners (#1165)."""
+    has_owner = False
+    for lineno, raw_line in enumerate(content.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = re.split(r"\s+#", line, maxsplit=1)[0].strip()
+        tokens = re.split(r"(?<!\\)\s+", line)
+        owners = tokens[1:]
+        if not owners:
+            continue
+        invalid = [tok for tok in owners if not _CODEOWNERS_OWNER_RE.match(tok)]
+        if invalid:
+            joined = ", ".join(repr(tok) for tok in invalid)
+            raise TemplateRenderError(
+                template,
+                f"rendered {path} line {lineno} has invalid CODEOWNERS owner(s) {joined} "
+                "(expected @username, @org/team-name, or email address)",
+            )
+        has_owner = True
+    if not has_owner:
+        raise TemplateRenderError(
+            template,
+            f"rendered {path} defines no valid CODEOWNERS owners "
+            "(expected @username, @org/team-name, or email address)",
+        )
+
+
 def _check_structured(template: str, path: str, content: str) -> None:
-    """Raise :class:`TemplateRenderError` when rendered YAML or JSON does not parse (#152)."""
+    """Raise :class:`TemplateRenderError` when rendered YAML, JSON, or CODEOWNERS is invalid (#152, #1165)."""
     import json
 
     import yaml
+
+    if os.path.basename(path.replace("\\", "/")) == "CODEOWNERS":
+        _check_codeowners(template, path, content)
+        return
 
     suffix = os.path.splitext(path)[1].lower()
     try:
