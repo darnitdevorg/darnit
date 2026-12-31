@@ -29,7 +29,8 @@ BASELINE_TOML = REPO_ROOT / "packages/darnit-baseline/src/darnit_baseline/openss
 CONTROLS = ("OSPS-BR-01.01", "OSPS-AC-04.02")
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 # The zizmor step follows github_workflows_present (#584).
-ZIZMOR_STEP = 1
+# AC-04.02 has two: the first can only conclude FAIL, the second only PASS.
+ZIZMOR_PASS_STEP = {"OSPS-BR-01.01": 1, "OSPS-AC-04.02": 2}
 WORKFLOW = "name: ci\non:\n  push:\n\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
 MARKER = "# fixed by zizmor\n"
 USAGE = "error: invalid value '' for '--gh-token <GH_TOKEN>': GitHub token cannot be empty\n"
@@ -185,10 +186,11 @@ def test_empty_token_still_passes_shipped_zizmor_control(
     assert seen, "zizmor was not run"
     for env in seen:
         _no_empty_token(env, token)
-    step = result.pass_history[ZIZMOR_STEP].result
+    pass_step = ZIZMOR_PASS_STEP[control_id]
+    step = result.pass_history[pass_step].result
     assert step.evidence["exit_code"] == 0
     assert step.evidence["json"] == []
-    assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", ZIZMOR_STEP)
+    assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", pass_step)
     assert os.environ.copy() == parent
     assert os.environ[token] == ""
 

@@ -298,13 +298,14 @@ class TestWorkflowFilesPresent:
 class TestKnownResultsWithWorkflows:
     """Spot checks of the pairs above, so an unchanged-but-wrong pair cannot pass."""
 
-    @pytest.mark.parametrize("control_id", ["OSPS-BR-01.01", "OSPS-AC-04.02"])
-    def test_clean_zizmor_passes_at_the_zizmor_step(self, control_id, tmp_path, tools) -> None:
+    @pytest.mark.parametrize(("control_id", "step"), [("OSPS-BR-01.01", 1), ("OSPS-AC-04.02", 2)])
+    def test_clean_zizmor_passes_at_the_zizmor_step(self, control_id, step, tmp_path, tools) -> None:
+        """AC-04.02's first zizmor step can only conclude FAIL; the second one concludes PASS."""
         tools.outcomes.update(WORKFLOW_SCENARIOS["zizmor-clean"])
 
         result = _verify(_shipped(control_id), _with_workflow(tmp_path, "ci.yml"))
 
-        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", 1)
+        assert (result.status, result.concluded_by, result.resolving_pass_index) == ("PASS", "exec", step)
 
     @pytest.mark.parametrize("control_id", ["OSPS-BR-01.01", "OSPS-AC-04.02"])
     def test_zizmor_unexpected_exit_keeps_its_class(self, control_id, tmp_path, tools) -> None:

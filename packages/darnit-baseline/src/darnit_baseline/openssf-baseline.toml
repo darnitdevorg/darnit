@@ -2982,20 +2982,39 @@ help_md = """Minimize CI/CD job permissions.
 [[controls."OSPS-AC-04.02".passes]]
 handler = "github_workflows_present"
 
-# Primary: zizmor's `excessive-permissions` deep audit. zizmor models per-step
-# action requirements and flags workflow- or job-level grants broader than the
-# steps actually exercise — the semantic least-privilege check a regex can't do.
-# Matches BR-01.01's zizmor invocation shape: pass_exit_codes covers zizmor's
-# severity-banded codes (0=clean, 10-14=findings of varying severity). When
-# zizmor isn't installed the exec exits 127 (not in pass_exit_codes) →
-# INCONCLUSIVE → the pipeline falls through to the structural pattern check.
+# Primary: zizmor's `excessive-permissions` audit. pass_exit_codes covers
+# zizmor's severity-banded codes (0=clean, 10-14=findings), as in BR-01.01.
+#
+# Both steps run `--persona=pedantic`. The default persona leaves out every
+# workflow-level grant, `write-all` included, when the workflow has one job, when
+# each job sets its own permissions, or when it is only called by other
+# workflows. A clean default run therefore does not show least privilege.
+#
+# FAIL only: a finding the default persona also reports, or `write-all`.
 [[controls."OSPS-AC-04.02".passes]]
 handler = "exec"
-command = ["zizmor", "--format", "json", "--offline", "$PATH"]
+command = ["zizmor", "--format", "json", "--offline", "--persona=pedantic", "$PATH"]
 pass_exit_codes = [0, 10, 11, 12, 13, 14]
 output_format = "json"
-expr = '!output.json.exists(f, f.ident == "excessive-permissions")'
+expr = '!output.json.exists(f, f.ident == "excessive-permissions" && (f.determinations.persona == "Regular" || f.locations.exists(l, l.symbolic.annotation.contains("write-all"))))'
 expr_decides = true
+concludes = ["fail"]
+timeout = 60
+
+# PASS only: no finding besides the two pedantic ones that grant no write.
+# Listed write scopes at the workflow level of a one-job workflow may be exactly
+# what the job needs or far too much (`contents: write` on a release job, 13
+# scopes on a test job). zizmor cannot tell, so a person reviews them. Naming
+# what is accepted, not what is refused, keeps a finding zizmor adds or rewords
+# from passing.
+[[controls."OSPS-AC-04.02".passes]]
+handler = "exec"
+command = ["zizmor", "--format", "json", "--offline", "--persona=pedantic", "$PATH"]
+pass_exit_codes = [0, 10, 11, 12, 13, 14]
+output_format = "json"
+expr = '!output.json.exists(f, f.ident == "excessive-permissions" && !(f.determinations.persona == "Pedantic" && f.locations.exists(l, l.symbolic.annotation.contains("read-all") || l.symbolic.annotation.contains("default permissions"))))'
+expr_decides = true
+concludes = ["pass"]
 timeout = 60
 
 # Fallback: structural pattern check. Confirms each workflow has SOME form

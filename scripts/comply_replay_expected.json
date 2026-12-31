@@ -22,8 +22,8 @@
         "before": "ERROR"
       },
       "OSPS-AC-04.02": {
-        "after": "PASS",
-        "before": "PASS"
+        "after": "WARN",
+        "before": "WARN"
       },
       "OSPS-BR-01.01": {
         "after": "PASS",
