@@ -210,7 +210,16 @@ _JS_MANAGERS = {"npm", "yarn", "pnpm", "bun"}
 _MAINTAINERS_CANDIDATES = ("MAINTAINERS.md", "MAINTAINERS", "docs/MAINTAINERS.md", ".github/MAINTAINERS.md")
 _CODEOWNERS_CANDIDATES = ("CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS")
 _CONTRIBUTING_CANDIDATES = ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md")
-_README_CANDIDATES = ("README.md", "README.rst", "README.txt", "README", ".github/README.md", "docs/README.md")
+_README_CANDIDATES = (
+    "README.md",
+    "README.rst",
+    "README.txt",
+    "README",
+    "readme.md",
+    "Readme.md",
+    ".github/README.md",
+    "docs/README.md",
+)
 _LICENSE_CANDIDATES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
 _CODE_OF_CONDUCT_CANDIDATES = (
     "CODE_OF_CONDUCT.md",
