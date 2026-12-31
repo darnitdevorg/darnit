@@ -48,10 +48,10 @@ PROJECT_FILE_HEADER = [
 
 # CNCF standard fields (go in project.yaml)
 CNCF_STANDARD_FIELDS = {
-    "name", "description", "schema_version", "type",
-    "maturity_log", "repositories", "website", "artwork",
-    "social", "mailing_lists", "audits",
-    "security", "governance", "legal", "documentation",
+    "name", "description", "schema_version", "type", "slug",
+    "project_lead", "maturity_log", "repositories", "website", "artwork",
+    "social", "slack_channels", "mailing_lists", "audits", "adopters", "package_managers",
+    "security", "governance", "legal", "documentation", "landscape",
 }
 
 
