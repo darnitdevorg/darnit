@@ -17,6 +17,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+_ANNOTATION_KEYS = frozenset({"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"})
+_BUILTIN_ANNOTATIONS: dict[str, dict[str, bool]] = {
+    "audit": {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+    "list_controls": {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+}
+
 
 @dataclass
 class ToolSpec:
@@ -28,6 +44,7 @@ class ToolSpec:
         description: Human-readable description of what the tool does
         parameters: Optional parameter overrides or metadata
         builtin: Built-in tool name ("audit" or "list_controls")
+        annotations: Optional MCP ToolAnnotations hints
     """
 
     name: str
@@ -35,6 +52,7 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any] = field(default_factory=dict)
     builtin: str | None = None
+    annotations: dict[str, bool] | None = None
 
 
 @dataclass
@@ -90,11 +108,24 @@ class ToolRegistry:
                 continue
 
             # Capture extra TOML keys as tool config (beyond reserved keys)
-            reserved_keys = {"handler", "description", "builtin", "parameters"}
+            reserved_keys = {"handler", "description", "builtin", "parameters", "annotations"}
             extra_config = {k: v for k, v in spec.items() if k not in reserved_keys}
             # Merge explicit [parameters] sub-table with top-level extras
             parameters = spec.get("parameters", {})
             parameters.update(extra_config)
+
+            raw_annotations = spec.get("annotations")
+            annotations: dict[str, bool] | None = None
+            if isinstance(raw_annotations, dict):
+                parsed_annotations = {
+                    k: v
+                    for k, v in raw_annotations.items()
+                    if k in _ANNOTATION_KEYS and isinstance(v, bool)
+                }
+                if parsed_annotations:
+                    annotations = parsed_annotations
+            elif builtin and builtin in _BUILTIN_ANNOTATIONS:
+                annotations = dict(_BUILTIN_ANNOTATIONS[builtin])
 
             registry.tools[name] = ToolSpec(
                 name=name,
@@ -102,6 +133,7 @@ class ToolRegistry:
                 description=spec.get("description", ""),
                 parameters=parameters,
                 builtin=builtin,
+                annotations=annotations,
             )
 
         return registry

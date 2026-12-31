@@ -150,6 +150,7 @@ def create_server(
     """
     # Import here to avoid circular imports and allow lazy loading
     from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
 
     from darnit.config.operator.loader import set_launch_options
 
@@ -193,7 +194,8 @@ def create_server(
             # Inject TOML config into handler if parameters are defined
             if spec.parameters:
                 handler = _bind_tool_config(handler, spec.parameters)
-            server.add_tool(handler, name=name, description=spec.description)
+            annotations = ToolAnnotations(**spec.annotations) if spec.annotations else None
+            server.add_tool(handler, name=name, description=spec.description, annotations=annotations)
             registered_count += 1
             logger.debug(f"Registered tool: {name}")
         except HandlerImportRefused as e:

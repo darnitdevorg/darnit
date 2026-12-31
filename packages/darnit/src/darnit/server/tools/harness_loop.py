@@ -149,6 +149,8 @@ def register_harness_loop_tools(server: Any) -> None:
     Framework-independent: these tools live in ``darnit-core`` and take a
     serialized ``HarnessState``, so no per-framework binding is needed.
     """
+    from mcp.types import ToolAnnotations
+
     server.add_tool(
         run_next_action_tool,
         name="run_next_action",
@@ -156,6 +158,12 @@ def register_harness_loop_tools(server: Any) -> None:
             "Return the next ActionPlan step for a HarnessState, or None if "
             "the audit/collect/remediate loop has terminated. Pure function; "
             "the server retains no per-run state (per Q1 clarification)."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=True,
+            openWorldHint=False,
         ),
     )
     server.add_tool(
@@ -169,6 +177,12 @@ def register_harness_loop_tools(server: Any) -> None:
             "doesn't match the expected next step, and ResultSchemaMismatch "
             "when the result violates a declared result_schema. Context answers "
             "are used for this run only; nothing is written to the repository."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=True,
         ),
     )
     logger.debug("Registered harness-loop MCP tools (run_next_action, submit_action_result)")

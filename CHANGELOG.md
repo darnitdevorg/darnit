@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 
+### Added
+
+- MCP tools now declare `ToolAnnotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across TOML-configured tools, built-in `audit` / `list_controls` tools, and core-registered tools (`run_next_action`, `submit_action_result`, `get_judgment_requests`, `submit_judgment`, `get_pass_candidates`, `confirm_pass_candidate`, `confirm_project_data`) (fixes #1482).
+
 ### Changed
 
 - `llm.base_url` values without an `http://` or `https://` scheme (or with an invalid port or missing hostname) are now rejected when the operator configuration loads, for every command, where before only `darnit harness` rejected them (#1292).
