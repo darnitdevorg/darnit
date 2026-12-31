@@ -169,7 +169,7 @@ class TestDetectPrimaryLanguage:
 
 
 class TestDetectPackageManagerSupport:
-    """OSPS-QA-02.01 is skipped only on positive evidence of a script-only project."""
+    """Dependency controls are skipped only on positive evidence of no dependencies."""
 
     def test_shell_scripts_only_is_unsupported(self, tmp_path):
         (tmp_path / "run.sh").write_text("echo hi")
@@ -186,11 +186,88 @@ class TestDetectPackageManagerSupport:
         (tmp_path / "package.json").write_text("{}")
         assert detect_package_manager_support(str(tmp_path)) == "supported"
 
+    @pytest.mark.parametrize("manifest", ["requirements.txt", "pyproject.toml"])
+    def test_python_manifest_is_supported(self, tmp_path, manifest):
+        (tmp_path / manifest).write_text("")
+        (tmp_path / "main.py").write_text("import json")
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
     def test_nested_manifest_is_supported(self, tmp_path):
         (tmp_path / "run.sh").write_text("echo hi")
         (tmp_path / "cmd").mkdir()
         (tmp_path / "cmd" / "go.mod").write_text("module example.com")
         assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_stdlib_only_python_project_is_unsupported(self, tmp_path):
+        (tmp_path / "main.py").write_text("import json, sys\nfrom pathlib import Path")
+        assert detect_package_manager_support(str(tmp_path)) == "unsupported"
+
+    def test_nested_stdlib_only_python_project_is_unsupported(self, tmp_path):
+        source = tmp_path / "src" / "tool"
+        source.mkdir(parents=True)
+        (source / "__init__.py").write_text("from .helpers import run")
+        (source / "helpers.py").write_text("from collections import deque")
+        assert detect_package_manager_support(str(tmp_path)) == "unsupported"
+
+    @pytest.mark.parametrize(
+        "source",
+        ["import requests", "from flask import Flask"],
+    )
+    def test_python_third_party_import_without_manifest_is_supported(self, tmp_path, source):
+        (tmp_path / "main.py").write_text(source)
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_nested_python_third_party_import_is_supported(self, tmp_path):
+        nested = tmp_path / "src" / "app"
+        nested.mkdir(parents=True)
+        (nested / "main.py").write_text("from requests import get")
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    @pytest.mark.parametrize("local_module", ["tests/fixtures/requests.py", "src/requests.py"])
+    def test_unrelated_nested_module_does_not_hide_external_import(self, tmp_path, local_module):
+        (tmp_path / "main.py").write_text("import requests")
+        local_source = tmp_path / local_module
+        local_source.parent.mkdir(parents=True)
+        local_source.write_text("value = 1")
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_local_python_import_does_not_count_as_external(self, tmp_path):
+        (tmp_path / "main.py").write_text("import helpers")
+        (tmp_path / "helpers.py").write_text("from json import dumps")
+        assert detect_package_manager_support(str(tmp_path)) == "unsupported"
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "import importlib\nimportlib.import_module(module_name)",
+            "from importlib import import_module as load_module\nload_module(module_name)",
+            "__import__(module_name)",
+            "loader = __import__\nloader(module_name)",
+            "import builtins as bi\nbi.__import__(module_name)",
+            'import importlib\nloader = getattr(importlib, "import_module")\nloader(module_name)',
+            "exec(source)",
+        ],
+    )
+    def test_dynamic_imports_are_uncertain(self, tmp_path, source):
+        (tmp_path / "main.py").write_text(source)
+        assert detect_package_manager_support(str(tmp_path)) is None
+
+    def test_static_dynamic_import_of_third_party_module_is_supported(self, tmp_path):
+        (tmp_path / "main.py").write_text('from importlib import import_module\nimport_module("requests")')
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_static_builtin_import_of_third_party_module_is_supported(self, tmp_path):
+        (tmp_path / "main.py").write_text('__import__("requests")')
+        assert detect_package_manager_support(str(tmp_path)) == "supported"
+
+    def test_invalid_python_is_uncertain(self, tmp_path):
+        (tmp_path / "main.py").write_text("from pathlib import")
+        assert detect_package_manager_support(str(tmp_path)) is None
+
+    def test_python_and_shell_scripts_with_only_stdlib_are_unsupported(self, tmp_path):
+        (tmp_path / "main.py").write_text("import json")
+        (tmp_path / "run.sh").write_text("python main.py")
+        assert detect_package_manager_support(str(tmp_path)) == "unsupported"
 
     def test_package_managed_source_without_manifest_is_supported(self, tmp_path):
         """A Node project that forgot its package.json must still be checked."""
