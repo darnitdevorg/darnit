@@ -7,6 +7,8 @@ and config synchronisation helpers.
 import json
 import os
 
+import pytest
+
 from darnit.config.discovery import (
     discover_ci_config,
     discover_files,
@@ -234,23 +236,65 @@ class TestDiscoverProjectName:
 
         assert result == os.path.basename(str(temp_dir))
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"{invalid",
+            b"\xff\xfe",
+            b"[]",
+            b"null",
+            b'{"name": 42}',
+            b'{"name": "  "}',
+        ],
+    )
+    def test_invalid_package_json_falls_back_to_directory_name(self, temp_dir, content):
+        (temp_dir / "package.json").write_bytes(content)
+
+        assert discover_project_name(str(temp_dir)) == os.path.basename(str(temp_dir))
+
     def test_reads_name_from_pyproject_toml(self, temp_dir):
-        (temp_dir / "pyproject.toml").write_text(
-            "[project]\nname = 'my-python-lib'\nversion = '0.1.0'\n"
-        )
+        (temp_dir / "pyproject.toml").write_text("[project]\nname = 'my-python-lib'\nversion = '0.1.0'\n")
 
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-python-lib"
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"\xff\xfe",
+            b"[project\nname = 'broken'",
+            b"project = 42",
+            b"[project]\nname = 42",
+            b"[project]\nname = '  '",
+        ],
+    )
+    def test_invalid_pyproject_name_falls_back_to_directory_name(self, temp_dir, content):
+        (temp_dir / "pyproject.toml").write_bytes(content)
+
+        assert discover_project_name(str(temp_dir)) == os.path.basename(str(temp_dir))
+
     def test_reads_name_from_cargo_toml(self, temp_dir):
-        (temp_dir / "Cargo.toml").write_text(
-            "[package]\nname = 'my-rust-crate'\nversion = '0.1.0'\n"
-        )
+        (temp_dir / "Cargo.toml").write_text("[package]\nname = 'my-rust-crate'\nversion = '0.1.0'\n")
 
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-rust-crate"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"\xff\xfe",
+            b"[package\nname = 'broken'",
+            b"package = 42",
+            b"[package]\nname = 42",
+            b"[package]\nname = '  '",
+        ],
+    )
+    def test_invalid_cargo_name_falls_back_to_directory_name(self, temp_dir, content):
+        (temp_dir / "Cargo.toml").write_bytes(content)
+
+        assert discover_project_name(str(temp_dir)) == os.path.basename(str(temp_dir))
 
     def test_reads_module_name_from_go_mod(self, temp_dir):
         (temp_dir / "go.mod").write_text("module github.com/example/my-go-app\n\ngo 1.21\n")
@@ -258,6 +302,12 @@ class TestDiscoverProjectName:
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-go-app"
+
+    @pytest.mark.parametrize("content", [b"\xff\xfe", b"module /"])
+    def test_invalid_go_mod_falls_back_to_directory_name(self, temp_dir, content):
+        (temp_dir / "go.mod").write_bytes(content)
+
+        assert discover_project_name(str(temp_dir)) == os.path.basename(str(temp_dir))
 
     def test_package_json_takes_priority_over_pyproject(self, temp_dir):
         (temp_dir / "package.json").write_text(json.dumps({"name": "js-name"}))
