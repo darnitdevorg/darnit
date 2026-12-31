@@ -180,7 +180,6 @@ def register_harness_loop_tools(server: Any) -> None:
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False,
-            destructiveHint=False,
             idempotentHint=False,
             openWorldHint=True,
         ),

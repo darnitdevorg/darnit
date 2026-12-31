@@ -4593,17 +4593,17 @@ annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = t
 [mcp.tools.create_security_policy]
 handler = "create_security_policy"
 description = "Create SECURITY.md file for vulnerability reporting"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.enable_branch_protection]
 handler = "enable_branch_protection"
 description = "Enable branch protection rules on GitHub repository"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = true }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.init_project_config]
 handler = "init_project_config"
 description = "Create an empty .project/darnit.yaml when the repository has no .project/ directory. Detects and pre-fills nothing; an existing .project/ is reported, never overwritten."
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.confirm_project_data]
 handler = "confirm_project_data"
@@ -4655,7 +4655,7 @@ confirm_project_data(confirm_not_applicable=["<control id the operator named>"],
 confirm_project_data(confirm_pass_candidate=["<control id the operator named>"], owner=..., repo=...)
 ```
 """
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.get_pending_data]
 handler = "get_pending_data"
@@ -4680,12 +4680,12 @@ annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = t
 [mcp.tools.generate_threat_model]
 handler = "generate_threat_model"
 description = "Generate a STRIDE-based threat model for a repository"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.generate_attestation]
 handler = "generate_attestation"
 description = "Generate an in-toto attestation for OpenSSF Baseline compliance"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = true }
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }
 
 [mcp.tools.remediate_audit_findings]
 handler = "remediate_audit_findings"
@@ -4701,22 +4701,22 @@ Supports optional git workflow (ignored when dry_run=True):
 - auto_commit: Commit changes after applying (requires dry_run=false)
 - create_pr: Create a pull request after committing (requires auto_commit=true)
 """
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = true }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = true }
 
 [mcp.tools.create_remediation_branch]
 handler = "create_remediation_branch"
 description = "Create a new branch for remediation work"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = true, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = true, openWorldHint = false }
 
 [mcp.tools.commit_remediation_changes]
 handler = "commit_remediation_changes"
 description = "Commit remediation changes with a descriptive message"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false }
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = false }
 
 [mcp.tools.create_remediation_pr]
 handler = "create_remediation_pr"
 description = "Create a pull request for remediation changes"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = true }
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }
 
 [mcp.tools.get_remediation_status]
 handler = "get_remediation_status"
@@ -4769,4 +4769,4 @@ annotations = { readOnlyHint = true, destructiveHint = false, idempotentHint = t
 [mcp.tools.create_test_repository]
 handler = "create_test_repository"
 description = "Create a minimal test repository that fails all OpenSSF Baseline controls"
-annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = true }
+annotations = { readOnlyHint = false, idempotentHint = false, openWorldHint = true }

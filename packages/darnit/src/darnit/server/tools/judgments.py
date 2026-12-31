@@ -685,7 +685,6 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False,
-            destructiveHint=False,
             idempotentHint=True,
             openWorldHint=False,
         ),
@@ -719,7 +718,6 @@ def register_judgment_tools(server: Any, framework_name: str | None) -> None:
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False,
-            destructiveHint=False,
             idempotentHint=True,
             openWorldHint=False,
         ),

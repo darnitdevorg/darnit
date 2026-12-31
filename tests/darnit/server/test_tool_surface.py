@@ -79,4 +79,27 @@ def test_every_tool_declares_annotations(framework: str) -> None:
         assert by_name["get_pending_data"].readOnlyHint is True
         assert by_name["get_remediation_status"].readOnlyHint is True
         assert by_name["create_remediation_pr"].readOnlyHint is False
+        assert by_name["create_remediation_pr"].destructiveHint is None
+        assert by_name["enable_branch_protection"].destructiveHint is None
+        assert by_name["remediate_audit_findings"].destructiveHint is None
         assert by_name["confirm_pass_candidate"].readOnlyHint is False
+        assert by_name["confirm_pass_candidate"].destructiveHint is None
+
+
+def test_unknown_annotation_key_raises_value_error() -> None:
+    """Unknown annotation keys must fail framework load instead of being dropped (#1482)."""
+    from darnit.server.registry import ToolRegistry
+
+    cfg = {
+        "mcp": {
+            "tools": {
+                "bad_tool": {
+                    "handler": "some.mod:fn",
+                    "description": "bad",
+                    "annotations": {"readOnlyHint": True, "bogusHint": True},
+                }
+            }
+        }
+    }
+    with pytest.raises(ValueError, match="unknown annotation key"):
+        ToolRegistry.from_toml(cfg)

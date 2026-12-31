@@ -116,14 +116,23 @@ class ToolRegistry:
 
             raw_annotations = spec.get("annotations")
             annotations: dict[str, bool] | None = None
-            if isinstance(raw_annotations, dict):
-                parsed_annotations = {
-                    k: v
-                    for k, v in raw_annotations.items()
-                    if k in _ANNOTATION_KEYS and isinstance(v, bool)
-                }
-                if parsed_annotations:
-                    annotations = parsed_annotations
+            if raw_annotations is not None:
+                if not isinstance(raw_annotations, dict):
+                    raise ValueError(
+                        f"Tool '{name}' annotations must be a table, got {type(raw_annotations).__name__}"
+                    )
+                unknown = sorted(set(raw_annotations) - _ANNOTATION_KEYS)
+                if unknown:
+                    raise ValueError(
+                        f"Tool '{name}' has unknown annotation key(s): {', '.join(unknown)}"
+                    )
+                for k, v in raw_annotations.items():
+                    if not isinstance(v, bool):
+                        raise ValueError(
+                            f"Tool '{name}' annotation '{k}' must be a boolean, got {type(v).__name__}"
+                        )
+                if raw_annotations:
+                    annotations = dict(raw_annotations)
             elif builtin and builtin in _BUILTIN_ANNOTATIONS:
                 annotations = dict(_BUILTIN_ANNOTATIONS[builtin])
 

@@ -99,7 +99,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false
@@ -326,7 +325,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false
@@ -366,7 +364,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false

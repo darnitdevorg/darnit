@@ -433,7 +433,6 @@ def register_confirmation_tool(
         description=_NEUTRAL_DESCRIPTION,
         annotations=ToolAnnotations(
             readOnlyHint=False,
-            destructiveHint=False,
             idempotentHint=True,
             openWorldHint=False,
         ),
