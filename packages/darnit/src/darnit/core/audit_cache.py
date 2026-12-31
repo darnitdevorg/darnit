@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 logger = get_logger("core.audit_cache")
 
 CACHE_FILENAME = "audit-cache.json"
-CACHE_VERSION = 2
+CACHE_VERSION = 3
 
 # Invalidation via write-expired-envelope (feature 035 clarify Q3).
 # The AuditCacheStore Protocol has no delete(key) method; instead,
@@ -124,17 +124,24 @@ def _get_head_commit(local_path: str) -> str | None:
 
 
 def _is_working_tree_dirty(local_path: str) -> bool | None:
-    """Return the dirty state, or None when Git cannot determine it."""
+    """Return the dirty state, or None when cache safety cannot be determined.
+
+    Ignored files can still be audit inputs. Their contents are not captured
+    by Git's dirty state, so a cache written or read while they exist must miss.
+    """
     try:
         result = subprocess.run(
-            program_argv(["git", "status", "--porcelain"], local_path),
+            program_argv(["git", "status", "--porcelain", "-z", "--ignored"], local_path),
             cwd=local_path,
             capture_output=True,
             text=True,
             timeout=10,
         )
         if result.returncode == 0:
-            return len(result.stdout.strip()) > 0
+            entries = [entry for entry in result.stdout.split("\0") if entry]
+            if any(entry.startswith("!! ") for entry in entries):
+                return None
+            return bool(entries)
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         pass
     # Unknown must not match a previously dirty checkout and allow a cache hit.

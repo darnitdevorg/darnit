@@ -181,6 +181,43 @@ class TestStalenessDetection:
         assert read_audit_cache(str(temp_git_repo)) is None
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("ignored_path", ["ignored-readme.md", "build/README.md"])
+    def test_ignored_audit_input_cannot_reuse_cache(
+        self, temp_git_repo: Path, sample_results, sample_summary, ignored_path: str
+    ):
+        (temp_git_repo / ".gitignore").write_text(f"{ignored_path.split('/')[0]}\n")
+        subprocess.run(["git", "add", ".gitignore"], cwd=temp_git_repo, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "commit", "-m", "ignore audit input"], cwd=temp_git_repo, check=True, capture_output=True
+        )
+
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        assert read_audit_cache(str(temp_git_repo)) is not None
+
+        ignored = temp_git_repo / ignored_path
+        ignored.parent.mkdir(parents=True, exist_ok=True)
+        ignored.write_text("first version")
+        assert subprocess.check_output(["git", "status", "--porcelain"], cwd=temp_git_repo) == b""
+        assert _is_working_tree_dirty(str(temp_git_repo)) is None
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+        write_audit_cache(str(temp_git_repo), sample_results, sample_summary, 3, "test")
+        ignored.write_text("second version")
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+        ignored.unlink()
+        assert _is_working_tree_dirty(str(temp_git_repo)) is False
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+        # A pre-fix envelope recorded ignored files as clean. Its version
+        # must prevent reuse after the ignored file disappears.
+        cache_path = _get_cache_dir(str(temp_git_repo)) / CACHE_FILENAME
+        old_data = json.loads(cache_path.read_text())
+        old_data.update(version=2, commit_dirty=False)
+        cache_path.write_text(json.dumps(old_data))
+        assert read_audit_cache(str(temp_git_repo)) is None
+
+    @pytest.mark.unit
     def test_stale_when_tree_becomes_clean(self, temp_git_repo: Path, sample_results, sample_summary):
         # Make tree dirty, then write cache
         dirty_file = temp_git_repo / "dirty.txt"
