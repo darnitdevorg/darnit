@@ -135,7 +135,8 @@ def gittuf_commits_signed_handler(
     """
     try:
         result = subprocess.run(
-            program_argv(["git", "log", "--format=%H%x1f%G?%x1f%GK", "-5"], ctx.local_path),
+            # log.showSignature would print gpg's output between the lines parsed below.
+            program_argv(["git", "log", "--no-show-signature", "--format=%H%x1f%G?%x1f%GK", "-5"], ctx.local_path),
             cwd=ctx.local_path,
             capture_output=True,
             text=True,
