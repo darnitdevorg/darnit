@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Audit reports, attestation bundles and `.project/` files saved through `save_project_config` are written to a temporary file and moved into place, so an interrupted write leaves the previous file intact. They and the existing atomic writers (operator trust settings, confirmations, run manifests, remediated files, audit cache) share `darnit.core.atomic_write.atomic_write_bytes`. On Windows these files now keep `\n` line endings. A symlink at a report path is replaced rather than followed; attestation writes continue to reject symlinks and non-regular targets (fixes #1291).
+
 ### Security
 
 - `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).

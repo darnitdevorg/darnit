@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from darnit.config.operator.schema import OperatorConfig
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.trust.identity import canonical_identity
 
 _TRUST_HEADER = re.compile(r"^\s*\[\s*trust\s*\]\s*(#.*)?$")
@@ -141,18 +141,6 @@ def _edit_entry_lines(span: list[str], repos: list[str]) -> list[str] | None:
     return [*edited, span[-1]]
 
 
-def _write(path: Path, text: str, mode: int) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".toml")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 def _update(path: Path, repos: list[str], text: str, data: dict[str, Any]) -> None:
     new_text = _replace_repos(text, repos)
     new_data = tomllib.loads(new_text)
@@ -160,7 +148,7 @@ def _update(path: Path, repos: list[str], text: str, data: dict[str, Any]) -> No
     if new_data != expected:
         raise TrustEditError("editing trust.repos would change other settings; edit it by hand")
     OperatorConfig.model_validate(new_data)
-    _write(path, new_text, path.stat().st_mode & 0o777)
+    atomic_write_bytes(path, new_text.encode("utf-8"), prefix=".config-")
 
 
 def add_trusted_repo(path: Path, identity: str) -> bool:

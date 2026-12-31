@@ -15,10 +15,10 @@ from __future__ import annotations
 import json
 import os
 import stat
-import tempfile
 from pathlib import Path
 from typing import Any
 
+from darnit.core.atomic_write import atomic_write_bytes
 from darnit.core.logging import get_logger
 from darnit.stores.defaults.attestation import _sanitize_filename
 
@@ -95,26 +95,9 @@ class FilesystemAuditCacheStore:
             if _is_posix() and target.is_symlink():
                 logger.warning("Refusing to write audit cache through symlink: %s", target)
                 return
-            # Atomic write: tempfile then rename (matches pre-feature
-            # semantics from darnit.core.audit_cache).
-            fd, tmp_path = tempfile.mkstemp(
-                dir=str(target.parent),
-                suffix=".tmp",
-                prefix="audit-cache-",
+            atomic_write_bytes(
+                target, json.dumps(envelope, indent=2).encode("utf-8"), mode=0o600, prefix="audit-cache-"
             )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(envelope, f, indent=2)
-                if _is_posix():
-                    os.chmod(tmp_path, 0o600)
-                os.replace(tmp_path, str(target))
-            except Exception:
-                # Best-effort cleanup on rename failure.
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
         except OSError as err:
             logger.warning("audit cache write failed for %s: %s", target, err)
 
