@@ -30,8 +30,8 @@ dependencies = [
     #                module (#573).
     #   1.8.0, 1.9.x get_language returns the pack's own Language type, which
     #                py-tree-sitter cannot use.
-    # <3: 2.x is tested; a new major is not assumed to keep get_language.
-    "tree-sitter-language-pack>=1.5,!=1.6.3,!=1.8.0,!=1.9.*,<3",
+    # <2.1: 2.1.x wheels require glibc 2.38; preserve compatibility with older Linux systems.
+    "tree-sitter-language-pack>=1.5,!=1.6.3,!=1.8.0,!=1.9.*,<2.1",
 ]
 
 [project.urls]
