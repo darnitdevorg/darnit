@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Skills (`darnit-audit`, `darnit-comply`, `darnit-data`, `darnit-remediate`) now fail fast when their required darnit MCP tool is missing and point to `darnit install` (fixes #389).
 - `llm.base_url` values without an `http://` or `https://` scheme (or with an invalid port or missing hostname) are now rejected when the operator configuration loads, for every command, where before only `darnit harness` rejected them (#1292).
 
 ### Fixed

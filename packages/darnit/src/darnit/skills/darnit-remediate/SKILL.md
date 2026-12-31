@@ -11,6 +11,10 @@ metadata:
 
 Show a dry-run plan of fixes for failing controls, get confirmation, then apply changes on a new branch. After applying, enhance generated template files with project-specific content.
 
+## Required MCP tools
+
+This skill requires `remediate_audit_findings` from the darnit MCP server. If `remediate_audit_findings` is not available (the darnit MCP server is not registered or not reachable), **FAIL and stop immediately**. Do not fall back to CLI commands, manual file edits, or agent-inferred fixes. Tell the user that `remediate_audit_findings` is missing and instruct them to wire the server with `darnit install` (for Claude Code) or `darnit install --client <name>` (`codex`, `cursor`, `opencode`, `claude-desktop`).
+
 ## The repository
 
 Name the audited repository on every darnit call, the audit included: `owner` and `repo`, plus `host` when it is not github.com. darnit applies the person's confirmed answers, stored PASS candidates, and trust only to a named repository, and never takes the name from the checkout's remotes. Before the first call, ask the person to confirm which repository this is, offering the checkout's `origin` remote as the suggestion, and use their answer for every call.
