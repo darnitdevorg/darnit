@@ -135,8 +135,7 @@
       },
       "OSPS-GV-04.01": {
         "after": "PENDING",
-        "before": "FAIL",
-        "outcome": "changed_not_passing"
+        "before": "PENDING"
       },
       "OSPS-LE-01.01": {
         "after": "WARN",
@@ -282,7 +281,6 @@
       ".project/darnit.yaml",
       ".project/project.yaml",
       "ARCHITECTURE.md",
-      "CODEOWNERS",
       "CONTRIBUTING.md",
       "GOVERNANCE.md",
       "SECURITY.md",
