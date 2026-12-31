@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from darnit.core.logging import get_logger
+from darnit.core.repo_files import within_repository
 from darnit.stores.defaults.platform_paths import user_data_root
 
 if TYPE_CHECKING:
@@ -103,9 +104,7 @@ def store_path() -> Path:
 
 
 def _inside(path: Path, checkout: str | Path | None) -> bool:
-    if checkout is None:
-        return False
-    return path.resolve().is_relative_to(Path(checkout).resolve())
+    return checkout is not None and within_repository(checkout, path)
 
 
 def load_confirmations(repository: str | None = None, *, checkout: str | Path | None = None) -> list[Confirmation]:

@@ -25,6 +25,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from darnit.core.logging import get_logger
+from darnit.core.repo_files import within_repository
 from darnit.remediation.plan import normalize_repo_path
 from darnit.stores.defaults.platform_paths import user_data_root
 from darnit.trust.identity import canonical_identity
@@ -129,9 +130,7 @@ def manifest_path(repository: str, run_id: str) -> Path:
 
 
 def _inside(path: Path, checkout: str | Path | None) -> bool:
-    if checkout is None:
-        return False
-    return path.resolve().is_relative_to(Path(checkout).resolve())
+    return checkout is not None and within_repository(checkout, path)
 
 
 def _timestamp(moment: datetime) -> str:

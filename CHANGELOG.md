@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The checks that operator configuration, confirmations and run manifests lie outside the audited repository, and that template files lie inside their plugin package, all use `darnit.core.repo_files.within_repository` instead of separate copies; behavior is unchanged (fixes #1290).
+
 ### Security
 
 - `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
