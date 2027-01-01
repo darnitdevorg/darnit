@@ -6,7 +6,7 @@
 
 Darnit is a plugin-based compliance auditing framework. It exposes compliance checks as MCP (Model Context Protocol) tools that AI assistants can call. The framework is generic; compliance standards are provided by implementation plugins.
 
-**OpenSSF Baseline** (`darnit-baseline`) is the reference implementation, checking 62 controls from the [OpenSSF Baseline](https://baseline.openssf.org/) security standard (OSPS v2025.10.10).
+**OpenSSF Baseline** (`darnit-baseline`) is the reference implementation, checking 64 controls from the [OpenSSF Baseline](https://baseline.openssf.org/) security standard (OSPS v2026.02.19).
 
 ### Technology Stack
 
@@ -91,7 +91,7 @@ Context is currently stored in `.project/project.yaml` (a dotfile directory in t
 ## 2. Package Structure
 
 ```
-baseline-mcp/
+darnit/
 ├── packages/
 │   ├── darnit/                      # Core framework (MUST NOT import implementations)
 │   │   ├── pyproject.toml           # CLI entry point: darnit = "darnit.cli:main"
@@ -104,7 +104,7 @@ baseline-mcp/
 │   │       ├── remediation/         # RemediationExecutor, helpers, GitHub API
 │   │       ├── filtering/           # Tag-based control filtering
 │   │       ├── server/              # MCP server factory, tool registration
-│   │       │   └── tools/           # Built-in MCP tools (audit, remediate, list, git, context)
+│   │       │   └── tools/           # Built-in MCP tools: audit, list_controls, harness loop, judgments, confirm_project_data
 │   │       ├── tools/               # Audit orchestration, helpers
 │   │       └── formatters/          # Output formatting (markdown, SARIF)
 │   │
@@ -195,7 +195,7 @@ Darnit operates at three distinct layers. Each has built-in primitives and plugi
 
 **Layer 2 (Remediation)** answers: "How do I fix it?" Using built-in actions (create file from template, run command, call API, update project config) or custom Python functions.
 
-**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit all controls, remediate failures, list controls) or custom Python tool handlers.
+**Layer 3 (MCP Tools)** answers: "What can the AI assistant do?" Using built-in tools (audit, list controls, harness loop, judgments, project data confirmation) or custom Python tool handlers.
 
 For simple frameworks, all three layers can be TOML-only — no Python required.
 
@@ -347,16 +347,16 @@ Controls follow the pattern `OSPS-{DOMAIN}-{NUMBER}.{SUBNUMBER}`:
 | Domain | Name | Level 1 | Level 2 | Level 3 |
 |--------|------|---------|---------|---------|
 | AC | Access Control | 4 | 1 | 1 |
-| BR | Build & Release | 5 | 4 | 2 |
-| DO | Documentation | 2 | 1 | 4 |
+| BR | Build & Release | 5 | 4 | 3 |
+| DO | Documentation | 2 | 2 | 4 |
 | GV | Governance | 2 | 3 | 1 |
 | LE | Legal | 4 | 1 | 0 |
 | QA | Quality Assurance | 6 | 2 | 5 |
 | SA | Security Architecture | 0 | 3 | 1 |
 | VM | Vulnerability Management | 1 | 3 | 6 |
-| **Total** | | **24** | **18** | **20** |
+| **Total** | | **24** | **19** | **21** |
 
-**Total: 62 controls** (OSPS v2025.10.10)
+**Total: 64 controls** (OSPS v2026.02.19)
 
 ---
 
@@ -376,7 +376,7 @@ class ComplianceImplementation(Protocol):
     @property
     def version(self) -> str: ...                           # "0.1.0"
     @property
-    def spec_version(self) -> str: ...                      # "OSPS v2025.10.10"
+    def spec_version(self) -> str: ...                      # "OSPS v2026.02.19"
 
     def get_framework_config_path(self) -> Path | None: ...
     # Optional: register_handlers() — the handler hook, checked via hasattr()
@@ -512,7 +512,7 @@ For detailed mermaid diagrams of audit internals, remediation flow, context life
 | `src/darnit_baseline/openssf-baseline.toml` | All control definitions, SARIF metadata, templates, context prompts |
 | `src/darnit_baseline/implementation.py` | `OSPSBaselineImplementation` class |
 | `src/darnit_baseline/tools.py` | Custom MCP tool handlers (threat model, attestation, etc.) |
-| `src/darnit_baseline/remediation/orchestrator.py` | Legacy remediation orchestration |
+| `src/darnit_baseline/remediation/orchestrator.py` | Active remediation orchestration |
 | `src/darnit_baseline/attestation/` | In-toto attestation generation + Sigstore signing |
 | `src/darnit_baseline/threat_model/` | STRIDE threat analysis engine |
 
@@ -533,4 +533,4 @@ For detailed mermaid diagrams of audit internals, remediation flow, context life
 
 ---
 
-*Last updated: 2026-02-10 | Darnit framework with TOML-first plugin architecture, 62 OpenSSF Baseline controls*
+*Last updated: 2026-02-10 | Darnit framework with TOML-first plugin architecture, 64 OpenSSF Baseline controls*

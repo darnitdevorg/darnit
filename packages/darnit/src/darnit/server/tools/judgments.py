@@ -153,6 +153,7 @@ def get_judgment_requests_impl(
     import json
 
     from darnit.config.operator.loader import OperatorConfigError, resolve_operator_config
+    from darnit.core.llm_step import truncation_marker
     from darnit.core.utils import validate_local_path
     from darnit.server.procedures import judgment_procedure
     from darnit.tools.audit import judgment_audit
@@ -234,14 +235,20 @@ def get_judgment_requests_impl(
     for index, result in enumerate(pending):
         files = dict(page["files"])
         keys = []
-        for path, content in judged_content(result["evidence"]["llm_consultation"]).items():
+        consultation = result["evidence"]["llm_consultation"]
+        cut = consultation.get("truncated_files") or {}
+        for path, content in judged_content(consultation).items():
             digest = "sha256:" + hashlib.sha256(content.encode("utf-8")).hexdigest()
             key = path
             n = 1
             while key in files and files[key]["digest"] != digest:
                 n += 1
                 key = f"{path}#{n}"
-            files.setdefault(key, {"path": path, "digest": digest, "content": content})
+            entry = {"path": path, "digest": digest, "content": content}
+            if path in cut:
+                # Beside the content, never in it: it cannot be cited (#485).
+                entry["truncation_note"] = truncation_marker(cut[path])
+            files.setdefault(key, entry)
             keys.append(key)
         trial = {
             **page,
@@ -456,7 +463,8 @@ async def get_judgment_requests(
     ``requests`` (one per control: ``control_id``, ``prompt``,
     ``analysis_hints``, ``evidence_digest``, and ``files``, keys into the
     shared ``files`` map), ``files`` (``path``, ``digest``, and ``content``,
-    exactly the content ``submit_judgment`` checks citations against), and
+    exactly the content ``submit_judgment`` checks citations against; a cut
+    file also has ``truncation_note``, which is not part of it), and
     ``remaining`` (controls not on this page), and ``skipped`` (controls
     left out because they have a stored PASS candidate). Pages stay under 40,000
     bytes; call again with ``control_ids`` set to ``remaining`` until it

@@ -127,7 +127,8 @@ def _repository_record(
     a recorded ``expires_at`` is kept unless a new one is given.
     """
     files = load_project_config_checked(local_path)
-    existing = ((files.extension.data or {}).get("confirmations") or {}).get(key)
+    confirmations = (files.extension.data or {}).get("confirmations")
+    existing = confirmations.get(key) if isinstance(confirmations, dict) else None
     existing = existing if isinstance(existing, dict) else {}
     project_expiry = existing.get("expires_at")
     if existing.get("value_digest") != digest:
@@ -234,7 +235,10 @@ def record_value_confirmation(
 
     if decision.trusted:
         record = _repository_record(local_path, key, digest, confirmed_by, now, expires_at, basis)
-        update_extension_file(local_path, _set_value_and_record(key, value, record))
+        try:
+            update_extension_file(local_path, _set_value_and_record(key, value, record))
+        except OSError as exc:
+            return WriteResult(key, "refused", reason=f"cannot write {EXTENSION_FILE}: {exc}")
         return WriteResult(
             key,
             "confirmed",
@@ -521,7 +525,8 @@ def delete_stored_value(local_path: str, key: str) -> WriteResult:
     names = [name for name in (key, *legacy_names(key)) if name in context]
     ci = extension.get("ci")
     in_ci = key == "ci_provider" and isinstance(ci, dict) and ci.get("provider") is not None
-    if names or in_ci or key in (extension.get("confirmations") or {}):
+    confirmations = extension.get("confirmations") if isinstance(extension.get("confirmations"), dict) else {}
+    if names or in_ci or key in confirmations:
 
         def mutate(data: Any) -> None:
             for name in names:
@@ -531,7 +536,10 @@ def delete_stored_value(local_path: str, key: str) -> WriteResult:
             if isinstance(data.get("confirmations"), dict):
                 data["confirmations"].pop(key, None)
 
-        update_extension_file(local_path, mutate)
+        try:
+            update_extension_file(local_path, mutate)
+        except OSError as exc:
+            return WriteResult(key, "refused", reason=f"cannot write {EXTENSION_FILE}: {exc}")
         return WriteResult(key, "deleted", file=EXTENSION_FILE)
 
     security = (files.project.data or {}).get("security")
@@ -544,5 +552,8 @@ def create_extension_file(local_path: str) -> WriteResult:
     """Create an empty ``.project/darnit.yaml`` when ``.project/`` does not exist."""
     if os.path.exists(os.path.join(local_path, PROJECT_DIR)):
         return WriteResult("", "refused", reason=f"{PROJECT_DIR}/ already exists")
-    update_extension_file(local_path, lambda data: None)
+    try:
+        update_extension_file(local_path, lambda data: None)
+    except OSError as exc:
+        return WriteResult("", "refused", reason=f"cannot create {EXTENSION_FILE}: {exc}")
     return WriteResult("", "created", file=EXTENSION_FILE)

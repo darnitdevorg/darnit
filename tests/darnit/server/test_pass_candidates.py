@@ -145,7 +145,7 @@ class TestGetPassCandidates:
 
         text = "\n".join(_candidates(repo)["procedure"])
 
-        assert f'owner="{OWNER}", repo="{REPO}", local_path="{repo}"' in text
+        assert f'owner="{OWNER}", repo="{REPO}", local_path={json.dumps(str(repo))}' in text
         assert "confirm_pass_candidate(" in text
         assert EXCERPT not in text
 

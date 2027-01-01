@@ -17,6 +17,7 @@ from darnit.core.llm_step import (
     MockLLMStep,
     PydanticAILLMStep,
     api_key_env,
+    truncation_marker,
 )
 
 
@@ -83,6 +84,44 @@ class TestPydanticAILLMStep:
         assert judgment.model == "anthropic:claude-sonnet-5"
         assert judgment.model_version == "claude-sonnet-5-20260801"
         assert judgment.cited_evidence == ["quote"]
+
+
+class TestTruncationMarker:
+    """#485: the model is told a file was cut, without the marker joining its content."""
+
+    def test_prompt_marks_cut_files_only(self, tmp_path) -> None:
+        prompts: list[str] = []
+
+        class _Result:
+            output = LLMJudgment(outcome="inconclusive", confidence=0.0, reasoning="r")
+            response = None
+
+        class _Agent:
+            async def run(self, prompt: str) -> _Result:
+                prompts.append(prompt)
+                return _Result()
+
+        direct = tmp_path / "direct.txt"
+        direct.write_text("d" * 15_000)
+        step = PydanticAILLMStep()
+        step._agent = _Agent()
+
+        _run(
+            step.evaluate(
+                ConsultationRequest(
+                    control_id="X",
+                    prompt="Q",
+                    file_contents={"cut.md": "the cut text", "whole.md": "all of it"},
+                    truncated_files={"cut.md": 20_000},
+                    files_to_include=[direct],
+                )
+            )
+        )
+
+        [prompt] = prompts
+        assert "\n".join(["--- cut.md ---", "the cut text", "", truncation_marker(20_000)]) in prompt
+        assert "\n".join(["d" * 10_000, "", truncation_marker(15_000)]) in prompt
+        assert prompt.count("[darnit: file truncated here") == 2
 
 
 class TestProviders:
@@ -181,6 +220,30 @@ class TestProviders:
     def test_base_url_with_credentials_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="base_url must not contain credentials"):
             PydanticAILLMStep(base_url="http://user:pass@127.0.0.1:11434")
+
+    @pytest.mark.parametrize(
+        ("bad_url", "expected_msg"),
+        [
+            ("ftp://example.com", "must start with http:// or https://"),
+            ("invalid-url", "must start with http:// or https://"),
+            ("http://", "must include a hostname"),
+            ("http://127.0.0.1:notaport/v1", "is invalid"),
+            ("http://127.0.0.1:99999/v1", "is invalid"),
+            ("http://user:pass@127.0.0.1:11434", "must not contain credentials"),
+        ],
+    )
+    def test_validate_base_url_and_callers_reject_invalid_urls(
+        self, bad_url: str, expected_msg: str
+    ) -> None:
+        from darnit.config.operator.schema import LlmSettings
+        from darnit.core.llm_step import validate_base_url
+
+        with pytest.raises(ValueError, match=expected_msg):
+            validate_base_url(bad_url)
+        with pytest.raises(ValueError, match=expected_msg):
+            PydanticAILLMStep(base_url=bad_url)
+        with pytest.raises(ValueError, match=expected_msg):
+            LlmSettings(base_url=bad_url)
 
     def test_explicit_provider_ignores_ambient_env_base_url(
         self, monkeypatch: pytest.MonkeyPatch
