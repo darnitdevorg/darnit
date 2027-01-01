@@ -10,8 +10,12 @@ subprocess do not leak between tests.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +138,115 @@ def test_pass_evaluates_expr_over_result(mock_pool_ctx):
     call = result.evidence["mcp_calls"][0]
     assert call["raw_response"]["score"] == 8.5
     assert call["trust_label"] == "operator-trusted-path"
+
+
+def test_cache_key_reuses_identical_calls_and_separates_arguments(mock_pool_ctx):
+    _, ctx, counter_file = mock_pool_ctx
+
+    def call_echo(text: str):
+        return mcp_handler(
+            {
+                "server": "mock",
+                "tool": "echo",
+                "args": {"text": text},
+                "cache_key": "shared-echo",
+            },
+            ctx,
+        )
+
+    first = call_echo("same")
+    second = call_echo("same")
+    different_args = call_echo("different")
+
+    assert first.status == second.status == different_args.status == HandlerResultStatus.PASS
+    assert first.evidence["result"]["text"] == second.evidence["result"]["text"] == "same"
+    assert different_args.evidence["result"]["text"] == "different"
+    echo_calls = [
+        event["args"]["text"]
+        for event in _read_counter(counter_file)
+        if event.get("kind") == "tool_call" and event.get("tool") == "echo"
+    ]
+    assert echo_calls == ["same", "different"]
+
+
+def test_cache_key_without_execution_context_runs_uncached(mock_pool_ctx):
+    _, ctx, counter_file = mock_pool_ctx
+    ctx.execution_context = None
+
+    def call_echo():
+        return mcp_handler(
+            {
+                "server": "mock",
+                "tool": "echo",
+                "args": {"text": "same"},
+                "cache_key": "shared-echo",
+            },
+            ctx,
+        )
+
+    first = call_echo()
+    second = call_echo()
+
+    assert first.status == second.status == HandlerResultStatus.PASS
+    echo_calls = [
+        event for event in _read_counter(counter_file)
+        if event.get("kind") == "tool_call" and event.get("tool") == "echo"
+    ]
+    assert len(echo_calls) == 2
+
+
+def test_optional_unknown_server_is_inconclusive_without_environmental_warning(mock_pool_ctx, caplog):
+    _, ctx, _ = mock_pool_ctx
+    with caplog.at_level(logging.WARNING):
+        result = mcp_handler(
+            {
+                "server": "not-configured",
+                "tool": "get_repo_score",
+                "args": {},
+                "optional": True,
+            },
+            ctx,
+        )
+    assert result.status == HandlerResultStatus.INCONCLUSIVE
+    assert "unknown MCP server: not-configured" in result.message
+    assert result.error_class is None
+    assert not caplog.records
+
+
+def test_execution_context_runs_cached_tool_once_concurrently():
+    execution_context = ExecutionContext(owner="octo", repo="hello", local_path=".")
+    call_count = 0
+    count_lock = threading.Lock()
+
+    def run_tool():
+        nonlocal call_count
+        with count_lock:
+            call_count += 1
+        time.sleep(0.02)
+        return {"score": 8}
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(lambda _: execution_context.get_or_run_tool("scorecard", run_tool), range(8)))
+
+    assert call_count == 1
+    assert results == [{"score": 8}] * 8
+
+
+def test_execution_context_does_not_cache_failed_tool_call():
+    execution_context = ExecutionContext(owner="octo", repo="hello", local_path=".")
+    attempts = 0
+
+    def run_tool():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary failure")
+        return {"score": 8}
+
+    with pytest.raises(RuntimeError, match="temporary failure"):
+        execution_context.get_or_run_tool("scorecard", run_tool)
+    assert execution_context.get_or_run_tool("scorecard", run_tool) == {"score": 8}
+    assert attempts == 2
 
 
 # ---------------------------------------------------------------------------

@@ -79,8 +79,8 @@ Example:
 #
 # 7. Shared Execution Context (Batch Tool Runs)
 #    - Single tool run (e.g., Scorecard) serves multiple controls
-#    - Cache results with `cache_key` in adapter config
-#    - Extract per-control results with JSONPath
+#    - Handlers can opt into per-audit result reuse with `cache_key`
+#    - The cache key includes the handler's tool identity and arguments
 #
 # -----------------------------------------------------------------------------
 # LOWER PRIORITY
