@@ -42,14 +42,14 @@ Darnit is a pluggable security and compliance auditing framework that:
 │  └──────────────────┘  └─────────────────────────────────┘  │
 │                                                             │
 │  ┌─────────────────────────────────────────────────────────┐│
-│  │ Built-in Capabilities (declarative, no Python)         ││
-│  │ - file_exists, exec, gh_api, regex, pattern, template  ││
-│  │ - file_create, exec, platform_setting, project_update, ││
-│  │   yaml_inject (remediation)                            ││
+│  │ Built-in Capabilities (declarative, no Python)          ││
+│  │ - file_exists, exec, gh_api, regex, pattern             ││
+│  │ - file_create, exec, platform_setting, project_update,  ││
+│  │   yaml_inject (remediation)                             ││
 │  └─────────────────────────────────────────────────────────┘│
 │                                                             │
 │  ┌─────────────────────────────────────────────────────────┐│
-│  │ Plugin Protocol (escape hatch for complex logic)       ││
+│  │ Plugin Protocol (escape hatch for complex logic)        ││
 │  └─────────────────────────────────────────────────────────┘│
 └─────────────────────────────────────────────────────────────┘
                          ▲
@@ -1825,14 +1825,21 @@ validity_days = 365          # optional; see 7.6
 
 ```toml
 [controls."OSPS-GV-04.01".remediation]
-handler = "create_codeowners"
+safe = true
+
+[[controls."OSPS-GV-04.01".remediation.handlers]]
+handler = "file_create"
+path = "CODEOWNERS"
+project_reference = "governance.codeowners"
+template = "codeowners_template"
+overwrite = false
 
 [[controls."OSPS-GV-04.01".remediation.requires_context]]
 key = "maintainers"
 required = true
 confidence_threshold = 0.9
 prompt_if_auto_detected = true
-warning = "GitHub collaborators are not necessarily project maintainers"
+warning = "GitHub collaborators are not necessarily project maintainers. Please confirm who should be code owners."
 ```
 
 A requirement is met by the key's standing (7.4): a `confirmed` value is ready (unless it only names one of the key's `hint_sources` files); a `concluded` value is ready unless `prompt_if_auto_detected` is set or its detection confidence is below `confidence_threshold`; a `candidate` or `unknown` key is never ready, and its candidate is shown for review only. `requires_context` decides when to ask up front; it does not limit which keys a template may read (7.11).
