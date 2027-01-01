@@ -498,6 +498,100 @@ def test_work_started_with_to_thread_still_refuses_the_recorded_repository(repo:
     assert asyncio.run(harness()) == (None, str(real))
 
 
+@pytest.fixture
+def start_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The repository darnit is started in (from a subfolder), which no lookup names or records."""
+    root = tmp_path / "start-repo"
+    (root / ".git").mkdir(parents=True)
+    (root / "src").mkdir()
+    monkeypatch.chdir(root / "src")
+    return root
+
+
+def test_the_start_repository_is_refused_before_any_repository_is_recorded(start_repo: Path, outside: Path) -> None:
+    _tool(start_repo, "gh")
+    real = _tool(outside, "gh")
+    assert find_executable("gh", path=_path(start_repo, outside)) == str(real)
+    with pytest.raises(ExecutableNotFoundError, match="the one darnit was started in") as caught:
+        resolve_executable("gh", path=_path(start_repo))
+    assert caught.value.refused == (_planted_name("gh"),)
+
+
+def test_the_start_repository_is_refused_when_another_is_named_or_recorded(
+    start_repo: Path, repo: Path, outside: Path
+) -> None:
+    _tool(start_repo, "git")
+    real = _tool(outside, "git")
+    path = _path(start_repo, outside)
+    assert find_executable("git", repo, path=path) == str(real)
+    assert find_executable("git", path=path) == str(real)  # repo is recorded now
+
+
+def test_a_start_worktree_is_refused(start_repo: Path, outside: Path) -> None:
+    """A linked worktree or submodule has a ``.git`` file, not a folder."""
+    (start_repo / ".git").rmdir()
+    (start_repo / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    _tool(start_repo, "gh")
+    assert find_executable("gh", path=_path(start_repo)) is None
+
+
+def test_a_start_directory_outside_any_repository_refuses_nothing(start_repo: Path) -> None:
+    (start_repo / ".git").rmdir()
+    tool = _tool(start_repo, "gh")
+    assert find_executable("gh", path=_path(start_repo)) == str(tool)
+
+
+def test_the_repository_darnit_runs_from_keeps_its_tools(
+    start_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``uv run --directory /path/to/darnit``: zizmor comes from that checkout's .venv."""
+    venv = start_repo / ".venv"
+    tool = _tool(venv / "bin", "zizmor")
+    path = _path(venv / "bin")
+    assert find_executable("zizmor", path=path) is None
+    monkeypatch.setattr(sys, "prefix", str(venv))
+    assert find_executable("zizmor", path=path) == str(tool)
+    assert find_executable("zizmor", start_repo, path=path) is None  # audited: refused as before
+
+
+def test_a_home_folder_kept_in_git_keeps_its_tools(start_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    tool = _tool(start_repo / ".local" / "bin", "gh")
+    path = _path(start_repo / ".local" / "bin")
+    monkeypatch.setenv("USERPROFILE" if WINDOWS else "HOME", str(start_repo))
+    assert find_executable("gh", path=path) == str(tool)
+    assert find_executable("gh", start_repo, path=path) is None  # audited: refused as before
+
+
+def test_a_deleted_start_directory_does_not_stop_the_search(outside: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def deleted() -> str:
+        raise FileNotFoundError
+
+    tool = _tool(outside, "gh")
+    monkeypatch.setattr(executables.os, "getcwd", deleted)
+    assert executables._start_repository() is None
+    if not WINDOWS:  # os.path.abspath needs no current directory for an absolute path
+        assert find_executable("gh", path=_path(outside)) == str(tool)
+
+
+def test_an_organization_audit_never_starts_gh_from_the_start_repository(
+    start_repo: Path, outside: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from darnit.tools import audit_org
+
+    _tool(start_repo, "gh")
+    real = _tool(outside, "gh")
+    monkeypatch.setenv("PATH", _path(start_repo, outside))
+    started: list[str] = []
+
+    def fake_run(argv: list[str], *args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        started.append(argv[0])
+        return subprocess.CompletedProcess(argv, 0, "[]", "")
+
+    monkeypatch.setattr(audit_org.subprocess, "run", fake_run)
+    audit_org.enumerate_org_repos("example")
+    assert started and set(started) == {str(real)}
+
+
 def test_a_folder_listed_twice_on_path_is_reported_once(repo: Path) -> None:
     _tool(repo, "gh")
     with pytest.raises(ExecutableNotFoundError) as caught:
