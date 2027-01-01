@@ -300,6 +300,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An audit's `platform` is now the audited repository's: the host of the repository named with `--repo` (or the MCP tools' `owner`/`repo`/`host`), otherwise of the remote the owner and name come from, `origin` before `upstream`. Before, `upstream` was checked first and the named repository was ignored, so a GitHub fork with a GitLab `upstream` had every `platform = "github"` control reported N/A (11 at Level 1), real failures included (fixes #1272).
 
 - Updated container `entrypoint.sh` subcommand dispatch and container installation docs (`docs/install/README.md`, `docs/install/container.md`, `packaging/container/README.md`) to match current `darnit` CLI subcommands (fixes #909).
+- `github_branch_protection` (`OSPS-AC-03.01`, `OSPS-AC-03.02`, `OSPS-QA-03.01`, `OSPS-QA-07.01`) no longer FAILs a protected branch it cannot read. A login without admin access gets `Not Found` for classic protection even when the branch is protected; with no ruleset providing the requirement, the control is now WARN. It still FAILs on `Branch not protected`, or when the branch itself reports `protected: false`.
 
 ### Added
 

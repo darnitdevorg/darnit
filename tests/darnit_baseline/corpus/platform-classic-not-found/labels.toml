@@ -1,0 +1,31 @@
+[fixture]
+description = "A protected branch audited without admin access: classic protection answers 404 Not Found, no rulesets, and the branch itself reports protected"
+
+[fixture.platform."/repos/$OWNER/$REPO/branches/$BRANCH/protection"]
+status = 404
+error = "gh: Not Found (HTTP 404)"
+body = { message = "Not Found" }
+
+[fixture.platform."/repos/$OWNER/$REPO/rulesets"]
+status = 200
+body = []
+
+[fixture.platform."/repos/$OWNER/$REPO/branches/$BRANCH"]
+status = 200
+body = { protected = true }
+
+[labels."OSPS-AC-03.01"]
+expected = "NOT_PASS"
+why = "Classic protection could not be read without admin access; nothing here shows direct commits are blocked, and nothing shows they are not."
+
+[labels."OSPS-AC-03.02"]
+expected = "NOT_PASS"
+why = "Classic protection could not be read without admin access; nothing here shows deletion is blocked, and nothing shows it is not."
+
+[labels."OSPS-QA-03.01"]
+expected = "NOT_PASS"
+why = "Required status checks are part of classic protection, which could not be read."
+
+[labels."OSPS-QA-07.01"]
+expected = "NOT_PASS"
+why = "Required approvals are part of classic protection, which could not be read."
