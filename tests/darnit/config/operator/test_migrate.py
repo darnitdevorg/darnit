@@ -312,6 +312,16 @@ class TestOperatorFragment:
 
         assert migrate_baseline_toml(tmp_path).operator_fragment == ""
 
+    def test_non_table_operator_keys_are_not_migrated(self, tmp_path: Path) -> None:
+        (tmp_path / ".baseline.toml").write_text(
+            'plugins = "bad"\nmcp_servers = 5\nstores = ["a"]\n', encoding="utf-8"
+        )
+
+        result = migrate_baseline_toml(tmp_path)
+
+        assert result.not_migrated == ["mcp_servers", "stores", "plugins"]
+        assert tomllib.loads(result.operator_fragment) == {}
+
 
 @pytest.mark.unit
 class TestCommand:
