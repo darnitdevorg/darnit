@@ -26,6 +26,7 @@ Bug fixes addressed here:
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from darnit.agent.state import AuditState
@@ -44,6 +45,10 @@ if TYPE_CHECKING:
     from darnit.remediation.platform.policy import Approver, ItemApprover
 
 logger = get_logger("agent.graph")
+
+# What prepare_audit() returns when no owner/repo was given and the checkout
+# has no git remote that names one.
+_NO_REPOSITORY_IDENTITY = "Could not auto-detect owner/repo. Please provide owner and repo parameters."
 
 ANSWER_ORIGIN = {"kind": "answer", "method": "darnit run"}
 
@@ -68,6 +73,12 @@ def audit(state: AuditState) -> AuditState:
     owner, repo, resolved_path, default_branch, error = prepare_audit(
         state.owner, state.repo, state.local_path
     )
+
+    if error == _NO_REPOSITORY_IDENTITY:
+        # Match `darnit audit`: a checkout with no repository identity is still
+        # audited, with an empty owner and the directory name as the repository
+        # name, so the checks that need $OWNER or $REPO report unavailable.
+        owner, repo, error = "", Path(resolved_path).name, None
 
     if error:
         state.error = error
