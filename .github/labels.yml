@@ -68,6 +68,11 @@
   color: "#ededed"
   description: "Maintainer exemption from the new-contributor intake check (AI_POLICY.md)"
 
+# Pull requests
+- name: "skip-changelog"
+  color: "#ededed"
+  description: "Changes packages/ but needs no changelog entry (changes/README.md)"
+
 # Dependency updates (applied by .github/dependabot.yml)
 - name: "dependencies"
   color: "#0366d6"

@@ -10,6 +10,10 @@
 - [ ] Documentation update
 - [ ] Refactoring (no functional changes)
 
+## Changelog
+
+- [ ] Added `changes/<PR number>.<type>.md` with the entry users will read (see `changes/README.md`), or this change needs none. Do not edit `CHANGELOG.md`; the release writes it.
+
 ## Framework Changes Checklist
 
 If this PR modifies the darnit framework (`packages/darnit/`):
