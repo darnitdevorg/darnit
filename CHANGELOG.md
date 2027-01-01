@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- OSPS-LE-01.01 and OSPS-LE-03.01 find a license file named `LICENSE-MIT` or `LICENSE-APACHE` (the names the Rust API Guidelines recommend) or `MIT-LICENSE` (Rails, Rack), instead of reporting that the project has no license file.
 - RE-01.01 (`darnit-amber`) recognizes `npm-shrinkwrap.json` and `pylock.toml` as lock files, so a project that commits one is no longer failed for having no lock file.
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
