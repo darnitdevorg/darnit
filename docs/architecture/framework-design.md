@@ -574,6 +574,8 @@ fail_on_miss = false
 | `pass_if_any` | `bool` | PASS if any pattern matches (default: true); false requires every file and pattern to match |
 | `min_matches` | `int` | Matches needed per pattern per file (default: 1) |
 | `exclude_files` | `list[str]` | Exclude mode: globs whose presence is reported (see below) |
+| `exclude_ignore_case` | `bool` | Exclude mode: match `exclude_files` globs case-insensitively (default: false) |
+| `exclude_executables` | `bool` | Exclude mode: also report files whose content starts with an executable format (ELF, Mach-O, PE), whatever their name (default: false) |
 | `max_depth` | `int` | Search subdirectories up to this depth for non-glob entries (default: 0) |
 | `fail_on_miss` | `bool` | FAIL instead of INCONCLUSIVE on no match, including when none of the listed `files` exist (default: false). Step field; requires `fail` in the step's effective set. |
 | `expr` | `str` | CEL expression over `output` (the handler's evidence) and `project` (section 3.7) |
@@ -587,7 +589,9 @@ These are the step type's declared `settings` and common step fields (section 3.
 2. No match -> INCONCLUSIVE, unless `fail_on_miss = true` -> FAIL
 3. No files resolved -> INCONCLUSIVE, unless `fail_on_miss = true` and the step lists `files` -> FAIL: none of the files the step looks in exists, which is the strongest miss
 
-File resolution in `files` and `exclude_files` is case-exact across all filesystems, and repeated paths resolving to the same underlying physical file are deduplicated.
+File resolution in `files` and `exclude_files` is case-exact across all filesystems unless `exclude_ignore_case = true` (exclude globs only), and repeated paths resolving to the same underlying physical file are deduplicated.
+
+With `exclude_executables = true`, exclude mode also reads the first bytes of the same files the globs are matched against and reports those that start with an ELF, Mach-O or DOS/PE header (`MZ` with a NUL byte in the header), listing them in `output.executable_files`. Detection goes by content, not the executable bit, so a committed script is not reported; the universal Mach-O magic counts only with an architecture count below 45, which a Java class file never has. Either setting alone selects exclude mode.
 
 Exclude mode (`exclude_files`) is unchanged: no files found -> PASS, files found -> FAIL, usually refined by `expr`.
 

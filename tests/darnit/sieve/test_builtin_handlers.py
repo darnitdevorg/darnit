@@ -833,6 +833,159 @@ class TestRegexHandler:
         assert result.status == HandlerResultStatus.FAIL
         assert handler_result.evidence["files_found"] >= 1
 
+    # --- exclude_files with tracked, hidden and untracked files ---
+
+    def test_exclude_finds_committed_binary_in_hidden_directory(self, temp_git_repo):
+        """exclude_files: FAIL when a binary is committed under a hidden directory."""
+        (temp_git_repo / ".tools").mkdir()
+        (temp_git_repo / ".tools" / "helper.exe").write_bytes(b"MZ")
+        (temp_git_repo / ".github" / "bin").mkdir(parents=True)
+        (temp_git_repo / ".github" / "bin" / "x.dll").write_bytes(b"MZ")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe", "**/*.dll"]}, HandlerContext(local_path=str(temp_git_repo))
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert sorted(result.evidence["found_files"]) == [".github/bin/x.dll", ".tools/helper.exe"]
+        assert result.evidence["file_source"] == "git ls-files"
+
+    def test_exclude_ignores_untracked_build_output(self, temp_git_repo):
+        """exclude_files: PASS when the only matches are ignored, untracked files."""
+        (temp_git_repo / ".gitignore").write_text("build/\n__pycache__/\n")
+        (temp_git_repo / "build").mkdir()
+        (temp_git_repo / "build" / "out.so").write_bytes(b"x")
+        (temp_git_repo / "pkg" / "__pycache__").mkdir(parents=True)
+        (temp_git_repo / "pkg" / "__pycache__" / "m.pyc").write_bytes(b"x")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.so", "**/*.pyc"]}, HandlerContext(local_path=str(temp_git_repo))
+        )
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["files_found"] == 0
+
+    def test_exclude_outside_git_walks_hidden_files(self, tmp_path, ctx):
+        """exclude_files: outside git, every file is checked, hidden ones included."""
+        (tmp_path / ".bin").mkdir()
+        (tmp_path / ".bin" / "x.dll").write_bytes(b"MZ")
+        result = regex_handler({"exclude_files": ["**/*.dll"]}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["found_files"] == [".bin/x.dll"]
+        assert result.evidence["file_source"] == "filesystem walk"
+
+    def test_exclude_subdirectory_of_a_repository_walks_files(self, temp_git_repo):
+        """exclude_files: an untracked subdirectory of a repository is walked, not skipped."""
+        (temp_git_repo / "sub").mkdir()
+        (temp_git_repo / "sub" / "tool.exe").write_bytes(b"MZ")
+        result = regex_handler({"exclude_files": ["**/*.exe"]}, HandlerContext(local_path=str(temp_git_repo / "sub")))
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["file_source"] == "filesystem walk"
+
+    # --- exclude_ignore_case and exclude_executables (#1131) ---
+
+    def test_exclude_globs_are_case_exact_by_default(self, temp_git_repo):
+        """exclude_files: without exclude_ignore_case, SETUP.EXE does not match **/*.exe."""
+        (temp_git_repo / "SETUP.EXE").write_bytes(b"x")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler({"exclude_files": ["**/*.exe"]}, HandlerContext(local_path=str(temp_git_repo)))
+        assert result.evidence["files_found"] == 0
+
+    def test_exclude_ignore_case_matches_upper_and_mixed_case(self, temp_git_repo):
+        """exclude_ignore_case: **/*.exe and **/*.dll match SETUP.EXE and lib/x.Dll."""
+        (temp_git_repo / "SETUP.EXE").write_bytes(b"x")
+        (temp_git_repo / "lib").mkdir()
+        (temp_git_repo / "lib" / "x.Dll").write_bytes(b"x")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe", "**/*.dll"], "exclude_ignore_case": True},
+            HandlerContext(local_path=str(temp_git_repo)),
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert sorted(result.evidence["found_files"]) == ["SETUP.EXE", "lib/x.Dll"]
+
+    @pytest.mark.parametrize(
+        ("name", "header"),
+        [
+            ("tool", b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 8),  # ELF
+            ("bin/server", b"\xcf\xfa\xed\xfe\x07\x00\x00\x01"),  # Mach-O 64-bit, little-endian
+            ("bin/server32", b"\xfe\xed\xfa\xce\x00\x00\x00\x07"),  # Mach-O 32-bit, big-endian
+            ("dist/universal", b"\xca\xfe\xba\xbe\x00\x00\x00\x02"),  # Mach-O universal, 2 architectures
+            ("setup", b"MZ\x90\x00\x03\x00\x00\x00" + b"\x00" * 56),  # PE / DOS
+        ],
+    )
+    def test_exclude_executables_finds_binary_without_extension(self, temp_git_repo, name, header):
+        """exclude_executables: a tracked file is found by its executable header, whatever its name."""
+        path = temp_git_repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(header + b"payload")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe"], "exclude_executables": True},
+            HandlerContext(local_path=str(temp_git_repo)),
+        )
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["found_files"] == [name]
+        assert result.evidence["executable_files"] == [name]
+
+    def test_exclude_executables_ignores_scripts_text_and_class_files(self, temp_git_repo):
+        """exclude_executables: executable scripts, text starting with MZ and Java classes are not executables."""
+        script = temp_git_repo / "build.sh"
+        script.write_text("#!/bin/sh\necho hi\n")
+        script.chmod(0o755)
+        (temp_git_repo / "MZ.txt").write_text("MZ is a header, explained here.\n")
+        # Java class file: CAFEBABE, minor 0, major 52; shares its magic with Mach-O universal.
+        (temp_git_repo / "Main.class").write_bytes(b"\xca\xfe\xba\xbe\x00\x00\x00\x34rest")
+        (temp_git_repo / "empty").write_bytes(b"")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe"], "exclude_executables": True},
+            HandlerContext(local_path=str(temp_git_repo)),
+        )
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["executable_files"] == []
+
+    def test_exclude_executables_skips_untracked_build_output(self, temp_git_repo):
+        """exclude_executables: an ignored, untracked binary is not reported."""
+        (temp_git_repo / ".gitignore").write_text("target/\n")
+        (temp_git_repo / "target").mkdir()
+        (temp_git_repo / "target" / "app").write_bytes(b"\x7fELF\x02\x01\x01\x00")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe"], "exclude_executables": True},
+            HandlerContext(local_path=str(temp_git_repo)),
+        )
+        assert result.status == HandlerResultStatus.PASS
+
+    def test_exclude_executables_without_globs(self, tmp_path, ctx):
+        """exclude_executables alone selects exclude mode, outside git too."""
+        (tmp_path / "tool").write_bytes(b"\x7fELF\x02\x01\x01\x00")
+        result = regex_handler({"exclude_executables": True}, ctx)
+        assert result.status == HandlerResultStatus.FAIL
+        assert result.evidence["found_files"] == ["tool"]
+
+    @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+    def test_exclude_executables_does_not_open_a_named_pipe(self, tmp_path, ctx):
+        """exclude_executables: outside git, a named pipe is not read (opening one can block forever)."""
+        os.mkfifo(tmp_path / "pipe")
+        # Keep an ELF header waiting in the pipe, so reading it fails the test instead of hanging it.
+        fd = os.open(tmp_path / "pipe", os.O_RDWR | os.O_NONBLOCK)
+        try:
+            os.write(fd, b"\x7fELF" + b"\x00" * 60)
+            result = regex_handler({"exclude_executables": True}, ctx)
+        finally:
+            os.close(fd)
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["executable_files"] == []
+
+    def test_exclude_executables_found_once_when_glob_also_matches(self, temp_git_repo):
+        """exclude_executables: a binary that also matches a glob is counted once."""
+        (temp_git_repo / "app.exe").write_bytes(b"MZ\x90\x00\x03\x00\x00\x00")
+        subprocess.run(["git", "add", "."], cwd=temp_git_repo, check=True)
+        result = regex_handler(
+            {"exclude_files": ["**/*.exe"], "exclude_executables": True},
+            HandlerContext(local_path=str(temp_git_repo)),
+        )
+        assert result.evidence["files_found"] == 1
+
     # --- Recursive glob support ---
 
     def test_recursive_glob(self, tmp_path, ctx):
