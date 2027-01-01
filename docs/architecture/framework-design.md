@@ -486,6 +486,7 @@ env = { "TOOL_VERBOSE" = "true" }
 | `timeout` | `int` | Timeout in seconds (default: 300) |
 | `env` | `dict` | Additional environment variables, applied before the child-environment rule below |
 | `cwd` | `str` | Working directory (default: the repository) |
+| `install_hint` | `str` | Optional hint appended to `ERROR [missing_tool]` when the executable is not installed |
 | `effects`, `offline` | | Remediation steps only: preview declarations (section 4.4) |
 
 These are the step type's declared `settings` (section 3.0.3); any other key fails loading.

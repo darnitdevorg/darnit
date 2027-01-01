@@ -88,12 +88,6 @@ _MISSING_TOOL_EXIT_CODE = 127
 
 _MISSING_TOOL_PATTERNS: tuple[str, ...] = ("command not found",)
 
-_TOOL_INSTALL_HINTS: dict[str, str] = {
-    "zizmor": "pip install zizmor",
-    "gittuf": "https://gittuf.dev/docs/get-started/installation",
-    "gh": "https://cli.github.com/",
-}
-
 _NETWORK_PATTERNS: tuple[str, ...] = (
     "could not resolve host",
     "name or service not known",
@@ -545,9 +539,7 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
                 # Only found inside the audited repository; exc names it relative to the repository.
                 message = f"Command not used: {exc}"
             else:
-                hint = config.get("install_hint") or _TOOL_INSTALL_HINTS.get(
-                    os.path.basename(resolved_cmd[0]).lower().removesuffix(".exe")
-                )
+                hint = config.get("install_hint")
                 if isinstance(hint, str) and hint.strip():
                     hint_text = hint.strip()
                     message = f"Command not found: {resolved_cmd[0]} (install: {hint_text})"
@@ -2223,6 +2215,7 @@ def register_builtin_handlers() -> None:
             "cwd",
             "effects",
             "offline",
+            "install_hint",
         },
         expression_names=_POST_STEP_EXPRESSION_NAMES,
     )
