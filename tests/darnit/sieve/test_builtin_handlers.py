@@ -1664,3 +1664,57 @@ class TestProjectUpdateHandler:
     def test_inconclusive_when_updates_missing(self, ctx):
         result = project_update_handler({}, ctx)
         assert result.status == HandlerResultStatus.INCONCLUSIVE
+
+
+class TestExecMissingToolInstallHint:
+    """Regression tests for install_hint on missing external commands (#1485)."""
+
+    def test_missing_tool_without_install_hint_has_no_core_hint(self, ctx, monkeypatch):
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        monkeypatch.setattr(
+            "darnit.sieve.builtin_handlers.program_argv",
+            lambda argv, _repo, **kw: argv,
+        )
+        monkeypatch.setattr(
+            "subprocess.run",
+            lambda *a, **kw: (_ for _ in ()).throw(FileNotFoundError("zizmor not found")),
+        )
+        result = exec_handler({"command": ["zizmor", "--version"]}, ctx)
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "missing_tool"
+        assert result.message == "Command not found: zizmor"
+        assert "install_hint" not in result.evidence
+
+    def test_missing_tool_uses_config_install_hint(self, ctx, monkeypatch):
+        from darnit.sieve.builtin_handlers import exec_handler
+
+        monkeypatch.setattr(
+            "darnit.sieve.builtin_handlers.program_argv",
+            lambda argv, _repo, **kw: argv,
+        )
+        monkeypatch.setattr(
+            "subprocess.run",
+            lambda *a, **kw: (_ for _ in ()).throw(FileNotFoundError("custom not found")),
+        )
+        result = exec_handler(
+            {"command": ["my-scanner", "."], "install_hint": "brew install my-scanner"},
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+        assert result.error_class == "missing_tool"
+        assert "Command not found: my-scanner (install: brew install my-scanner)" == result.message
+        assert result.evidence["install_hint"] == "brew install my-scanner"
+
+    def test_openssf_baseline_install_hint_loads_without_unknown_key_error(self):
+        from darnit.config import load_framework_config
+        from darnit.config.control_loader import load_controls_from_framework
+        from darnit.sieve.builtin_handlers import register_builtin_handlers
+        from darnit_baseline.implementation import OSPSBaselineImplementation
+
+        register_builtin_handlers()
+        fw_path = OSPSBaselineImplementation().get_framework_config_path()
+        fw_config = load_framework_config(fw_path)
+        controls = {c.control_id: c for c in load_controls_from_framework(fw_config)}
+        for cid in ("OSPS-BR-01.01", "OSPS-AC-04.02"):
+            assert cid in controls

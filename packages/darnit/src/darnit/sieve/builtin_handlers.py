@@ -533,12 +533,19 @@ def exec_handler(config: dict[str, Any], context: HandlerContext) -> HandlerResu
             error_class: ErrorClass = "unavailable"
             error_evidence = {"command": resolved_cmd, "cwd": str(cwd)}
         elif isinstance(exc, FileNotFoundError):
-            message = f"Command not found: {resolved_cmd[0]}"
+            error_class = "missing_tool"
+            error_evidence = {"command": resolved_cmd}
             if isinstance(exc, ExecutableNotFoundError) and exc.refused:
                 # Only found inside the audited repository; exc names it relative to the repository.
                 message = f"Command not used: {exc}"
-            error_class = "missing_tool"
-            error_evidence = {"command": resolved_cmd}
+            else:
+                hint = config.get("install_hint")
+                if isinstance(hint, str) and hint.strip():
+                    hint_text = hint.strip()
+                    message = f"Command not found: {resolved_cmd[0]} (install: {hint_text})"
+                    error_evidence["install_hint"] = hint_text
+                else:
+                    message = f"Command not found: {resolved_cmd[0]}"
         else:
             message = f"Command {resolved_cmd[0]} could not run: {exc}"
             error_class = "unavailable"
@@ -2208,6 +2215,7 @@ def register_builtin_handlers() -> None:
             "cwd",
             "effects",
             "offline",
+            "install_hint",
         },
         expression_names=_POST_STEP_EXPRESSION_NAMES,
     )
