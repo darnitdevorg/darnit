@@ -1,0 +1,6 @@
+# Logins the pull request intake check (scripts/pr_intake.py) does not check:
+# contributors the maintainers know, who are not organization members or
+# repository collaborators. One login per line; `#` starts a comment.
+# Maintainers and bot accounts (dependabot[bot], renovate[bot], ...) are not
+# checked anyway and need no entry. The workflow reads this file from the base
+# branch, so a pull request cannot add its own author.
