@@ -231,9 +231,9 @@ def _parse_go_mod(repo_path: str, declared: set[str]) -> None:
         return
 
     in_require_block = False
-    for line in content.splitlines():
-        line = line.strip()
-        if not line or line.startswith("//"):
+    for raw_line in content.splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
             continue
         if line.startswith("require") and "(" in line:
             if ")" not in line:
