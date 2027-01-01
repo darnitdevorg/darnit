@@ -2,10 +2,10 @@
 
 Scientific reproducibility for darnit. Two parts:
 
-- **`darnit-amber`**, a command that records an experiment's run, verifies it, and reruns it.
+- **`darnit-amber`**, a command that records an experiment's run, verifies it, reruns it, and describes it for a paper.
 - **The `amber` framework** for `darnit audit`, whose checks read a repository, including the runs it records.
 
-## Record, verify, rerun
+## Record, verify, rerun, describe
 
 Requirements: git, [Witness](https://github.com/in-toto/witness) on `PATH`, and Docker or Podman to rerun in an image.
 
@@ -13,6 +13,7 @@ Requirements: git, [Witness](https://github.com/in-toto/witness) on `PATH`, and 
 darnit-amber run --results results/ -- python train.py               # clean git checkout, URL, or archive (.zip/.tar.gz)
 darnit-amber verify --pubkey researcher.pub               # check the newest run (or --identity/--issuer)
 darnit-amber rerun --pubkey researcher.pub                # verify it, run it again, compare
+darnit-amber describe --write                             # the paragraph a paper needs, from the record
 ```
 
 **`run`** _(Linux support only for now)_
@@ -58,6 +59,8 @@ A Dockerfile is built only from a lock whose values are plain: the distribution,
 
 It exits 2 on drift.
 
+**`describe`** writes what a paper needs about a run, from its record alone: the artifact and its digest, the command and the image it ran in, the operating system, runtimes and package versions from the lock, the result files with their digests, the signer, and the command that repeats the run. It prints a short "Artifact and reproduction" block in Markdown (`--json` prints the same facts as `paper.json`); `--write` also stores both as `paper.md` and `paper.json` in the run's directory. Nothing is inferred: what the record does not hold (hardware, for one) is listed as not recorded. It does not verify the run; `verify` does.
+
 ## Signing
 
 By default a run is signed **keyless** with [Sigstore](https://www.sigstore.dev/). After the experiment finishes you sign in (a browser link, or automatically in CI), and the run is signed as that identity. There is no key to keep.
@@ -86,6 +89,7 @@ A run names its own signer, and a bundle carries its own `key.pub`, but anyone c
     amber.sigstore.json         the statement, signed keyless (or amber.intoto.json, signed with a key)
     witness.intoto.json         Witness's attestation
     outputs/<path>              copies of the results
+    paper.md, paper.json        what a paper needs about the run (`describe --write`)
   reruns/<time>-<id>/           each rerun: its own runs/, the checkout it ran in, Dockerfile,
                                 commands.log, result.json
 ```
