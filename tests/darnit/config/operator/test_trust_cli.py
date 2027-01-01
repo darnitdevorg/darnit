@@ -238,3 +238,16 @@ class TestRemoveAndList:
     def test_list_without_file_is_empty(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert _trust(tmp_path / "config.toml", "list") == 0
         assert capsys.readouterr().out == ""
+
+    def test_add_when_trust_header_has_no_trailing_newline(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_text("schema_version = 1\n\n[trust]", encoding="utf-8")
+
+        assert _trust(config, "add", "github.com/example/one") == 0
+        assert _repos(config) == ["github.com/example/one"]
+
+    def test_non_utf8_config_fails_cleanly(self, tmp_path: Path) -> None:
+        config = tmp_path / "config.toml"
+        config.write_bytes(b"\xff\xfe[trust]\n")
+
+        assert _trust(config, "list") == 1

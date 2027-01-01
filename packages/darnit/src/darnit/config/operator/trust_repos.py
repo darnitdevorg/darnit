@@ -34,11 +34,11 @@ class TrustEditError(Exception):
 
 
 def _load(path: Path) -> tuple[str, dict[str, Any]]:
-    text = path.read_text(encoding="utf-8")
     try:
+        text = path.read_text(encoding="utf-8")
         data = tomllib.loads(text)
         OperatorConfig.model_validate(data)
-    except (tomllib.TOMLDecodeError, ValidationError) as exc:
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as exc:
         raise TrustEditError(f"Invalid operator configuration {path}: {exc}") from exc
     return text, data
 
@@ -81,7 +81,10 @@ def _replace_repos(text: str, repos: list[str]) -> str:
     end = next((i for i in range(header + 1, len(lines)) if _TABLE_HEADER.match(lines[i])), len(lines))
     start = next((i for i in range(header + 1, end) if _REPOS_KEY.match(lines[i])), None)
     if start is None:
-        return "".join([*lines[: header + 1], _render(repos), *lines[header + 1 :]])
+        header_line = lines[header]
+        if not header_line.endswith("\n"):
+            header_line = f"{header_line}\n"
+        return "".join([*lines[:header], header_line, _render(repos), *lines[header + 1 :]])
 
     for stop in range(start + 1, end + 1):
         block = "".join(lines[start:stop])
