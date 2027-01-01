@@ -1,4 +1,4 @@
-"""Regression tests for dependency-update and governance file discovery.
+"""Regression tests for dependency-update, governance, and community file discovery.
 
 OSPS-VM-05.03 and OSPS-GV-01.01 looked for their file in fewer places than
 the remediation scanner, so a repository with a Renovate config in
@@ -17,6 +17,9 @@ from darnit.sieve.orchestrator import SieveOrchestrator
 
 RENOVATE_TEXT = '{"extends": ["config:recommended"]}\n'
 OWNERS_TEXT = "* @alice\n"
+RELEASE_TEXT = "Verify the release author's identity with the published signing key."
+SUPPORT_TEXT = "The support period for each release is twelve months."
+EOL_TEXT = "We announce end of life six months before updates stop."
 
 RENOVATE_FILENAMES = (
     "renovate.json",
@@ -115,3 +118,43 @@ def test_gv_01_01_asks_the_model_about_the_file_it_found(tmp_path: Path, filenam
     judged = list(result.evidence["llm_consultation"]["file_contents"])
     assert judged[0] == filename
     assert "README.md" in judged
+
+
+@pytest.mark.parametrize("directory", ["", ".github/", "docs/"], ids=["root", "github", "docs"])
+@pytest.mark.parametrize(
+    ("control_id", "filename", "text"),
+    [
+        ("OSPS-GV-03.01", "contributing.md", "Fork the repository and submit a pull request for review."),
+        ("OSPS-DO-06.01", "contributing.rst", "We track approved dependencies from PyPI and update them weekly."),
+        ("OSPS-DO-03.02", "contributing.md", RELEASE_TEXT),
+        ("OSPS-DO-03.02", "security.rst", RELEASE_TEXT),
+        ("OSPS-DO-04.01", "security.md", SUPPORT_TEXT),
+        ("OSPS-DO-04.01", "support.rst", SUPPORT_TEXT),
+        ("OSPS-DO-05.01", "contributing.md", EOL_TEXT),
+        ("OSPS-DO-05.01", "security.md", EOL_TEXT),
+        ("OSPS-DO-05.01", "support.rst", EOL_TEXT),
+    ],
+)
+def test_lowercase_community_file_reaches_review(
+    tmp_path: Path, directory: str, control_id: str, filename: str, text: str
+) -> None:
+    path = directory + filename
+    _write(tmp_path, path, text)
+
+    result = _verify(tmp_path, control_id, stop_on_llm=True)
+
+    assert result.status == "PENDING", result.message
+    assert result.evidence["llm_consultation"]["file_contents"][path] == text
+
+
+@pytest.mark.parametrize("filename", ["contributing.rst", ".github/contributing.md"])
+def test_lowercase_contributing_requires_test_instructions(tmp_path: Path, filename: str) -> None:
+    _write(tmp_path, filename, "Please follow the code of conduct.")
+    assert _verify(tmp_path, "OSPS-QA-06.02", stop_on_llm=True).status == "FAIL"
+
+    text = "Run the tests with pytest before opening a pull request."
+    _write(tmp_path, filename, text)
+    result = _verify(tmp_path, "OSPS-QA-06.02", stop_on_llm=True)
+
+    assert result.status == "PENDING", result.message
+    assert result.evidence["llm_consultation"]["file_contents"][filename] == text
