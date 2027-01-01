@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is left unchanged instead of being partly replaced by `$REPO` (#1293).
 - `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
+- Branch protection remediation and `enable_branch_protection` work on a branch that only a ruleset protects. GitHub reports such a branch as `protected`, so darnit went on to read its classic protection, got a 404, and reported an error; it now plans from the active rules and reports the change as already satisfied by the ruleset, or adds only what is missing.
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
 - `llm_eval` no longer asks a model about a document when none of the files
   the step reads exists, and a file cut to 10,000 characters is now listed in
