@@ -305,16 +305,19 @@ require github.com/mattn/go-sqlite3 v1.14.22
         assert "mysql" in declared
         assert "sqlite" in declared
 
-    def test_parses_single_line_parenthesized_require(self, tmp_path: Path) -> None:
+    def test_ignores_parentheses_in_go_mod_comments(self, tmp_path: Path) -> None:
         go_mod = tmp_path / "go.mod"
         go_mod.write_text(
             """
-module singleparen
+module commentparens
 
-go 1.22
+go 1.24
 
-require ( github.com/gin-gonic/gin v1.9.1 )
-require (github.com/redis/go-redis/v9 v9.5.1)
+require github.com/gin-gonic/gin v1.9.1 // web (api)
+
+require ( // web (api)
+\tgithub.com/redis/go-redis/v9 v9.5.1
+) // end (block)
 """,
             encoding="utf-8",
         )

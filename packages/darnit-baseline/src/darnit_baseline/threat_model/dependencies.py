@@ -231,18 +231,15 @@ def _parse_go_mod(repo_path: str, declared: set[str]) -> None:
         return
 
     in_require_block = False
-    for line in content.splitlines():
-        line = line.strip()
-        if not line or line.startswith("//"):
+    for raw_line in content.splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
             continue
         if line.startswith("require") and "(" in line:
             if ")" not in line:
                 in_require_block = True
-                continue
-            # Single-line parenthesized require, e.g. `require ( github.com/gin-gonic/gin v1.9.1 )`
-            inner = line.split("(", 1)[1].rsplit(")", 1)[0].strip()
-            match = re.match(r"^([a-zA-Z0-9.\-_/]+)\s+v[0-9]", inner)
-        elif in_require_block:
+            continue
+        if in_require_block:
             if line.startswith(")"):
                 in_require_block = False
                 continue
