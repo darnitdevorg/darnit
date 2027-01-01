@@ -31,6 +31,8 @@ dependencies = [
     # it is used rather than inheriting an undeclared import. See
     # specs/037-pinned-requirements-detection/research.md R4.
     "packaging>=23.0",
+    # `describe --paper` reads the paper's text out of a PDF (darnit #1522).
+    "pypdf>=5.0",
 ]
 
 [project.scripts]

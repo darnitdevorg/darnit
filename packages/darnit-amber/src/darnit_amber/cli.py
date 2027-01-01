@@ -14,6 +14,7 @@ from typing import Any
 
 from darnit.core.executables import ExecutableNotFoundError, harden_windows_program_search, program_argv
 
+from .describe import DESCRIPTOR_FILE, PARAGRAPH_FILE, describe
 from .environment import docker_run
 from .rerun import rerun, verify
 from .run import _is_archive, _is_url, run
@@ -84,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     harden_windows_program_search()
 
     # Define CLI arguments and options for commands and subcommand
-    p = argparse.ArgumentParser(prog="darnit-amber", description="record, verify and rerun experiments")
+    p = argparse.ArgumentParser(prog="darnit-amber", description="record, verify, rerun and describe experiments")
 
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -126,9 +127,31 @@ def main(argv: list[str] | None = None) -> int:
     rerun_args.add_argument("--host-environment", action="store_true", help="run in this machine's environment, traced")
     rerun_args.add_argument("--source", help="the experiment's source (default: bundle parent dir for git checkouts)")
 
-    for q in (verify_args, rerun_args):
+    describe_args = sub.add_parser(
+        "describe", help="write what a paper needs about a run, from its record: environment, command, results"
+    )
+    describe_args.add_argument(
+        "--json", action="store_true", help="print the descriptor (paper.json) instead of the paragraph"
+    )
+    describe_args.add_argument(
+        "--write", action="store_true", help=f"also store {PARAGRAPH_FILE} and {DESCRIPTOR_FILE} in the run's directory"
+    )
+    describe_args.add_argument(
+        "--paper",
+        nargs="?",
+        const=".",
+        type=Path,
+        help="the paper (.pdf, .tex, .md); writes its setup and results text to <bundle>/paper.txt for RE-02.04"
+        " (no value: find it next to the bundle)",
+    )
+    describe_args.add_argument(
+        "--report", type=Path, help="a `darnit harness -f amber --format json` report: keep what the model cited"
+    )
+
+    for q in (verify_args, rerun_args, describe_args):
         q.add_argument("run_id", nargs="?", help="the run (default: the bundle's newest)")
         q.add_argument("--bundle", type=Path, default=Path(DEFAULT_BUNDLE), help="the bundle (default: ./.amber)")
+    for q in (verify_args, rerun_args):
         q.add_argument("--identity", help="keyless runs (required): who must have signed it, e.g. an email")
         q.add_argument(
             "--issuer", help="keyless runs (required): the login's issuer, e.g. https://github.com/login/oauth"
@@ -184,6 +207,15 @@ def main(argv: list[str] | None = None) -> int:
 
         # verify and rerun: the newest run by default, checked against the signer the verifier names.
         run_id = a.run_id or newest_run(a.bundle)
+
+        if a.cmd == "describe":
+            descriptor, text = describe(a.bundle, run_id, write=a.write, paper=a.paper, report=a.report)
+            print(json.dumps(descriptor, indent=2) if a.json else text, end="" if not a.json else "\n")
+            if a.write:
+                where = os.path.relpath(a.bundle / "runs" / run_id)
+                print(f"amber: wrote {where}/{PARAGRAPH_FILE} and {where}/{DESCRIPTOR_FILE}", file=sys.stderr)
+            return 0
+
         signer = _expected_signer(a, run_id)
 
         if a.cmd == "verify":

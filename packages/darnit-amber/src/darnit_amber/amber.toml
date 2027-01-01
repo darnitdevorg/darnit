@@ -189,6 +189,49 @@ steps = [
 ]
 
 # =============================================================================
+# Control: Does the paper state what is needed to repeat the experiment?
+# `darnit-amber describe --paper` writes .amber/paper.txt: the parts of the
+# paper about the setup and the results (darnit #1522). A model reads that
+# file and answers with verbatim citations; `describe` keeps those citations
+# next to the run's record as what the paper states. Evidence only: a paper
+# stating its environment is not the experiment reproducing.
+# =============================================================================
+
+[controls."RE-02.04"]
+name = "PaperDescribed"
+description = "The paper states the environment, procedure and results needed to repeat the experiment"
+tags = { level = 2, domain = "RE" }
+
+[[controls."RE-02.04".passes]]
+handler = "file_exists"
+files = [".amber/paper.txt"]
+concludes = []
+
+[[controls."RE-02.04".passes]]
+handler = "llm_eval"
+prompt = """This text is taken from the paper that reports the experiment in this repository. Does it state what a reader needs to repeat the experiment and check its results?
+1. Hardware: machine or accelerator type, memory, cloud instance.
+2. Software: operating system, language runtime and library versions, container image.
+3. Procedure: datasets with versions, commands or scripts, parameters, seeds, repetitions.
+4. Results: the reported numbers with their units and the table or figure they come from.
+Answer yes only if at least 2, 3 and 4 are stated. Cite every statement you rely on verbatim, one citation per fact, including the `[page N]` marker that precedes it."""
+files_to_include = [".amber/paper.txt"]
+confidence_threshold = 0.7
+analysis_hints = [
+    "Judge only the text given; it is an excerpt chosen by headings and keywords, not the whole paper",
+    "A version number, a model name or a number with its unit counts; an adjective such as 'standard hardware' does not",
+    "Results stated only in a figure you cannot see do not count; a table reproduced as text does",
+]
+
+[[controls."RE-02.04".passes]]
+handler = "manual"
+steps = [
+    "Open the paper at the setup or evaluation section and note the hardware, software versions and datasets it states",
+    "Compare them with the run's record (`darnit-amber describe`)",
+    "Check that the reported results name their units and where they come from",
+]
+
+# =============================================================================
 # Control: Is the build byte-for-byte reproducible?
 # Two independent builds of the same commit should produce identical output.
 # =============================================================================
