@@ -7,6 +7,8 @@ and config synchronisation helpers.
 import json
 import os
 
+import pytest
+
 from darnit.config.discovery import (
     discover_ci_config,
     discover_files,
@@ -258,6 +260,23 @@ class TestDiscoverProjectName:
         result = discover_project_name(str(temp_dir))
 
         assert result == "my-go-app"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param("module example.com/acme/widget\n", id="plain"),
+            pytest.param("// leading comment\nmodule example.com/acme/widget\n", id="leading-comment"),
+            pytest.param("module\texample.com/acme/widget\n", id="tab"),
+            pytest.param('module "example.com/acme/widget"\n', id="quoted-path"),
+            pytest.param("module example.com/acme/widget // inline comment\n", id="inline-comment"),
+            pytest.param("module (\n\texample.com/acme/widget\n)\n", id="module-block"),
+            pytest.param('module "example.com/acme/\\x77idget"\n', id="escaped-quoted-path"),
+        ],
+    )
+    def test_reads_valid_go_mod_declarations(self, temp_dir, content):
+        (temp_dir / "go.mod").write_text(content, encoding="utf-8")
+
+        assert discover_project_name(str(temp_dir)) == "widget"
 
     def test_package_json_takes_priority_over_pyproject(self, temp_dir):
         (temp_dir / "package.json").write_text(json.dumps({"name": "js-name"}))
