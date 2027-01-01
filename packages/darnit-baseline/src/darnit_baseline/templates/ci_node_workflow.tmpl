@@ -1,3 +1,5 @@
+<% set pnpm = scan.node_package_manager == 'pnpm' -%>
+<% set locked = scan.node_has_lockfile == 'true' -%>
 name: CI Tests
 
 on:
@@ -20,15 +22,40 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
+<%- if pnpm %>
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+<%- if not scan.pnpm_version_declared %>
+        with:
+          version: 10
+<%- endif %>
+<%- endif %>
 
       - name: Set up Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4
         with:
           node-version: ${{ matrix.node-version }}
+<%- if pnpm and locked %>
+          cache: 'pnpm'
+<%- elif not pnpm %>
           cache: 'npm'
+<%- endif %>
 
       - name: Install dependencies
+<%- if pnpm %>
+        run: pnpm install<% if locked %> --frozen-lockfile<% endif %>
+<%- else %>
         run: npm ci
+<%- endif %>
 
       - name: Run tests
+<%- if not pnpm %>
         run: npm test
+<%- elif scan.node_test_command %>
+        run: << scan.node_test_command >>
+<%- else %>
+        run: |
+          echo "No test command was found. Add a test script to package.json." >&2
+          exit 1
+<%- endif %>

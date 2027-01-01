@@ -256,8 +256,13 @@ def remediate(
     # other context key a template reads needs confirmation.
     from darnit.config.context_resolve import resolve_context
     from darnit.config.context_storage import framework_definitions
+    from darnit.context.auto_detect import collect_auto_context
 
-    resolved = resolve_context(state.local_path, framework_definitions(framework), detect=False)
+    resolved = resolve_context(state.local_path, framework_definitions(framework), target=state.target, detect=False)
+    # Match the audit's ecosystem selection without treating stored candidates as answers.
+    detected = collect_auto_context(
+        state.local_path, include_stored=False, definitions=resolved.definitions, target=state.target
+    )
     repository = platform_repository(state.local_path, state.owner, state.repo)
     session = (
         PlatformSession(
@@ -275,7 +280,8 @@ def remediate(
         repo=state.repo,
         default_branch=state.default_branch,
         templates=framework.templates,
-        context_values={**resolved.usable(), **state.context_values},
+        context_values={**detected, **resolved.usable(), **state.context_values},
+        scan_values=_remediation_scan_values(state),
         framework_path=_get_framework_path(state.framework_name),
         unconfirmed_keys=resolved.unusable_keys(),
         platform=session,
@@ -382,6 +388,22 @@ def route(state: AuditState) -> str:
 # =============================================================================
 # Private helpers
 # =============================================================================
+
+
+def _remediation_scan_values(state: AuditState) -> dict[str, str]:
+    """Ask the selected implementation for a single pre-remediation snapshot."""
+    from darnit.core.discovery import get_implementation
+
+    name = state.framework_name or "openssf-baseline"
+    try:
+        scan = getattr(get_implementation(name), "get_remediation_scan_values", None)
+        if scan is None:
+            return {}
+        # The executor also exposes these flat keys to handler conditions.
+        return {key: value for key, value in scan(state.local_path).items() if key.startswith("scan.")}
+    except Exception as exc:
+        logger.warning("Repository scan for %s failed: %s", name, exc)
+        return {}
 
 
 def _platform_results(details: Any) -> list[dict[str, Any]]:

@@ -107,6 +107,7 @@ class RepoScanContext:
     node_watch_command: str | None = None
     node_package_manager: str | None = None
     node_has_lockfile: bool = False
+    pnpm_version_declared: bool = False
     inconsistencies: list[str] = field(default_factory=list)
     github_apps: list[dict[str, Any]] = field(default_factory=list)
 
@@ -296,7 +297,9 @@ def _link_target_from(path: str, from_dir: str) -> str:
 # =============================================================================
 
 
-def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = None) -> RepoScanContext:
+def scan_repository(
+    local_path: str, scheduled_paths: Collection[str] | None = None, *, include_github_apps: bool = True
+) -> RepoScanContext:
     """Scan a repository for context-aware template rendering.
 
     Collects languages, CI tools, directory structure, existing docs,
@@ -308,6 +311,8 @@ def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = N
     ``scheduled_paths`` are repository-relative files this remediation run
     will create. They count as present for documentation links, because a
     link to a file the same run is writing is not a broken link.
+
+    Set ``include_github_apps=False`` for a local-only scan.
     """
     scheduled = _scheduled_set(scheduled_paths)
     ctx = RepoScanContext()
@@ -330,7 +335,11 @@ def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = N
     # Phase 5 (US1): dependency update tool, including files this run will create
     ctx.dependency_update_tool, ctx.dependency_config_path = _resolve_dependency_config(local_path, scheduled)
     ctx.node_coverage_command, ctx.node_watch_command = _node_auxiliary_commands(local_path)
-    ctx.node_package_manager, ctx.node_has_lockfile = _node_package_manager(local_path, ctx.package_manager)
+    package = _read_package_json(local_path)
+    ctx.node_package_manager, ctx.node_has_lockfile = _node_package_manager(package, ctx.package_manager)
+    # pnpm/action-setup reads the version itself. Never copy manifest text into workflow YAML.
+    declared = (package or {}).get("packageManager")
+    ctx.pnpm_version_declared = isinstance(declared, str) and re.fullmatch(r"pnpm@\S+", declared) is not None
 
     # Phase 6 (US3): _scan_ci_workflows
     ctx.ci_tools = _scan_ci_workflows(local_path)
@@ -365,16 +374,8 @@ def scan_repository(local_path: str, scheduled_paths: Collection[str] | None = N
     # Phase 9 (Polish): inconsistency detection
     ctx.inconsistencies = _scan_inconsistencies(local_path)
 
-    # Phase 10: GitHub Apps detection
-    try:
-        from darnit.core.utils import detect_repo_from_git
-
-        detected = detect_repo_from_git(local_path)
-        owner = detected.get("owner") if detected else None
-        repo_name = detected.get("repo") if detected else None
-    except Exception:
-        owner = repo_name = None
-    ctx.github_apps = _scan_github_apps(local_path, owner=owner, repo=repo_name)
+    if include_github_apps:
+        ctx.github_apps = _scan_github_apps(local_path)
 
     logger.debug(
         "Repo scan complete: %d languages, %d CI tools detected",
@@ -510,14 +511,13 @@ def _node_auxiliary_commands(local_path: str) -> tuple[str | None, str | None]:
     return coverage, watch
 
 
-def _node_package_manager(local_path: str, detected: str | None) -> tuple[str | None, bool]:
+def _node_package_manager(package: dict[str, Any] | None, detected: str | None) -> tuple[str | None, bool]:
     """JS package manager and whether a lockfile selected it.
 
     ``packageManager`` in package.json counts when no JS lockfile exists, so
     test commands and install instructions name the same tool. A lockfile is
     required before an install command may use ``--frozen-lockfile`` or ``npm ci``.
     """
-    package = _read_package_json(local_path)
     has_lockfile = detected in _JS_MANAGERS
     if package is None and not has_lockfile:
         return None, False
@@ -1220,6 +1220,8 @@ def flatten_scan_context(ctx: RepoScanContext) -> dict[str, str]:
         result["scan.node_package_manager"] = ctx.node_package_manager
     if ctx.node_has_lockfile:
         result["scan.node_has_lockfile"] = "true"
+    if ctx.pnpm_version_declared:
+        result["scan.pnpm_version_declared"] = "true"
 
     # Directory tree
     if ctx.directory_tree.formatted:

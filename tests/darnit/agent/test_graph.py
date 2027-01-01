@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from darnit.agent.graph import (
+    _remediation_scan_values,
     _validate_context_answer,
     audit,
     collect_context,
@@ -308,6 +309,22 @@ class TestRemediateNode:
         mock_fw.assert_not_called()
         assert state.remediation_results == []
 
+    def test_remediation_scan_only_supplies_scan_keys(self):
+        state = _make_state(framework_name="example")
+        with patch("darnit.core.discovery.get_implementation") as lookup:
+            scan = lookup.return_value.get_remediation_scan_values
+            scan.return_value = {"scan.test_command": "make test", "is_library": "yes"}
+            assert _remediation_scan_values(state) == {"scan.test_command": "make test"}
+            lookup.assert_called_once_with("example")
+            scan.assert_called_once_with(state.local_path)
+
+    def test_missing_or_failed_scan_leaves_scan_values_empty(self):
+        with patch("darnit.core.discovery.get_implementation") as lookup:
+            lookup.return_value.get_remediation_scan_values.side_effect = OSError("unreadable")
+            assert _remediation_scan_values(_make_state()) == {}
+            lookup.return_value = object()
+            assert _remediation_scan_values(_make_state()) == {}
+
     def test_calls_executor_for_each_failing_control(self):
         """Issue #144: RemediationExecutor.execute() must actually be called."""
         state = _make_state(
@@ -352,13 +369,17 @@ class TestRemediateNode:
         with (
             patch("darnit.agent.graph._load_framework_config", return_value=framework),
             patch("darnit.agent.graph._get_framework_path", return_value=None),
+            patch(
+                "darnit.context.auto_detect.collect_auto_context",
+                return_value={"detected_ecosystem": "node", "is_library": "yes"},
+            ),
             patch("darnit.agent.graph.RemediationExecutor") as MockExecutor,
         ):
             MockExecutor.return_value.execute.return_value = mock_result
             state = remediate(state)
 
         _, init_kwargs = MockExecutor.call_args
-        assert init_kwargs["context_values"] == {"has_releases": "yes", "is_library": "no"}
+        assert init_kwargs["context_values"] == {"detected_ecosystem": "node", "has_releases": "yes", "is_library": "no"}
 
     def test_records_skipped_when_no_remediation_defined(self):
         state = _make_state(
