@@ -1,0 +1,273 @@
+rules:
+  - id: darnit.pqc.python.rsa
+    languages: [python]
+    severity: INFO
+    message: "RSA asymmetric cryptography usage"
+    metadata:
+      algorithm: RSA
+    pattern-either:
+      - pattern: rsa.generate_private_key(...)
+      - pattern: RSA.generate(...)
+      - pattern: PKCS1_OAEP.new(...)
+      - pattern: PKCS1_v1_5.new(...)
+
+  - id: darnit.pqc.python.ecdsa
+    languages: [python]
+    severity: INFO
+    message: "ECDSA signature usage"
+    metadata:
+      algorithm: ECDSA
+    pattern-either:
+      - pattern: ec.ECDSA(...)
+
+  - id: darnit.pqc.python.ecdh
+    languages: [python]
+    severity: INFO
+    message: "ECDH key agreement usage"
+    metadata:
+      algorithm: ECDH
+    pattern: ec.ECDH(...)
+
+  - id: darnit.pqc.python.dsa
+    languages: [python]
+    severity: INFO
+    message: "DSA asymmetric signature usage"
+    metadata:
+      algorithm: DSA
+    pattern-either:
+      - pattern: dsa.generate_private_key(...)
+      - pattern: DSA.generate(...)
+
+  - id: darnit.pqc.python.ed25519
+    languages: [python]
+    severity: INFO
+    message: "Ed25519 signature usage"
+    metadata:
+      algorithm: Ed25519
+    pattern-either:
+      - pattern: ed25519.Ed25519PrivateKey.generate(...)
+      - pattern: ed25519.Ed25519PrivateKey.from_private_bytes(...)
+      - pattern: ed25519.Ed25519PublicKey.from_public_bytes(...)
+      - pattern: Ed25519PrivateKey.generate(...)
+      - pattern: Ed25519PrivateKey.from_private_bytes(...)
+      - pattern: Ed25519PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.x25519
+    languages: [python]
+    severity: INFO
+    message: "X25519 key exchange usage"
+    metadata:
+      algorithm: X25519
+    pattern-either:
+      - pattern: x25519.X25519PrivateKey.generate(...)
+      - pattern: x25519.X25519PrivateKey.from_private_bytes(...)
+      - pattern: x25519.X25519PublicKey.from_public_bytes(...)
+      - pattern: X25519PrivateKey.generate(...)
+      - pattern: X25519PrivateKey.from_private_bytes(...)
+      - pattern: X25519PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.dh
+    languages: [python]
+    severity: INFO
+    message: "Diffie-Hellman key agreement usage"
+    metadata:
+      algorithm: DH
+    pattern: dh.generate_parameters(...)
+
+  - id: darnit.pqc.python.aes-gcm
+    languages: [python]
+    severity: INFO
+    message: "AES-GCM authenticated encryption usage"
+    metadata:
+      algorithm: AES-GCM
+    pattern-either:
+      - pattern: AESGCM(...)
+      - pattern: modes.GCM(...)
+
+  - id: darnit.pqc.python.aes
+    languages: [python]
+    severity: INFO
+    message: "AES block cipher usage"
+    metadata:
+      algorithm: AES
+    pattern-either:
+      - pattern: algorithms.AES(...)
+      - pattern: AES.new(...)
+
+  - id: darnit.pqc.python.chacha20-poly1305
+    languages: [python]
+    severity: INFO
+    message: "ChaCha20-Poly1305 authenticated encryption usage"
+    metadata:
+      algorithm: ChaCha20-Poly1305
+    pattern: ChaCha20Poly1305(...)
+
+  - id: darnit.pqc.python.sha256
+    languages: [python]
+    severity: INFO
+    message: "SHA-256 digest usage"
+    metadata:
+      algorithm: SHA-256
+    pattern-either:
+      - pattern: hashlib.sha256
+      - pattern: hashes.SHA256(...)
+      - pattern: SHA256.new(...)
+
+  - id: darnit.pqc.python.sha384
+    languages: [python]
+    severity: INFO
+    message: "SHA-384 digest usage"
+    metadata:
+      algorithm: SHA-384
+    pattern-either:
+      - pattern: hashlib.sha384
+      - pattern: hashes.SHA384(...)
+
+  - id: darnit.pqc.python.sha512
+    languages: [python]
+    severity: INFO
+    message: "SHA-512 digest usage"
+    metadata:
+      algorithm: SHA-512
+    pattern-either:
+      - pattern: hashlib.sha512
+      - pattern: hashes.SHA512(...)
+
+  - id: darnit.pqc.python.sha1
+    languages: [python]
+    severity: INFO
+    message: "SHA-1 digest usage"
+    metadata:
+      algorithm: SHA-1
+    pattern-either:
+      - pattern: hashlib.sha1
+      - pattern: hashes.SHA1(...)
+
+  - id: darnit.pqc.python.md5
+    languages: [python]
+    severity: INFO
+    message: "MD5 digest usage"
+    metadata:
+      algorithm: MD5
+    pattern-either:
+      - pattern: hashlib.md5
+      - pattern: hashes.MD5(...)
+
+  - id: darnit.pqc.python.hmac
+    languages: [python]
+    severity: INFO
+    message: "HMAC authentication usage"
+    metadata:
+      algorithm: HMAC
+    pattern-either:
+      - pattern: hmac.new(...)
+      - pattern: hmac.HMAC(...)
+
+  - id: darnit.pqc.python.pbkdf2
+    languages: [python]
+    severity: INFO
+    message: "PBKDF2 key derivation usage"
+    metadata:
+      algorithm: PBKDF2
+    pattern-either:
+      - pattern: hashlib.pbkdf2_hmac(...)
+      - pattern: PBKDF2HMAC(...)
+
+  - id: darnit.pqc.python.hkdf
+    languages: [python]
+    severity: INFO
+    message: "HKDF key derivation usage"
+    metadata:
+      algorithm: HKDF
+    pattern: HKDF(...)
+
+  - id: darnit.pqc.python.tls
+    languages: [python]
+    severity: INFO
+    message: "TLS configuration via ssl module"
+    metadata:
+      algorithm: TLS
+      asset_type: protocol
+    pattern-either:
+      - pattern: ssl.SSLContext(...)
+      - pattern: ssl.create_default_context(...)
+
+  - id: darnit.pqc.python.ec
+    languages: [python]
+    severity: INFO
+    message: "Elliptic-curve key generation"
+    metadata:
+      algorithm: EC
+    pattern-either:
+      - pattern: ec.generate_private_key(...)
+      - pattern: ECC.generate(...)
+
+  - id: darnit.pqc.python.mldsa44
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-44 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-44
+    pattern-either:
+      - pattern: mldsa.MLDSA44PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA44PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA44PrivateKey.generate(...)
+      - pattern: MLDSA44PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA44PublicKey.from_public_bytes(...)
+      - pattern: MLDSA44PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mldsa65
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-65 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-65
+    pattern-either:
+      - pattern: mldsa.MLDSA65PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA65PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA65PrivateKey.generate(...)
+      - pattern: MLDSA65PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA65PublicKey.from_public_bytes(...)
+      - pattern: MLDSA65PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mldsa87
+    languages: [python]
+    severity: INFO
+    message: "ML-DSA-87 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-87
+    pattern-either:
+      - pattern: mldsa.MLDSA87PrivateKey.generate(...)
+      - pattern: mldsa.MLDSA87PrivateKey.from_seed_bytes(...)
+      - pattern: MLDSA87PrivateKey.generate(...)
+      - pattern: MLDSA87PrivateKey.from_seed_bytes(...)
+      - pattern: mldsa.MLDSA87PublicKey.from_public_bytes(...)
+      - pattern: MLDSA87PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mlkem768
+    languages: [python]
+    severity: INFO
+    message: "ML-KEM-768 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+    pattern-either:
+      - pattern: mlkem.MLKEM768PrivateKey.generate(...)
+      - pattern: mlkem.MLKEM768PrivateKey.from_seed_bytes(...)
+      - pattern: MLKEM768PrivateKey.generate(...)
+      - pattern: MLKEM768PrivateKey.from_seed_bytes(...)
+      - pattern: mlkem.MLKEM768PublicKey.from_public_bytes(...)
+      - pattern: MLKEM768PublicKey.from_public_bytes(...)
+
+  - id: darnit.pqc.python.mlkem1024
+    languages: [python]
+    severity: INFO
+    message: "ML-KEM-1024 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: mlkem.MLKEM1024PrivateKey.generate(...)
+      - pattern: mlkem.MLKEM1024PrivateKey.from_seed_bytes(...)
+      - pattern: MLKEM1024PrivateKey.generate(...)
+      - pattern: MLKEM1024PrivateKey.from_seed_bytes(...)
+      - pattern: mlkem.MLKEM1024PublicKey.from_public_bytes(...)
+      - pattern: MLKEM1024PublicKey.from_public_bytes(...)

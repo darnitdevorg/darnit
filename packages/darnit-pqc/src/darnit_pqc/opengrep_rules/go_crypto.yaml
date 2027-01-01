@@ -1,0 +1,182 @@
+rules:
+  - id: darnit.pqc.go.rsa
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/rsa usage"
+    metadata:
+      algorithm: RSA
+    pattern-either:
+      - pattern: rsa.GenerateKey(...)
+      - pattern: rsa.SignPKCS1v15(...)
+      - pattern: rsa.SignPSS(...)
+      - pattern: rsa.EncryptOAEP(...)
+      - pattern: rsa.VerifyPKCS1v15(...)
+      - pattern: rsa.VerifyPSS(...)
+
+  - id: darnit.pqc.go.ecdsa
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/ecdsa usage"
+    metadata:
+      algorithm: ECDSA
+    pattern-either:
+      - pattern: ecdsa.GenerateKey(...)
+      - pattern: ecdsa.SignASN1(...)
+      - pattern: ecdsa.VerifyASN1(...)
+      - pattern: ecdsa.Sign(...)
+      - pattern: ecdsa.Verify(...)
+
+  - id: darnit.pqc.go.ecdh
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/ecdh key exchange usage"
+    metadata:
+      algorithm: ECDH
+    pattern-either:
+      - pattern: ecdh.P256()
+      - pattern: ecdh.P384()
+      - pattern: ecdh.P521()
+
+  - id: darnit.pqc.go.x25519
+    languages: [go]
+    severity: INFO
+    message: "Go X25519 key exchange usage"
+    metadata:
+      algorithm: X25519
+    pattern-either:
+      - pattern: ecdh.X25519()
+      - pattern: curve25519.X25519(...)
+
+  - id: darnit.pqc.go.ed25519
+    languages: [go]
+    severity: INFO
+    message: "Go Ed25519 signature usage"
+    metadata:
+      algorithm: Ed25519
+    pattern-either:
+      - pattern: ed25519.GenerateKey(...)
+      - pattern: ed25519.Sign(...)
+      - pattern: ed25519.Verify(...)
+
+  - id: darnit.pqc.go.aes-gcm
+    languages: [go]
+    severity: INFO
+    message: "Go cipher.NewGCM AES-GCM usage"
+    metadata:
+      algorithm: AES-GCM
+    pattern-either:
+      - pattern: cipher.NewGCM(...)
+      - pattern: cipher.NewGCMWithNonceSize(...)
+
+  - id: darnit.pqc.go.aes
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/aes block cipher usage"
+    metadata:
+      algorithm: AES
+    pattern: aes.NewCipher(...)
+
+  - id: darnit.pqc.go.sha256
+    languages: [go]
+    severity: INFO
+    message: "Go SHA-256 digest usage"
+    metadata:
+      algorithm: SHA-256
+    pattern-either:
+      - pattern: sha256.New(...)
+      - pattern: sha256.Sum256(...)
+      - pattern: crypto.SHA256
+
+  - id: darnit.pqc.go.sha384
+    languages: [go]
+    severity: INFO
+    message: "Go SHA-384 digest usage"
+    metadata:
+      algorithm: SHA-384
+    pattern-either:
+      - pattern: sha512.New384(...)
+      - pattern: sha512.Sum384(...)
+      - pattern: crypto.SHA384
+
+  - id: darnit.pqc.go.sha512
+    languages: [go]
+    severity: INFO
+    message: "Go SHA-512 digest usage"
+    metadata:
+      algorithm: SHA-512
+    pattern-either:
+      - pattern: sha512.New(...)
+      - pattern: sha512.Sum512(...)
+      - pattern: crypto.SHA512
+
+  - id: darnit.pqc.go.hmac
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/hmac usage"
+    metadata:
+      algorithm: HMAC
+    pattern: hmac.New(...)
+
+  - id: darnit.pqc.go.mlkem768
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mlkem post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-768
+    pattern-either:
+      - pattern: mlkem.GenerateKey768(...)
+      - pattern: mlkem.NewEncapsulationKey768(...)
+      - pattern: mlkem.NewDecapsulationKey768(...)
+
+  - id: darnit.pqc.go.mldsa44
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mldsa ML-DSA-44 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-44
+    pattern-either:
+      - pattern: mldsa.MLDSA44()
+      - pattern: mldsa44.GenerateKey(...)
+
+  - id: darnit.pqc.go.mldsa65
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mldsa ML-DSA-65 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-65
+    pattern-either:
+      - pattern: mldsa.MLDSA65()
+      - pattern: mldsa65.GenerateKey(...)
+
+  - id: darnit.pqc.go.mldsa87
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mldsa ML-DSA-87 post-quantum signature usage"
+    metadata:
+      algorithm: ML-DSA-87
+    pattern-either:
+      - pattern: mldsa.MLDSA87()
+      - pattern: mldsa87.GenerateKey(...)
+
+  - id: darnit.pqc.go.tls
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/tls configuration"
+    metadata:
+      algorithm: TLS
+      asset_type: protocol
+    pattern-either:
+      - pattern: tls.Config{...}
+      - pattern: tls.Dial(...)
+      - pattern: tls.Listen(...)
+
+  - id: darnit.pqc.go.mlkem1024
+    languages: [go]
+    severity: INFO
+    message: "Go crypto/mlkem ML-KEM-1024 post-quantum KEM usage"
+    metadata:
+      algorithm: ML-KEM-1024
+    pattern-either:
+      - pattern: mlkem.GenerateKey1024(...)
+      - pattern: mlkem.NewEncapsulationKey1024(...)
+      - pattern: mlkem.NewDecapsulationKey1024(...)
