@@ -26,6 +26,7 @@ from darnit.remediation import manifest
 from darnit.remediation.executor import RemediationExecutor
 from darnit.remediation.plan import FileChange, content_digest
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus, get_sieve_handler_registry
+from tests.conftest import symlink_or_skip
 from tests.conftest_helpers import assert_unchanged, snapshot
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -176,7 +177,7 @@ class TestSymlinks:
 
     @pytest.mark.parametrize("relative", [False, True], ids=["absolute", "escaping"])
     def test_link_leaving_the_repository_is_not_previewed(self, repo: Path, outside: Path, relative: bool) -> None:
-        (repo / "link.txt").symlink_to(os.path.relpath(outside, repo) if relative else outside)
+        symlink_or_skip(Path(os.path.relpath(outside, repo)) if relative else outside, repo / "link.txt")
         _git(repo, "add", "link.txt")
         _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "link")
         before = snapshot(repo)
@@ -207,8 +208,8 @@ class TestSymlinks:
         monkeypatch.setattr(tempfile, "tempdir", str(repo.parent))
         (repo / "SECURITY.md").write_text("original\n", encoding="utf-8")
         (repo / "sub" / "inner").mkdir(parents=True)
-        (repo / "sub" / "inner" / "d").symlink_to("../..")
-        (repo / "link.txt").symlink_to(target.format(name=repo.name))
+        symlink_or_skip(Path("../.."), repo / "sub" / "inner" / "d")
+        symlink_or_skip(Path(target.format(name=repo.name)), repo / "link.txt")
         assert (repo / "link.txt").resolve() == (repo / "SECURITY.md").resolve()
         _git(repo, "add", "SECURITY.md", "sub/inner/d", "link.txt")
         _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "links")
@@ -228,8 +229,8 @@ class TestSymlinks:
         outside.write_text("outside the repository\n", encoding="utf-8")
         assert outside.parent == repo.parent
         (repo / "sub" / "inner").mkdir(parents=True)
-        (repo / "sub" / "inner" / "d").symlink_to("../..")
-        (repo / "link.txt").symlink_to("sub/inner/d/../x")
+        symlink_or_skip(Path("../.."), repo / "sub" / "inner" / "d")
+        symlink_or_skip(Path("sub/inner/d/../x"), repo / "link.txt")
         assert (repo / "link.txt").resolve() == outside.resolve()
         _git(repo, "add", "sub/inner/d", "link.txt")
         _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "links")
@@ -245,7 +246,7 @@ class TestSymlinks:
         assert entry["status"] == "error" and "link.txt" in entry["message"]
 
     def test_link_inside_the_repository_stays_previewable(self, repo: Path) -> None:
-        (repo / "link.txt").symlink_to("d.txt")
+        symlink_or_skip(Path("d.txt"), repo / "link.txt")
         _git(repo, "add", "link.txt")
         _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "link")
 

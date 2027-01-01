@@ -18,6 +18,7 @@ from darnit.config import load_framework_config
 from darnit.remediation import manifest
 from darnit.remediation.executor import RemediationExecutor
 from darnit_baseline.tools import commit_remediation_changes, generate_threat_model
+from tests.conftest import symlink_or_skip
 from tests.conftest_helpers import snapshot
 
 BASELINE_TOML = (
@@ -85,7 +86,7 @@ def test_output_path_leaving_the_repository_is_refused(tmp_path: Path, repo: Pat
 def test_symlinked_directory_leading_outside_is_refused(tmp_path: Path, repo: Path, output_path: str) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    (repo / "docs").symlink_to(elsewhere)
+    symlink_or_skip(elsewhere, repo / "docs")
 
     output = generate_threat_model(owner="o", repo="r", local_path=str(repo), output_path=output_path)
 
@@ -198,7 +199,7 @@ class TestRemediationThroughTheExecutor:
     def test_symlinked_docs_directory_writes_nothing_outside(self, tmp_path: Path, repo: Path) -> None:
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
-        (repo / "docs").symlink_to(elsewhere)
+        symlink_or_skip(elsewhere, repo / "docs")
 
         result = self._apply(repo)
 
