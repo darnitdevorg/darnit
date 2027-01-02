@@ -36,6 +36,8 @@ Name the audited repository on every darnit call, the audit included: `owner` an
 
 ## Error handling
 
-If `get_pending_data` is not available, the implementation module may not support data collection; say so and stop.
+If no darnit MCP tools are available (the darnit MCP server is not registered or not reachable), **FAIL and stop immediately**. Do not fall back to CLI commands or manual `.project/` edits. Tell the user that `get_pending_data` and `confirm_project_data` are missing and instruct them to wire the server with `darnit install` (for Claude Code) or `darnit install --client <name>` (`codex`, `cursor`, `opencode`, `claude-desktop`).
+
+If other darnit MCP tools are present but `get_pending_data` is not, the implementation module may not support data collection; say so and stop.
 If all data is already collected, report that and suggest re-running the audit.
 If `confirm_project_data` refuses a key, report the reason to the user; nothing was written for that key.

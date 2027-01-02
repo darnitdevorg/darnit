@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from darnit.config.operator.loader import set_launch_options
+from darnit.core.llm_step import truncation_marker
 from darnit.server.tools import judgments
 from darnit.server.tools.judgments import get_judgment_requests, get_judgment_requests_impl, submit_judgment_impl
 from tests.darnit.trust.judgment_repo import (
@@ -123,6 +124,32 @@ class TestGetJudgmentRequests:
 
         assert submitted["status"] == "candidate"
         assert submitted["candidate"]["evidence_digest"] == response["requests"][0]["evidence_digest"]
+
+    def test_a_cut_file_carries_its_note_outside_the_citable_content(self, tmp_path: Path) -> None:
+        checkout = _big_repo(tmp_path, controls=1)
+
+        response = _requests(checkout, control_ids=["BIG-00.01"])
+
+        entry = response["files"]["doc0a.md"]
+        assert len(entry["content"]) == 10_000
+        assert entry["truncation_note"] == truncation_marker(12_000)
+        assert "truncation_note" not in response["files"]["README.md"]
+
+        submitted = submit_judgment_impl(
+            control_id="BIG-00.01",
+            verdict="pass",
+            reasoning="r",
+            cited_evidence=[entry["truncation_note"]],
+            model="m",
+            model_version="v",
+            owner=OWNER,
+            repo=REPO,
+            local_path=str(checkout),
+            framework_name=FRAMEWORK,
+        )
+
+        assert submitted["status"] == "rejected"
+        assert submitted["rejection"]["missing_excerpts"] == [entry["truncation_note"]]
 
     def test_a_stored_candidate_is_left_out_unless_asked_for(self, repo: Path) -> None:
         submit_judgment_impl(

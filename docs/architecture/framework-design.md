@@ -348,7 +348,8 @@ The same plugin registering its own name again is allowed. No setting lets a plu
 1. a step, a verification pass or a remediation handler, has a key that is neither a common step field nor in its step type's declared `settings`;
 2. a step names a step type that is not registered;
 3. a step has `expr` and its step type declares no expression names, the expression does not compile, or it references a name its step type does not provide (section 3.7), or a step sets `expr_decides` without `expr` or on a step type that evaluates its own expression or accepts none;
-4. a `gh_api` step reads a personal record without `evidence_fields`, or an `exec` step runs `gh api` against a personal record (section 3.8).
+4. a `gh_api` step reads a personal record without `evidence_fields`, or an `exec` step runs `gh api` against a personal record (section 3.8);
+5. an `exec` step declares `pass_exit_codes` or `fail_exit_codes` that is not a list of integers, or declares the same exit code in both (including the default pass code `0`).
 
 Unknown control keys fail loading as well (section 2.3). These checks run where 3.0.1's validation runs: on every control-loading path, after plugin step types register. The plugin step types registered for a control are those of the framework being loaded and, for a control a composite takes from another framework (`[[compose]]`, feature 013), those of that source framework. No step is silently skipped. The one exception to rule 2 is a step from operator configuration (a pass override or custom control, section 14.1) that names the step type of a plugin that is not installed: that control loads, and the audit reports it ERROR, class `missing_tool`, with the cause "step type X is not registered".
 
@@ -382,6 +383,8 @@ Unknown control keys fail loading as well (section 2.3). These checks run where 
 Every read of a file's content, and every presence check made by a built-in step type or a CEL expression, resolves the path as the operating system does (`realpath`, following every symbolic link in it) and requires the result to lie within the resolved repository root (a common path of the two equal to the root). A path that resolves outside the root is not a file of the repository: its content is never read, it never counts as present, and a step that skips it records the repository entry that leads outside (the shortest prefix of the path that resolves outside, never the target) in its evidence under `skipped_outside_repository`.
 
 The rule applies to every reader of the audited repository during verification, judgment, context detection, and remediation planning: the built-in step types (`file_exists`, `regex`/`pattern`, `llm_eval`, `llm_extract`), the re-gathered content a submitted judgment is checked against (section 3.5), the reading of `.project/` files and of hint files for context candidates (section 7), framework helpers offered to plugins (`darnit.core.utils.read_file`, `file_contains`, `file_exists`), and the in-tree plugins' readers. It is one helper (`darnit.core.repo_files`), the same check the remediation executor applies before it writes (section 15); a plugin that reads repository files uses it too. A symbolic link that resolves inside the repository is followed as usual. Commands run by `exec` steps are external programs; this rule does not govern what they read.
+
+The same containment applies to writes: a `.project/` directory or file that resolves outside the repository is invalid project state, and no writer (context confirmation, migration, `DotProjectWriter`, threat-model sidecar) follows it to read or write outside the root.
 
 The CEL function `file_exists(path)` (section 3.7) follows the same rule: a path that resolves outside the repository, including a symbolic link inside it whose target is outside, is not an existing file and the function returns false.
 
@@ -647,13 +650,27 @@ confidence_threshold = 0.8
 
 **Prompt variant selection**: When `handwritten_prompt` is defined, the handler selects `prompt` if `generated_marker` is defined and occurs anywhere in an included repository file's full content (scanned separately from the 10KB `file_contents` preview sent to the model, while still reading only files inside the repository); otherwise it selects `handwritten_prompt` (and `handwritten_analysis_hints` if defined). The selected variant is recorded in evidence under `llm_prompt_variant` (`default` or `handwritten`).
 
-**`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read (up to 10KB per file, max 5 files) and included as `file_contents` in the `consultation_request`. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
+**`files_to_include` resolution**: The handler MUST resolve `$FOUND_FILE` entries by looking up `found_file` in `context.gathered_evidence`. Each resolved file path MUST be read and included as `file_contents` in the `consultation_request`, at most 5 files, each cut to 10,000 characters (#485). A cut file MUST be listed with its full length in `truncated_files`, in the consultation request and in the result's evidence. Wherever its text is given to a model, a marker saying how many of its characters are shown MUST accompany it: after the text in the harness's prompt, and as `truncation_note` beside `content` in `get_judgment_requests`. The marker is darnit's text, not the project's: it MUST NOT be part of `file_contents`, so a citation of it, or an excerpt running past the cut into it, is not found. Existing files past the fifth MUST be listed in `omitted_files` the same way, never dropped silently. `llm_extract` cuts and marks file text the same way. File paths that are not absolute MUST be resolved relative to `context.local_path`. Files that cannot be read MUST be silently skipped. A file that resolves outside the repository MUST NOT be read and is recorded in the result's `skipped_outside_repository` (section 3.0.4). Files to include are resolved case-exactly on every filesystem, and duplicate paths resolving to the same physical file are deduplicated before reading. Similarly, `llm_extract` resolves candidate files case-exactly on every filesystem and deduplicates physical files before gathering content.
+
+**No document** (#485): when the step names `files_to_include` and none of them (nor the `resolved_files` fallback) is read, there is nothing to evaluate. The handler MUST return INCONCLUSIVE without a `consultation_request`, with evidence `no_document = true` and the `files_to_include` it looked for, so the model is not asked about a document it is not given and evaluation continues with the next step. A step that names no files still consults with the gathered evidence alone.
 
 **Ceiling**: `{}`. The handler returns INCONCLUSIVE with a `consultation_request`; with `stop_on_llm` the control becomes `PENDING` with `pending.kind = "llm_judgment"` (section 5.4). A model judgment never concludes PASS. No promotion to conclude PASS exists for a model judgment.
 
 **Judged content and evidence digest.** The content a judgment is checked against is the step's `file_contents` (the files it read, as capped above). The evidence digest is `sha256:` followed by the SHA-256 of a canonical JSON encoding of that content together with the step's rubric (`prompt` and `analysis_hints`), so a confirmation lapses when either the files or the rubric change. Other gathered evidence (earlier steps' outputs, other controls' statuses) is not part of the digest.
 
 **Citations.** A judgment carries `cited_evidence`: verbatim excerpts of the judged content. An excerpt is found when, after collapsing every run of whitespace to one space in both, it occurs in one of the judged files. A positive judgment MUST cite at least one excerpt. Any cited excerpt that is not found makes the judgment invalid, whatever its verdict.
+
+#### Scenario: None of the files exists
+- **WHEN** an `llm_eval` step has `files_to_include = ["SECURITY.md", "README.md"]` and neither file exists
+- **THEN** the step MUST return INCONCLUSIVE without a `consultation_request`, and no model judgment is requested for it
+
+#### Scenario: Large file
+- **WHEN** a file named in `files_to_include` has 20,000 characters
+- **THEN** its first 10,000 characters MUST be given, with a marker that the file was cut, and `truncated_files` MUST map its path to 20000
+
+#### Scenario: Citing the truncation marker
+- **WHEN** a positive model judgment about a cut file cites the truncation marker
+- **THEN** the judgment MUST be invalid
 
 #### Scenario: Positive judgment
 - **WHEN** a model judgment says the evidence satisfies the control
@@ -2097,7 +2114,7 @@ TOML, and the SARIF formatter reads it from there (Section 8.1).
 
 All code that runs sieve-based compliance audits MUST delegate to the canonical `run_sieve_audit()` function in `darnit.tools.audit`. No other module SHALL reimplement the sieve verification loop (iterating controls, constructing `CheckContext`, calling `SieveOrchestrator.verify()`).
 
-Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. They use `main` if Git cannot resolve the remote default branch.
+Audit entry points that read `origin/HEAD` from a local checkout pass the full default branch name, including any slashes, to `run_sieve_audit()`. A checkout without `origin/HEAD`, such as one made by `actions/checkout`, takes the default branch the CI platform reports (the GitHub Actions event payload, GitLab's `CI_DEFAULT_BRANCH`) when the CI run is for the repository the checkout's `origin` names. Detection starts no git transport in the checkout, since its configuration can run commands. They use `main` when neither gives a branch.
 
 #### Requirement: Single audit pipeline
 - **WHEN** a developer (human or LLM) adds a new MCP tool or CLI command that runs compliance audits
@@ -2862,6 +2879,7 @@ The following requirements have been superseded: by the handler dispatch archite
 | Version | Date | Changes |
 |---------|------|---------|
 | next | 2026-12-24 | Multi-control remediation preview runs plan against a scratch copy of visible files in the system temporary directory reflecting earlier controls' planned changes while preserving checkout identity and scan tree; at apply time, previewable items whose fresh plan digest is not in the approved digests are refused with outcome unchanged and reason stale_preview (Sections 4.2, 15.2, 15.3; #699) |
+| next | 2026-12-17 | `llm_eval` does not request a consultation when none of the files it names exists; a file cut to 10,000 characters is listed in `truncated_files` and shown to a model with a marker that is not citable content, and files past the fifth are listed in `omitted_files`, for `llm_eval` and `llm_extract` (Section 3.5; #485) |
 | next | 2026-12-06 | Operator `[cache] ttl_seconds` configures the full-audit cache lifetime as a positive integer, defaulting to 3600 seconds; repository settings cannot override it (Sections 10.4, 14.1; #192) |
 | 1.0.0-alpha.40 | 2026-12-07 | Operator `[llm] base_url` directs harness model judgments to custom or local OpenAI-compatible endpoints (Ollama, LM Studio, vLLM): preflight verifies endpoint reachability (<2s) with API keys optional, explicit provider instantiation blocks ambient environment redirection, credentials in `base_url` are rejected, and every model judgment records `llm_endpoint` (host and port) and `llm_endpoint_kind` in evidence (Section 14.1; #764) |
 | 1.0.0-alpha.39 | 2026-12-06 | Remediation templates render strictly: an undefined top-level name or namespace fails the render (a `scan`, `project`, or `context` key with no value does not), and a rendered `.yml`, `.yaml`, or `.json` file must parse; either failure stops the remediation while planning (Section 4.8; #152) |

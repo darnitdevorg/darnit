@@ -45,6 +45,8 @@ Quantity is not a contribution. Maintainers may close, without a detailed review
 - one whose author does not appear to understand it;
 - one that duplicates work already in progress.
 
+Everyone who is not a maintainer fills in the pull request template and keeps at most three pull requests open at a time. A pull request that breaks either rule is closed automatically, with a comment that says what to do next; when you have too many open, the oldest stay open. Bot accounts, and contributors the maintainers list in [`.github/pr-intake-trusted.txt`](.github/pr-intake-trusted.txt), are not checked.
+
 If you are new to the project (fewer than three merged pull requests here), work from an issue a maintainer has assigned to you, and keep one pull request open at a time:
 
 - Find an issue that nobody else has claimed or opened a pull request for, and ask on it to take it. A maintainer assigns it to you, or says why not. Hold one assigned issue at a time; an assignment with no pull request after 14 days may be removed.

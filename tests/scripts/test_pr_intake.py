@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -12,16 +13,43 @@ from scripts.pr_intake import (
     EXEMPT_LABEL,
     MERGED_THRESHOLD,
     NO_ASSIGNED_ISSUE,
+    OPEN_LIMIT,
+    OVER_OPEN_LIMIT,
     SEARCH_INTERVAL,
+    TEMPLATE_INCOMPLETE,
     GitHub,
     PullRequest,
     check,
     decide,
     main,
     parse_time,
+    read_trusted,
     render_comment,
     sweep,
+    template_problems,
 )
+
+TEMPLATE = Path(__file__).resolve().parents[2] / ".github" / "pull_request_template.md"
+
+FILLED = """## Summary
+
+Stop the cache from reusing a result after the operator configuration changed.
+
+## Type of Change
+
+- [x] Bug fix (non-breaking change fixing an issue)
+- [ ] New feature (non-breaking change adding functionality)
+
+## How this was verified
+
+- [X] Unit tests locally (`uv run pytest tests/`), and `uv run ruff check .`
+
+## AI assistance
+
+- [x] No AI assistance was used
+
+## Additional Notes
+"""
 
 
 def _pr(**kw) -> PullRequest:
@@ -32,6 +60,7 @@ def _pr(**kw) -> PullRequest:
         "association": "FIRST_TIME_CONTRIBUTOR",
         "labels": frozenset(),
         "linked_issues": {5: frozenset({"newcomer"})},
+        "body": FILLED,
     }
     base.update(kw)
     return PullRequest(**base)
@@ -83,9 +112,64 @@ def test_both_rules_broken() -> None:
 
 
 @pytest.mark.unit
-def test_threshold_lifts_the_gate() -> None:
-    assert decide(_pr(linked_issues={}), MERGED_THRESHOLD, [4]).action == "skip"
+def test_threshold_lifts_the_new_contributor_rules() -> None:
+    d = decide(_pr(linked_issues={}), MERGED_THRESHOLD, [4])
+    assert (d.action, d.new_contributor) == ("pass", False)
     assert decide(_pr(linked_issues={}), MERGED_THRESHOLD - 1, [4]).action == "close"
+
+
+@pytest.mark.unit
+def test_open_limit_keeps_the_oldest_and_closes_the_rest() -> None:
+    older = list(range(1, OPEN_LIMIT))
+    assert decide(_pr(), MERGED_THRESHOLD, [*older, 10, 11]).action == "pass"
+    d = decide(_pr(), MERGED_THRESHOLD, [*older, 7, 10])
+    assert (d.action, d.reasons, d.other_open) == ("close", (OVER_OPEN_LIMIT,), (*older, 7))
+
+
+@pytest.mark.unit
+def test_open_limit_counts_newer_ones_when_the_author_reopened() -> None:
+    d = decide(_pr(), MERGED_THRESHOLD, [10, 11, 12, 13], reopened_by="newcomer")
+    assert (d.action, d.reasons) == ("close", (OVER_OPEN_LIMIT,))
+
+
+@pytest.mark.unit
+def test_template_is_checked_for_everyone_who_is_checked() -> None:
+    for merged in (0, MERGED_THRESHOLD):
+        d = decide(_pr(body="fixes the thing"), merged, [])
+        assert (d.action, d.reasons) == ("close", (TEMPLATE_INCOMPLETE,))
+
+
+@pytest.mark.unit
+def test_template_problems() -> None:
+    assert template_problems(FILLED) == ()
+    assert template_problems("")[0].startswith("the template's sections are missing")
+    assert template_problems(FILLED.replace("## AI assistance", "## AI"))
+    assert template_problems(FILLED.replace("- [x] No AI", "- [ ] No AI")) == (
+        'no box is ticked under "AI assistance"',
+    )
+    short = FILLED.replace("Stop the cache from reusing a result after the operator configuration changed.", "fix")
+    assert template_problems(short) == ("the Summary is empty",)
+
+
+@pytest.mark.unit
+def test_the_unfilled_template_fails_and_ticks_inside_comments_do_not_count() -> None:
+    blank = TEMPLATE.read_text(encoding="utf-8")
+    assert len(template_problems(blank)) == 4
+    commented = FILLED.replace("- [x] No AI assistance was used", "<!-- - [x] example -->\n- [ ] No AI")
+    assert template_problems(commented) == ('no box is ticked under "AI assistance"',)
+
+
+@pytest.mark.unit
+def test_trusted_file(tmp_path) -> None:
+    f = tmp_path / "trusted.txt"
+    f.write_text("# known contributors\nRegular  # since 2026-12\n\nsome-bot[bot]\n", encoding="utf-8")
+    trusted = read_trusted(f)
+    assert trusted == frozenset({"regular", "some-bot[bot]"})
+    assert read_trusted(tmp_path / "missing.txt") == frozenset()
+    assert decide(_pr(author="REGULAR", linked_issues={}, body=""), 0, [1, 2, 3, 4], trusted=trusted).action == "skip"
+    f.write_text("not a login\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        read_trusted(f)
 
 
 @pytest.mark.unit
@@ -124,9 +208,20 @@ def test_comment_explains_each_broken_rule_and_next_step() -> None:
     assert "@newcomer" in text
     assert "(#5) is not assigned to you" in text
     assert "(#3)" in text
-    assert f"{MERGED_THRESHOLD} merged pull requests" in text
+    assert f"{MERGED_THRESHOLD} merged pull" in text
     assert "#darnit channel on OpenSSF Slack" in text
     assert "AI_POLICY.md#communication" in text
+    assert text.isascii()
+
+
+@pytest.mark.unit
+def test_comment_for_an_established_contributor() -> None:
+    pr = _pr(body="")
+    text = render_comment(pr, decide(pr, MERGED_THRESHOLD, [1, 2, 3]))
+    assert "new to the project" not in text
+    assert "You already have 3 open pull requests (#1, #2, #3)" in text
+    assert "does not fill in the pull request template" in text
+    assert "assigned to you" not in text
     assert text.isascii()
 
 
@@ -184,6 +279,7 @@ class FakeGh:
                 "labels": [{"name": n} for n in p.get("labels", ())],
                 "created_at": p.get("created_at", "2026-12-30T00:00:00Z"),
                 "state": p.get("state", "open"),
+                "body": p.get("body", FILLED),
             }
         )
 
@@ -296,7 +392,7 @@ def test_sweep_keeps_the_oldest_of_a_burst_and_closes_the_rest() -> None:
         22: "close",
         # burst2's #6 predates the sweep window but is still open.
         23: "close",
-        25: "skip",
+        25: "pass",
         26: "close",
     }
     assert decisions[22].other_open == (20,)
@@ -329,6 +425,35 @@ def test_sweep_leaves_a_pull_request_a_maintainer_reopened() -> None:
 def test_sweep_still_closes_a_pull_request_its_author_reopened() -> None:
     fake = FakeGh([{"number": 20, "login": "newcomer", "linked": {}, "reopened_by": ["maint", "newcomer"]}])
     assert sweep(_gh(fake), SINCE, enforce=True)[0][1].action == "close"
+
+
+@pytest.mark.unit
+def test_sweep_applies_the_open_limit_to_established_contributors() -> None:
+    pulls = [{"number": n, "login": "regular", "linked": {}} for n in range(30, 30 + OPEN_LIMIT + 2)]
+    pulls.append({"number": 3, "login": "regular", "created_at": "2026-12-01T00:00:00Z"})
+    fake = FakeGh(pulls, {"regular": MERGED_THRESHOLD})
+    rows = sweep(_gh(fake), SINCE, enforce=True)
+    # #3 predates the window but counts; #30 and #31 bring it to the limit.
+    assert _closed(fake) == list(range(30 + OPEN_LIMIT - 1, 30 + OPEN_LIMIT + 2))
+    assert [d.action for _, d in rows][: OPEN_LIMIT - 1] == ["pass"] * (OPEN_LIMIT - 1)
+
+
+@pytest.mark.unit
+def test_sweep_skips_trusted_logins() -> None:
+    fake = FakeGh([{"number": 20, "login": "Regular", "linked": {}, "body": ""}])
+    assert sweep(_gh(fake), SINCE, enforce=True, trusted=frozenset({"regular"})) == []
+    assert _writes(fake) == []
+
+
+@pytest.mark.unit
+def test_main_reads_the_trusted_file(monkeypatch, tmp_path, capsys) -> None:
+    f = tmp_path / "trusted.txt"
+    f.write_text("newcomer\n", encoding="utf-8")
+    fake = FakeGh([{"number": 10, "login": "newcomer", "linked": {}, "body": ""}])
+    monkeypatch.setattr("scripts.pr_intake.GitHub", lambda repo: GitHub(repo, fake, sleep=lambda s: None))
+    assert main(["check", "--repo", "o/r", "--pr", "10", "--enforce", "--trusted-file", str(f)]) == 0
+    assert "listed in" in capsys.readouterr().out
+    assert _writes(fake) == []
 
 
 @pytest.mark.unit

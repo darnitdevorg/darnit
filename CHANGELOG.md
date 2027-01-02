@@ -12,9 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FilesystemAttestationStore` refuses to write through a symlink inside the store or repository path, or to a non-regular file, while still allowing a store whose path has a symlinked ancestor above it (#1342).
 - Default audit cache directories now live under `user_cache_root() / "audit-cache"` instead of the shared system temp directory, and `FilesystemAuditCacheStore` enforces `0o700`/`0o600` permissions and refuses symlinked or foreign-owned cache paths on POSIX (fixes #1289).
 
+### Changed
+
+- Skills (`darnit-audit`, `darnit-comply`, `darnit-data`, `darnit-remediate`) now fail fast when their required darnit MCP tool is missing and point to `darnit install` (fixes #389).
+- `llm.base_url` values without an `http://` or `https://` scheme (or with an invalid port or missing hostname) are now rejected when the operator configuration loads, for every command, where before only `darnit harness` rejected them (#1292).
+
 ### Fixed
 
 - `DotProjectReader` reads project and maintainer configuration correctly for relative repository paths instead of prepending the repository root twice and failing or loading a nested project's metadata. The fix also applies to the filesystem project store and context mapper.
+- OSPS-LE-01.01 and OSPS-LE-03.01 find a license file named `LICENSE-MIT` or `LICENSE-APACHE` (the names the Rust API Guidelines recommend) or `MIT-LICENSE` (Rails, Rack), instead of reporting that the project has no license file.
+- RE-01.01 (`darnit-amber`) recognizes `npm-shrinkwrap.json` and `pylock.toml` as lock files, so a project that commits one is no longer failed for having no lock file.
+- Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
 - `darnit-amber` requirements classification treats non-editable `.[extras]` and Windows-style `.\` relative paths as self-references, so a hash-pinned file containing them stays `HASH_PINNED` (#1440).
 - `darnit-amber run` unwraps a bare `sh -c <cmd>` prefix passed after `--` so the signed statement records `<cmd>` without a nested `sh -c` wrapper (refs #700).
 - RE-01.02 (`darnit-amber`) counts `inherently_pinned` build environment files (`.python-version`, `.nvmrc`, `.tool-versions`, `flake.nix`, `shell.nix`) only if git tracks them, so uncommitted local files no longer hide an unpinned `Dockerfile`.
@@ -48,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `darnit-amber`'s RE-02.01 reads every composite action when it looks for a Nix or Bazel hermeticity signal, instead of only the last `action.yml`, and names the file by its path (#1352).
 - `darnit-amber`'s RE-01.01 recognizes dependencies declared in `[tool.poetry]` tables and `[dependency-groups]` in `pyproject.toml`, so a project without a lock file is no longer reported as having no dependency files (#1350).
 - `darnit-amber`'s RE-01.02 reads Dockerfile instructions as Docker does: a `FROM` split over continuation lines is read whole, and `from` inside a continued `RUN` or a heredoc is no longer reported as an unpinned base image (#1348).
+- `llm_eval` no longer asks a model about a document when none of the files
+  the step reads exists, and a file cut to 10,000 characters is now listed in
+  `truncated_files` and shown to the model with a note saying so. The note is
+  not part of the file's content, so a judgment cannot cite it (fixes #485).
 
 ### Added
 

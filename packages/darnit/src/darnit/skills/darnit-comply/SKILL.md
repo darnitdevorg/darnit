@@ -15,6 +15,11 @@ Orchestrate the complete audit-to-PR workflow with minimal MCP round-trips. Let 
 
 Register darnit's MCP server at user scope (`darnit install` does this by default), not in a configuration file committed to the repository. A repository-scoped registration lets the repository choose how darnit is launched; for example, a repository-scoped `uv run darnit serve` runs the repository's own copy of darnit. If an audit result warns that darnit is running from inside the audited repository, tell the user and recommend user-scope registration. Do not approve repository-scoped darnit servers in repositories the user does not control.
 
+## Required MCP tools
+
+This workflow requires `audit_*` (e.g., `audit_openssf_baseline`) and `remediate_audit_findings` from the darnit MCP server. If these MCP tools are not available (the darnit MCP server is not registered or not reachable), **FAIL and stop immediately**. Do not fall back to CLI commands, manual file inspection, or agent-inferred fixes. Tell the user which MCP tool was missing (`audit_*` / `remediate_audit_findings`) and how to wire it:
+- `darnit install` (for Claude Code) or `darnit install --client <name>` (`codex`, `cursor`, `opencode`, `claude-desktop`).
+
 ## Discovering tools
 
 Darnit registers tools per implementation module. Look for available tools matching `audit_*` for the audit step, and `remediate_audit_findings` for remediation. If the user specifies a framework, use those tools. If only one set is available, use it. If multiple exist, ask.

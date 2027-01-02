@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from darnit.core.repo_files import OutsideRepositoryError, read_repository_text
+from darnit.core.repo_files import OutsideRepositoryError, read_repository_text, resolve_in_repository
 
 from .discovery_models import (
     CandidateFinding,
@@ -104,8 +104,9 @@ def save_sidecar(repo_root: Path, sidecar: MitigationSidecar) -> None:
 
     Remediation never calls this: the threat-model handler returns
     :func:`render_sidecar` output as a ``FileChange`` for the executor to write.
+    A sidecar path resolving outside ``repo_root`` is refused.
     """
-    sidecar_path = repo_root / SIDECAR_REL_PATH
+    sidecar_path = Path(resolve_in_repository(repo_root, repo_root / SIDECAR_REL_PATH))
     os.makedirs(sidecar_path.parent, exist_ok=True)
     sidecar_path.write_text(render_sidecar(sidecar), encoding="utf-8")
 

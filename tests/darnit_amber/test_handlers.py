@@ -684,6 +684,22 @@ class TestRepoDepsPin:
         assert result.status == HandlerResultStatus.PASS
         assert "packages.lock.json" in result.message
 
+    @pytest.mark.parametrize(
+        ("lock_file", "manifest", "content"),
+        [
+            ("npm-shrinkwrap.json", "package.json", '{"dependencies": {"left-pad": "^1.3.0"}}'),
+            ("pylock.toml", "pyproject.toml", "[project]\nname = 'pkg'\ndependencies = ['requests>=2.0']\n"),
+        ],
+    )
+    def test_pass_with_npm_shrinkwrap_and_pylock(
+        self, tmp_path: Path, lock_file: str, manifest: str, content: str
+    ) -> None:
+        (tmp_path / manifest).write_text(content)
+        (tmp_path / lock_file).write_text("lock")
+        result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
+        assert result.status == HandlerResultStatus.PASS
+        assert lock_file in result.message
+
     def test_pass_with_pnpm_lock_yaml(self, tmp_path: Path) -> None:
         (tmp_path / "pnpm-lock.yaml").write_text("lock")
         result = repro_deps_pinned_handler({}, make_ctx(tmp_path))
