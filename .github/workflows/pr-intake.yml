@@ -1,0 +1,94 @@
+name: PR Intake
+
+# AI_POLICY.md, "Communication": everyone who is not a maintainer fills in
+# the pull request template and keeps at most three pull requests open; a new
+# contributor also works from an issue a maintainer assigned to them, with one
+# pull request open at a time (scripts/pr_intake.py). Logins in
+# .github/pr-intake-trusted.txt, read from the base branch, are not checked.
+#
+# - `intake` checks a pull request when it is opened or reopened.
+# - `sweep` runs every two hours (and on demand) and checks every open pull
+#   request opened since the repository variable PR_INTAKE_SINCE, as a
+#   backstop for runs that were missed or failed. It does nothing while
+#   PR_INTAKE_SINCE is unset.
+#
+# Both only report (in the job summary) until the repository variable
+# PR_INTAKE_ENFORCE is `true`; then a pull request that breaks a rule is
+# closed with a comment.
+#
+# pull_request_target, so the job can comment on and close pull requests from
+# forks. It checks out the base branch only and never the pull request's code:
+# the script reads pull request, issue and search metadata through the API.
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] base-branch checkout only, see above
+    types: [opened, reopened]
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  intake:
+    name: New-contributor intake
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-intake-${{ github.event.pull_request.number }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The base branch's commit, not the pull request's head.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check intake rules
+        # bash -eo pipefail, so a failing script fails the step despite tee.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          SENDER: ${{ github.event.sender.login }}
+          SINCE: ${{ vars.PR_INTAKE_SINCE }}
+          ENFORCE: ${{ vars.PR_INTAKE_ENFORCE }}
+        run: |
+          args=(check --repo "$REPO" --pr "$PR" --since "$SINCE")
+          if [ "$EVENT_ACTION" = reopened ]; then args+=(--reopened-by "$SENDER"); fi
+          if [ "$ENFORCE" = true ]; then args+=(--enforce); fi
+          python3 scripts/pr_intake.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  sweep:
+    name: New-contributor intake sweep
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pr-intake-sweep
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sweep open pull requests
+        # bash -eo pipefail, so a failing script fails the step despite tee.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SINCE: ${{ vars.PR_INTAKE_SINCE }}
+          ENFORCE: ${{ vars.PR_INTAKE_ENFORCE }}
+        run: |
+          args=(sweep --repo "$REPO" --since "$SINCE")
+          if [ "$ENFORCE" = true ]; then args+=(--enforce); fi
+          python3 scripts/pr_intake.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

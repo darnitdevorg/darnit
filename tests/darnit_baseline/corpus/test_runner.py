@@ -284,3 +284,14 @@ def test_invalid_labels_are_rejected(corpus: Path, labels: str) -> None:
     path = _fixture(corpus, "bad", labels)
     with pytest.raises(CorpusError):
         load_fixture(path)
+
+
+@pytest.mark.parametrize("value", ['["SYN-01"]', "[]", "false"])
+def test_labels_must_be_a_table(tmp_path: Path, value: str) -> None:
+    (tmp_path / "labels.toml").write_text(f'labels = {value}\n[fixture]\ndescription = "demo"\n', encoding="utf-8")
+    with pytest.raises(CorpusError, match="labels must be a TOML table"):
+        load_fixture(tmp_path)
+
+
+def test_missing_labels_default_to_empty(corpus: Path) -> None:
+    assert load_fixture(_fixture(corpus, "unlabelled", "")).labels == {}

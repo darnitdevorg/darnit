@@ -1,6 +1,7 @@
 """Tests for darnit.server.registry module."""
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -231,6 +232,7 @@ class TestBuiltinSignatureStripping:
         from darnit.server.tools import BUILTIN_TOOLS
 
         assert "_framework_name" in inspect.signature(BUILTIN_TOOLS["audit"]).parameters
+        assert "_framework_path" in inspect.signature(BUILTIN_TOOLS["audit"]).parameters
 
         registry = ToolRegistry()
         spec = ToolSpec(
@@ -239,10 +241,11 @@ class TestBuiltinSignatureStripping:
             description="Audit tool",
             builtin="audit",
         )
-        bound = registry._load_builtin(spec, "openssf-baseline")
+        bound = registry._load_builtin(spec, "openssf-baseline", framework_path=Path("/tmp/test.toml"))
 
         params = inspect.signature(bound).parameters
         assert "_framework_name" not in params
+        assert "_framework_path" not in params
         assert not any(name.startswith("_") for name in params)
 
     def test_other_parameters_are_preserved(self):
@@ -251,7 +254,9 @@ class TestBuiltinSignatureStripping:
         from darnit.server.tools import BUILTIN_TOOLS
 
         base_params = [
-            name for name in inspect.signature(BUILTIN_TOOLS["audit"]).parameters if name != "_framework_name"
+            name
+            for name in inspect.signature(BUILTIN_TOOLS["audit"]).parameters
+            if name not in {"_framework_name", "_framework_path"}
         ]
 
         registry = ToolRegistry()

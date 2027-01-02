@@ -3,7 +3,6 @@
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +10,7 @@ from pathlib import Path
 from darnit.config.context_resolve import resolve_context
 from darnit.config.context_storage import framework_definitions
 from darnit.config.merger import load_framework_by_name
+from darnit.core.executables import find_executable, program_argv
 from darnit.trust.decision import target_from_owner_repo
 
 ROOT_KEY = "gittuf_root_key"
@@ -23,7 +23,10 @@ class SetupError(RuntimeError):
 
 
 def run(repo: str, *args: str, env: dict[str, str] | None = None) -> str:
-    result = subprocess.run(args, cwd=repo, env=env, input="", capture_output=True, text=True, timeout=60)
+    search = (env if env is not None else os.environ).get("PATH")
+    result = subprocess.run(
+        program_argv(args, repo, path=search), cwd=repo, env=env, input="", capture_output=True, text=True, timeout=60
+    )
     if result.returncode:
         raise SetupError(f"{args[0]} {args[1]} failed: {result.stderr.strip()[:1000] or result.returncode}")
     return result.stdout.strip()
@@ -38,7 +41,7 @@ def references(repo: str) -> dict[str, str]:
 
 def initialize(repo: str, owner: str | None = None, name: str | None = None) -> None:
     for tool in ("git", "gittuf", "ssh-keygen"):
-        if not shutil.which(tool):
+        if not find_executable(tool, repo):
             raise SetupError(f"{tool} is not installed or not on PATH")
     if references(repo):
         raise SetupError("refs/gittuf/* already exist; existing metadata has been preserved")
@@ -55,7 +58,7 @@ def initialize(repo: str, owner: str | None = None, name: str | None = None) -> 
     # Sign an empty probe on stdin, in a separate namespace; discard the signature.
     try:
         subprocess.run(
-            ["ssh-keygen", "-Y", "sign", "-n", "darnit-key-check", "-f", str(key)],
+            program_argv(["ssh-keygen", "-Y", "sign", "-n", "darnit-key-check", "-f", str(key)], repo),
             cwd=repo,
             input=b"",
             stdout=subprocess.DEVNULL,

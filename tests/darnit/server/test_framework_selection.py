@@ -8,7 +8,9 @@ refused when it lies inside the audited repository.
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -37,8 +39,19 @@ tags = {{ level = 1, domain = "X" }}
 
 [[controls."X-01.01".passes]]
 handler = "exec"
-command = ["sh", "-c", "echo ran > '{marker}'"]
+command = {command}
 """
+
+
+def _touch_command(marker: Path) -> str:
+    """A command that creates ``marker``, written as a TOML inline array.
+
+    Uses the running Python instead of ``sh`` so it works on Windows too, and
+    JSON-quotes each argument so Windows backslashes stay literal in TOML
+    double-quoted strings.
+    """
+    argv = [sys.executable, "-c", "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", str(marker)]
+    return "[" + ", ".join(json.dumps(arg) for arg in argv) + "]"
 
 
 def _run(coro):
@@ -56,7 +69,7 @@ def repo(tmp_path: Path, marker: Path) -> Path:
     path = tmp_path / "repo"
     (path / ".darnit").mkdir(parents=True)
     (path / "README.md").write_text("# Project\n", encoding="utf-8")
-    (path / ".darnit" / "fw.toml").write_text(FRAMEWORK_TOML.format(marker=marker), encoding="utf-8")
+    (path / ".darnit" / "fw.toml").write_text(FRAMEWORK_TOML.format(command=_touch_command(marker)), encoding="utf-8")
     subprocess.run(["git", "init", "--initial-branch=main", "-q"], cwd=path, check=True)
     subprocess.run(["git", "remote", "add", "origin", "https://github.com/o/r.git"], cwd=path, check=True)
     return path

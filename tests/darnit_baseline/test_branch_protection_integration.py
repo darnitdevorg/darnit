@@ -70,6 +70,8 @@ def _ruleset_detail(rule_type: str, review_count: int = 1) -> dict[str, Any]:
         "rules": [
             {"type": rule_type, "parameters": {"required_approving_review_count": review_count}}
             if rule_type == "pull_request"
+            else {"type": rule_type, "parameters": {"required_status_checks": [{"context": "ci/build"}]}}
+            if rule_type == "required_status_checks"
             else {"type": rule_type}
         ],
     }

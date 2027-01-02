@@ -16,6 +16,7 @@ import pytest
 from darnit.sieve import builtin_handlers
 from darnit.sieve.builtin_handlers import exec_handler, mcp_handler
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
+from tests.conftest_helpers import bare_argv
 
 
 def _ctx(owner: str = "", repo: str = "", **extra: Any) -> HandlerContext:
@@ -57,12 +58,14 @@ class TestExec:
 
     def test_known_identity_is_substituted(self, no_subprocess: list[list[str]]) -> None:
         result = exec_handler({"command": self.RELEASES}, _ctx("octo", "hello"))
-        assert no_subprocess == [["gh", "release", "list", "--repo", "octo/hello", "--limit", "1"]]
+        assert [bare_argv(c) for c in no_subprocess] == [
+            ["gh", "release", "list", "--repo", "octo/hello", "--limit", "1"]
+        ]
         assert result.status == HandlerResultStatus.PASS
 
     def test_command_that_needs_no_identity_still_runs(self, no_subprocess: list[list[str]]) -> None:
         result = exec_handler({"command": ["git", "-C", "$PATH", "status"]}, _ctx())
-        assert no_subprocess == [["git", "-C", ".", "status"]]
+        assert [bare_argv(c) for c in no_subprocess] == [["git", "-C", ".", "status"]]
         assert result.status == HandlerResultStatus.PASS
 
 

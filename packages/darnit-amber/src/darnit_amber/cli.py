@@ -12,9 +12,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from darnit.core.executables import ExecutableNotFoundError, harden_windows_program_search, program_argv
+
 from .environment import docker_run
 from .rerun import rerun, verify
-from .run import run
+from .run import _is_archive, _is_url, run
 from .utils import DEFAULT_BUNDLE, PUBLIC_KEY_FILE, TSA_URL, RunError, newest_run, read_run
 
 
@@ -49,25 +51,38 @@ def _expected_signer(a: argparse.Namespace, run_id: str) -> dict[str, Any]:
     """
     Defines who must sign the run, either --pubkey or (--identity & --issuer).
     """
-    signing = read_run(a.bundle, run_id)[0]["predicate"]["signing"]
-
-    if signing.get("method") == "sigstore":
+    if a.pubkey is not None and (a.identity is not None or a.issuer is not None):
+        raise RunError("pass either --pubkey or --identity and --issuer, not both")
+    if a.pubkey is not None:
+        return {"pubkey": a.pubkey}
+    if a.identity is not None or a.issuer is not None:
         if not a.identity or not a.issuer:
-            raise RunError(
-                f"the run is signed keyless and names {signing.get('identity')} ({signing.get('issuer')});"
-                " pass --identity and --issuer for the signer you expect, as the researcher told you"
-            )
+            raise RunError("pass both --identity and --issuer for keyless verification")
         return {"identity": a.identity, "issuer": a.issuer}
 
-    if a.pubkey is None:
+    signing = read_run(a.bundle, run_id)[0]["predicate"]["signing"]
+    if signing.get("method") == "sigstore":
         raise RunError(
-            f"the run is signed with a key ({signing.get('key_fingerprint')}); pass --pubkey with the"
-            f" researcher's public key, obtained from them (the bundle's own {PUBLIC_KEY_FILE} proves nothing)"
+            f"the run is signed keyless and names {signing.get('identity')} ({signing.get('issuer')});"
+            " pass --identity and --issuer for the signer you expect, as the researcher told you"
         )
-    return {"pubkey": a.pubkey}
+    raise RunError(
+        f"the run is signed with a key ({signing.get('key_fingerprint')}); pass --pubkey with the"
+        f" researcher's public key, obtained from them (the bundle's own {PUBLIC_KEY_FILE} proves nothing)"
+    )
+
+
+def _command_string(argv: list[str]) -> str:
+    """Format the command after `--` for `experiment_argv`, unwrapping a bare `sh -c <cmd>`."""
+    if len(argv) == 3 and argv[0] == "sh" and argv[1] == "-c":
+        return argv[2]
+    return shlex.join(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Backstop only (Windows): programs are resolved by darnit.core.executables.
+    harden_windows_program_search()
+
     # Define CLI arguments and options for commands and subcommand
     p = argparse.ArgumentParser(prog="darnit-amber", description="record, verify and rerun experiments")
 
@@ -77,7 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         "run", help="run an experiment under Witness and record it: darnit-amber run [source] -- command"
     )
     run_args.add_argument(
-        "source", nargs="?", default=".", help="the experiment: a clean git checkout or URL (default: .)"
+        "source",
+        nargs="?",
+        default=".",
+        help="the experiment: a clean git checkout, archive (.zip/.tar.gz), or URL (default: .)",
     )
     run_args.add_argument(
         "--results",
@@ -85,7 +103,11 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="a file or directory the command writes that holds its results: recorded, copied, compared (repeatable)",
     )
-    run_args.add_argument("--output", type=Path, help="the bundle to record into (default: <source>/.amber)")
+    run_args.add_argument(
+        "--output",
+        type=Path,
+        help="the bundle to record into (default: .amber inside/beside local source, or ./.amber for URLs)",
+    )
     run_args.add_argument("--no-trace", action="store_true", help="do not trace, so record no environment lock")
     run_args.add_argument(
         "--record-failure", action="store_true", help="record the run even if the command fails (exits non-zero)"
@@ -102,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     rerun_args.add_argument("--no-shell", action="store_true", help="do not open a shell afterwards")
     rerun_args.add_argument("--host-environment", action="store_true", help="run in this machine's environment, traced")
-    rerun_args.add_argument("--source", help="the experiment's source (default: the folder the bundle is in)")
+    rerun_args.add_argument("--source", help="the experiment's source (default: bundle parent dir for git checkouts)")
 
     for q in (verify_args, rerun_args):
         q.add_argument("run_id", nargs="?", help="the run (default: the bundle's newest)")
@@ -129,12 +151,20 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "run":
             if not command:
                 raise RunError("nothing to run: give the command after --")
-            local = not a.source.startswith(("https://", "http://", "ssh://", "git@"))
-            bundle = a.output or (Path(a.source) / DEFAULT_BUNDLE if local else Path(DEFAULT_BUNDLE))
+            local = not _is_url(a.source)
+            source_path = Path(a.source)
+            if a.output:
+                bundle = a.output
+            elif local and not source_path.is_dir() and _is_archive(a.source):
+                bundle = source_path.parent / DEFAULT_BUNDLE
+            elif local:
+                bundle = source_path / DEFAULT_BUNDLE
+            else:
+                bundle = Path(DEFAULT_BUNDLE)
             recorded = run(
                 a.source,
                 a.key,
-                shlex.join(command),
+                _command_string(command),
                 bundle,
                 results=a.results,
                 tsa=tsa,
@@ -162,7 +192,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report["verified"] else 2
 
         if a.cmd == "rerun":
-            source = a.source or (str(a.bundle.resolve().parent) if a.bundle.name == DEFAULT_BUNDLE else None)
+            default_source = None
+            if a.source is None and a.bundle.name == DEFAULT_BUNDLE:
+                stmt = read_run(a.bundle, run_id)[0]
+                if not (stmt["subject"][0].get("digest") or {}).get("sha256"):
+                    default_source = str(a.bundle.resolve().parent)
+            source = a.source or default_source
             result = rerun(
                 a.bundle,
                 run_id,
@@ -174,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
                 host_environment=a.host_environment,
                 sign=a.sign,
             )
-    except (RunError, OSError, KeyError, ValueError) as e:
+    except (RunError, OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as e:
         print(f"darnit-amber: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -210,11 +245,21 @@ def main(argv: list[str] | None = None) -> int:
             flags = ("-t", "--hostname", f"amber-rerun-{run_id[:12]}", "-e", f"PS1={prompt}")
             # --norc: the image's .bashrc would set its own prompt.
             subprocess.run(
-                docker_run(image, checkout, *flags)
-                + ["sh", "-c", "command -v bash >/dev/null && exec bash --norc || exec sh"]
+                program_argv(
+                    docker_run(image, checkout, *flags)
+                    + ["sh", "-c", "command -v bash >/dev/null && exec bash --norc || exec sh"],
+                    checkout,
+                )
             )
         else:
-            subprocess.run([os.environ.get("SHELL", "sh")], cwd=checkout, env={**os.environ, "PS1": prompt})
+            try:
+                subprocess.run(
+                    program_argv([os.environ.get("SHELL") or "sh"], checkout),
+                    cwd=checkout,
+                    env={**os.environ, "PS1": prompt},
+                )
+            except ExecutableNotFoundError as exc:
+                print(f"amber: cannot open a shell: {exc}", file=sys.stderr)
 
     return 2 if result["drift"] else 0
 

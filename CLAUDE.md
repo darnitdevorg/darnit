@@ -64,7 +64,7 @@ Implementation packages can freely import from the framework.
 ```python
 # ✅ OK - Implementation importing framework
 from darnit.core.plugin import ComplianceImplementation, ControlSpec
-from darnit.sieve import register_control
+from darnit.sieve.registry import register_control
 ```
 
 ### Rule 3: Use Protocol Methods for Cross-Package Communication

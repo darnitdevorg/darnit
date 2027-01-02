@@ -55,6 +55,35 @@ jobs:
         if: always()
         run: uv run python scripts/corpus_report.py --format markdown >> "$GITHUB_STEP_SUMMARY"
 
+  windows-executable-lookup:
+    # Program lookup has Windows-only rules that the Linux jobs cannot
+    # exercise. Only these two files: the rest of the suite does not pass
+    # on Windows yet.
+    name: Executable lookup (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v4
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run the executable lookup tests
+        run: uv run pytest tests/darnit/core/test_executables.py tests/darnit/core/test_program_launches.py -v -rs --tb=short
+
   replay:
     # Clone the reference repositories, audit, confirm the recorded answers,
     # remediate, audit again, and compare every control with
@@ -364,10 +393,12 @@ jobs:
           PY
 
   # Every other job installs with `uv sync`, which uses uv.lock and the dev
-  # group. This one installs the built wheels with pip, as a user or the
-  # container image does, and runs one audit. It fails when darnit imports
-  # something it does not declare, or when a new release of a dependency
-  # breaks a fresh install. See #573.
+  # group. This one installs the built wheels with pip and a fresh, unlocked
+  # dependency resolve, as a `pip install darnit-mcp` user does, and runs one
+  # audit. It fails when darnit imports something it does not declare, or when
+  # a new release of a dependency breaks a fresh install. See #573. The
+  # container image is different: it installs at the versions uv.lock pins
+  # (dist/constraints.txt, see packaging/container/Dockerfile).
   non_dev_install_smoke:
     name: Non-dev install smoke (wheels + one audit)
     runs-on: ubuntu-latest

@@ -42,21 +42,25 @@ def verify_amber_run(
         if not where.resolve().is_relative_to(root):
             raise RunError(f"{bundle} is not inside {local_path}")
         run_id = run_id or newest_run(where)
-        signing = read_run(where, run_id)[0]["predicate"]["signing"]
-        if signing.get("method") == "sigstore":
+        if pubkey is not None and (identity is not None or issuer is not None):
+            raise RunError("pass either pubkey or identity and issuer, not both")
+        if pubkey is not None:
+            report = verify(where, run_id, pubkey=Path(pubkey).expanduser())
+        elif identity is not None or issuer is not None:
             if not identity or not issuer:
+                raise RunError("pass both identity and issuer for keyless verification")
+            report = verify(where, run_id, identity=identity, issuer=issuer)
+        else:
+            signing = read_run(where, run_id)[0]["predicate"]["signing"]
+            if signing.get("method") == "sigstore":
                 raise RunError(
                     "the run is signed keyless: pass identity and issuer for the signer the person expects"
                     " (do not copy them from the run)"
                 )
-            report = verify(where, run_id, identity=identity, issuer=issuer)
-        else:
-            if not pubkey:
-                raise RunError(
-                    "the run is signed with a key: pass pubkey, the researcher's public key as the person gave"
-                    " it (not the bundle's key.pub)"
-                )
-            report = verify(where, run_id, pubkey=Path(pubkey).expanduser())
-    except (RunError, OSError, KeyError, ValueError) as e:
+            raise RunError(
+                "the run is signed with a key: pass pubkey, the researcher's public key as the person gave"
+                " it (not the bundle's key.pub)"
+            )
+    except (RunError, OSError, KeyError, ValueError, TypeError, AttributeError, IndexError) as e:
         return json.dumps({"verified": False, "error": str(e)}, indent=2)
     return json.dumps(report | {"failed": failed(report)}, indent=2)

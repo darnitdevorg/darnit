@@ -3,12 +3,20 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from darnit_gittuf.handlers import (
     gittuf_commits_signed_handler,
     gittuf_verify_policy_handler,
 )
 
 from darnit.sieve.handler_registry import HandlerContext, HandlerResultStatus
+from tests.conftest_helpers import stand_in_tool
+
+
+@pytest.fixture(autouse=True)
+def _gittuf_on_path(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``gittuf`` on PATH, outside the repository, for the mocked runs to stand for."""
+    stand_in_tool(monkeypatch, tmp_path_factory.mktemp("bin"), "gittuf")
 
 
 def make_ctx(tmp_path: Path) -> HandlerContext:

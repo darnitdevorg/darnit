@@ -11,6 +11,8 @@ To reiterate: you write code however you want, but it is your responsibility to 
 
 Further, *please disclose this information inside of the PR body* so as to help reviewers review accordingly.
 
+If you are new to the project, start from an issue a maintainer has assigned to you, and keep one pull request open at a time (see [Communication](#communication)).
+
 For guidelines on code quality for all darnit contributions, refer to [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## Interaction and Process
@@ -43,7 +45,15 @@ Quantity is not a contribution. Maintainers may close, without a detailed review
 - one whose author does not appear to understand it;
 - one that duplicates work already in progress.
 
-If you are new to the project, check the open issues and pull requests before starting, and keep one pull request open at a time until your first one is merged.
+Everyone who is not a maintainer fills in the pull request template and keeps at most three pull requests open at a time. A pull request that breaks either rule is closed automatically, with a comment that says what to do next; when you have too many open, the oldest stay open. Bot accounts, and contributors the maintainers list in [`.github/pr-intake-trusted.txt`](.github/pr-intake-trusted.txt), are not checked.
+
+If you are new to the project (fewer than three merged pull requests here), work from an issue a maintainer has assigned to you, and keep one pull request open at a time:
+
+- Find an issue that nobody else has claimed or opened a pull request for, and ask on it to take it. A maintainer assigns it to you, or says why not. Hold one assigned issue at a time; an assignment with no pull request after 14 days may be removed.
+- Link that issue from your pull request with `Fixes #N`, and fill in the pull request template.
+- A pull request that does not link an issue assigned to you, or that you open while another of yours is open, is closed automatically, with a comment that says what to do next. Nobody has reviewed it, and you are welcome to open it again once that is done.
+
+This is not meant to discourage contributions. Anyone can ask an AI tool to fix a bug, and so can a maintainer. What the project needs is people who are interested in darnit, understand what it is for, and take ownership of what they write: they can explain why it is right, answer review, and follow up when it breaks. Claiming an issue first is how you show that interest, and it lets a maintainer say whether the work is wanted, and how to approach it, before you spend time on it.
 
 ### Disclosure
 

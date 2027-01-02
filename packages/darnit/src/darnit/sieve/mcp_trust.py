@@ -208,10 +208,11 @@ def _extract_repo_ref(trusted_publisher: str) -> str | None:
     ``None`` and the caller reports the failure.
     """
     stripped = trusted_publisher.strip()
-    for prefix in ("https://github.com/", "http://github.com/"):
-        if stripped.startswith(prefix):
-            stripped = stripped[len(prefix) :]
-            break
+    prefix = "https://github.com/"
+    if stripped.startswith(prefix):
+        stripped = stripped[len(prefix) :]
+    elif "://" in stripped:
+        return None
     stripped = stripped.strip("/")
     parts = stripped.split("/", 1)
     if len(parts) == 2 and parts[0] and parts[1]:

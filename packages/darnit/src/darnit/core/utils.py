@@ -1,4 +1,4 @@
-"""Shared utility functions for the baseline MCP server."""
+"""Shared utility functions for the darnit compliance framework."""
 
 import functools
 import glob as glob_module
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from darnit.core.error_class import ErrorClass
+from darnit.core.executables import distrust_repository, program_argv
 from darnit.core.logging import get_logger
 from darnit.core.repo_files import open_in_repository, within_repository
 from darnit.trust.identity import IdentitySource, RepositoryIdentity, canonical_identity, spelled_identity
@@ -201,7 +202,13 @@ def gh_api_with_status(
         args.append("--paginate")
     args.append(endpoint)
     try:
-        result = subprocess.run(args, capture_output=True, text=True)
+        result = subprocess.run(
+            program_argv(args),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 
@@ -270,7 +277,14 @@ def gh_api_write(method: str, endpoint: str, payload: Mapping[str, Any] | list[A
         args += ["--input", "-"]
         stdin = json.dumps(payload)
     try:
-        result = subprocess.run(args, input=stdin, capture_output=True, text=True)
+        result = subprocess.run(
+            program_argv(args),
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
     except FileNotFoundError:
         return None, 0, _GH_CLI_MISSING_MESSAGE
 
@@ -364,13 +378,15 @@ def validate_local_path(
             )
         return abs_path, f"Path is not a git repository (no .git directory): {abs_path}"
 
+    distrust_repository(abs_path)
+
     # If local_path is "." and we have expected owner/repo, do extra validation
     if local_path == "." and expected_owner and expected_repo:
         dir_name = os.path.basename(abs_path)
         if dir_name.lower() != expected_repo.lower():
             try:
                 result = subprocess.run(
-                    ["git", "-C", abs_path, "remote", "get-url", "origin"],
+                    program_argv(["git", "-C", abs_path, "remote", "get-url", "origin"], abs_path),
                     capture_output=True, text=True, timeout=5
                 )
                 if result.returncode == 0:
@@ -432,7 +448,7 @@ def _get_remote_url(remote_name: str, cwd: str) -> str | None:
     """Get the URL of a named git remote."""
     try:
         result = subprocess.run(
-            ["git", "remote", "get-url", remote_name],
+            program_argv(["git", "remote", "get-url", remote_name], cwd),
             capture_output=True,
             text=True,
             cwd=cwd,
@@ -561,7 +577,7 @@ def detect_repo_from_git(
         "repo": final_repo,
         "url": metadata.get("url", ""),
         "is_private": metadata.get("is_private", False),
-        "default_branch": metadata.get("default_branch", "main"),
+        "default_branch": metadata.get("default_branch") or detect_default_branch(resolved_path),
         "resolved_path": resolved_path,
         "source": source or "fallback",
         "identity": identity,
@@ -573,10 +589,13 @@ def _gh_enrich(owner: str, repo: str, cwd: str) -> dict[str, Any]:
     """Fetch enriched metadata from gh CLI for a specific owner/repo."""
     try:
         result = subprocess.run(
-            [
-                "gh", "repo", "view", f"{owner}/{repo}",
-                "--json", "url,isPrivate,defaultBranchRef",
-            ],
+            program_argv(
+                [
+                    "gh", "repo", "view", f"{owner}/{repo}",
+                    "--json", "url,isPrivate,defaultBranchRef",
+                ],
+                cwd,
+            ),
             capture_output=True,
             text=True,
             cwd=cwd,
@@ -649,7 +668,7 @@ def get_git_commit(local_path: str) -> str | None:
     """Get the current git commit SHA."""
     try:
         result = subprocess.run(
-            ["git", "-C", local_path, "rev-parse", "HEAD"],
+            program_argv(["git", "-C", local_path, "rev-parse", "HEAD"], local_path),
             capture_output=True,
             text=True,
             timeout=10
@@ -664,10 +683,18 @@ def get_git_commit(local_path: str) -> str | None:
 
 
 def detect_default_branch(repo_path: str | Path) -> str:
-    """Read the full default branch name from origin/HEAD, falling back to main."""
+    """Read the full default branch name of origin, falling back to main.
+
+    ``refs/remotes/origin/HEAD`` is read first. ``git clone`` creates it, but a
+    checkout that only fetches one ref, as ``actions/checkout`` does, has no
+    such ref (#1274). The CI platform's default branch is then used, when the
+    CI run is for the repository the checkout's origin names. No git
+    transport is started in the checkout: its configuration could run
+    commands (#617). ``main`` is used only when neither answers.
+    """
     try:
         result = subprocess.run(
-            ["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
+            program_argv(["git", "symbolic-ref", "refs/remotes/origin/HEAD"], repo_path),
             capture_output=True,
             text=True,
             cwd=repo_path,
@@ -681,14 +708,36 @@ def detect_default_branch(repo_path: str | Path) -> str:
         prefix = "refs/remotes/origin/"
         if ref.startswith(prefix):
             return ref.removeprefix(prefix)
-    return "main"
+    return _ci_default_branch(repo_path) or "main"
+
+
+def _ci_default_branch(repo_path: str | Path) -> str | None:
+    """The default branch the CI platform reports, when the run is for this checkout's origin, or None.
+
+    GitHub Actions gives it in the event payload (``repository.default_branch``),
+    GitLab CI in ``CI_DEFAULT_BRANCH``; both are read by ``detect_ci_run``.
+    A CI job may audit a checkout of another repository, so the value is used
+    only when the run's repository is the one the checkout's origin names.
+    """
+    from darnit.trust.ci import detect_ci_run
+
+    run = detect_ci_run()
+    if run is None or not run.repository:
+        return None
+    branch = run.facts.get("default_branch")
+    if not isinstance(branch, str) or not branch:
+        return None
+    checkout = detect_checkout_identity(str(repo_path))
+    if checkout is None or checkout.canonical != run.repository:
+        return None
+    return branch
 
 
 def get_git_ref(local_path: str) -> str | None:
     """Get the current git branch/ref."""
     try:
         result = subprocess.run(
-            ["git", "-C", local_path, "rev-parse", "--abbrev-ref", "HEAD"],
+            program_argv(["git", "-C", local_path, "rev-parse", "--abbrev-ref", "HEAD"], local_path),
             capture_output=True,
             text=True,
             timeout=10
@@ -699,7 +748,7 @@ def get_git_ref(local_path: str) -> str | None:
                 return ref
         # Try to get tag
         result = subprocess.run(
-            ["git", "-C", local_path, "describe", "--tags", "--exact-match"],
+            program_argv(["git", "-C", local_path, "describe", "--tags", "--exact-match"], local_path),
             capture_output=True,
             text=True,
             timeout=10

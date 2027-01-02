@@ -41,8 +41,7 @@ class TestSkillsSpecCompliance:
         """The frontmatter 'name' field must match the directory name."""
         props = read_properties(_skill_path(skill_name))
         assert props.name == skill_name, (
-            f"Skill name mismatch: directory is '{skill_name}' "
-            f"but frontmatter name is '{props.name}'"
+            f"Skill name mismatch: directory is '{skill_name}' but frontmatter name is '{props.name}'"
         )
 
     @pytest.mark.parametrize("skill_name", EXPECTED_SKILLS)
@@ -59,7 +58,22 @@ class TestSkillsSpecCompliance:
         """SKILL.md should be under 500 lines per spec recommendation."""
         skill_md = _skill_path(skill_name) / "SKILL.md"
         line_count = len(skill_md.read_text().splitlines())
-        assert line_count <= 500, (
-            f"Skill '{skill_name}' SKILL.md is {line_count} lines "
-            f"(spec recommends under 500)"
-        )
+        assert line_count <= 500, f"Skill '{skill_name}' SKILL.md is {line_count} lines (spec recommends under 500)"
+
+
+@pytest.mark.parametrize(
+    ("skill_name", "required_tools"),
+    [
+        ("darnit-audit", ["audit_*"]),
+        ("darnit-comply", ["audit_*", "remediate_audit_findings"]),
+        ("darnit-data", ["get_pending_data"]),
+        ("darnit-remediate", ["remediate_audit_findings"]),
+    ],
+)
+def test_skills_document_mcp_fail_fast(skill_name: str, required_tools: list[str]) -> None:
+    """Every darnit skill must instruct agents to FAIL fast when its MCP tool is missing."""
+    content = (SKILLS_DIR / skill_name / "SKILL.md").read_text(encoding="utf-8")
+    assert "FAIL" in content
+    for tool in required_tools:
+        assert tool in content
+    assert "darnit install" in content

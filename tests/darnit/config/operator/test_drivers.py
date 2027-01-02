@@ -69,6 +69,41 @@ model = "claude-sonnet-5"
 
 
 @pytest.mark.unit
+def test_config_show_and_runtime_agree_on_braced_and_unbalanced_env_refs(tmp_path: Path, capsys, monkeypatch) -> None:
+    from darnit.config.framework_schema import StoresConfig
+
+    monkeypatch.setenv("SCANNER_TOKEN", "tok-123")
+    cfg = _write(
+        tmp_path / "op" / "config.toml",
+        """schema_version = 1
+
+[mcp_servers.scanner]
+command = ["scanner-mcp", "--stdio"]
+env = { PLAIN = "$SCANNER_TOKEN", BRACED = "${SCANNER_TOKEN}", UNCLOSED = "${SCANNER_TOKEN" }
+""",
+    )
+
+    assert cli_main(["config", "show", "--operator-config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert '"PLAIN": "$SCANNER_TOKEN"' in out
+    assert '"BRACED": "$SCANNER_TOKEN"' in out
+    assert '"UNCLOSED": "[redacted]"' in out
+
+    stores = StoresConfig.model_validate(
+        {
+            "attestation": {
+                "backend": "local",
+                "secret_access_key": "${SCANNER_TOKEN}",
+                "token": "$SCANNER_TOKEN",
+            }
+        }
+    )
+    assert stores.attestation is not None
+    assert stores.attestation.model_extra["secret_access_key"] == "tok-123"
+    assert stores.attestation.model_extra["token"] == "tok-123"
+
+
+@pytest.mark.unit
 def test_config_show_without_file_reports_builtin_defaults(capsys) -> None:
     assert cli_main(["config", "show"]) == 0
     out = capsys.readouterr().out
@@ -256,13 +291,14 @@ class TestHarnessLlmSettings:
 
     @pytest.mark.unit
     def test_invalid_base_url_is_a_setup_error(self, tmp_path: Path) -> None:
+        from darnit.config.operator.loader import OperatorConfigError
         from darnit.harness.driver import HarnessSetupError
 
-        run = self._run(
-            tmp_path,
-            'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "invalid-url"',
-        )
-        with pytest.raises(HarnessSetupError, match="must start with http:// or https://"):
+        with pytest.raises((HarnessSetupError, OperatorConfigError, ValueError), match="must start with http:// or https://"):
+            run = self._run(
+                tmp_path,
+                'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "invalid-url"',
+            )
             run._apply_operator_llm_settings()
 
     @pytest.mark.unit
@@ -301,11 +337,12 @@ class TestHarnessLlmSettings:
     def test_malformed_base_url_host_or_port_is_setup_error(
         self, tmp_path: Path, bad_url: str, expected_msg: str
     ) -> None:
+        from darnit.config.operator.loader import OperatorConfigError
         from darnit.harness.driver import HarnessSetupError
 
-        run = self._run(
-            tmp_path,
-            f'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "{bad_url}"',
-        )
-        with pytest.raises(HarnessSetupError, match=expected_msg):
+        with pytest.raises((HarnessSetupError, OperatorConfigError, ValueError), match=expected_msg):
+            run = self._run(
+                tmp_path,
+                f'provider = "openai"\nmodel = "qwen2.5-coder:1.5b"\nbase_url = "{bad_url}"',
+            )
             run._apply_operator_llm_settings()

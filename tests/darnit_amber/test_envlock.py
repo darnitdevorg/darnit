@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+
 import pytest
 from darnit_amber import environment
 from darnit_amber.utils import RunError
@@ -25,6 +27,28 @@ def test_a_lock_names_packages_and_keeps_only_unknown_files(tmp_path, monkeypatc
         ("pypi", "foo", "1.0"),
     ]
     assert list(lock["unresolved"]) == ["/usr/share/zoneinfo/UTC"]
+
+
+@pytest.mark.parametrize("filename", ["table.csv", "table,raw.csv", 'table"raw.csv'])
+def test_lock_resolves_package_files_from_csv_record(tmp_path, monkeypatch, filename):
+    monkeypatch.setattr(environment, "_dpkg_query", lambda *a: [])
+    site = tmp_path.resolve() / "site-packages"
+    info = site / "demo-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Name: demo\nVersion: 1.0\n", encoding="utf-8")
+    with (info / "RECORD").open("w", encoding="utf-8", newline="") as record:
+        writer = csv.writer(record)
+        writer.writerow([])  # Empty lines must not prevent resolving later entries.
+        writer.writerow([filename, "", ""])
+
+    path = str(site / filename)
+    trace = {"processes": [{"openedfiles": {path: {"sha256": "x"}}}]}
+    lock = environment.build_lock(trace, tmp_path / "checkout", set(), {})
+
+    assert [source for source in lock["sources"] if source["resolver"] == "pypi"] == [
+        {"resolver": "pypi", "name": "demo", "version": "1.0", "site": site.as_posix()}
+    ]
+    assert lock["unresolved"] == {}
 
 
 def test_a_dockerfile_installs_the_locked_versions():
@@ -93,3 +117,53 @@ def test_a_distribution_no_resolver_covers_is_refused(distribution):
     assert "FROM docker.io/library/ubuntu:24.04" in environment.dockerfile(
         _plain_lock(**{"os_release.id": "ubuntu", "os_release.version_id": "24.04"})
     )
+
+
+def test_traced_files_keeps_posix_paths_and_ignores_proc(tmp_path, monkeypatch):
+    monkeypatch.setattr(environment, "_dpkg_query", lambda *a: [])
+    checkout = tmp_path.resolve() / "checkout"
+    checkout.mkdir()
+    trace = {
+        "processes": [
+            {
+                "openedfiles": {
+                    "/proc/self/stat": {"sha256": "p"},
+                    "/usr/share/../share/zoneinfo/UTC": {"sha256": "u"},
+                    str(checkout / "sub/out.txt"): {"sha256": "c"},
+                }
+            }
+        ]
+    }
+    traced = environment.traced_files(trace, checkout)
+    assert "/usr/share/zoneinfo/UTC" in traced
+    assert "/proc/self/stat" in traced
+
+    lock = environment.build_lock(trace, checkout, set(), {})
+    assert list(lock["unresolved"]) == ["/usr/share/zoneinfo/UTC"]
+    assert lock["checkout"] == {"sub/out.txt": "c"}
+    assert environment.lock_matches_trace(lock, trace) == []
+
+
+def _lock_with_numpy(*versions):
+    sites = ("/venv/lib/python3.12/site-packages", "/usr/lib/python3/dist-packages")
+    return {
+        "sources": [
+            {"resolver": "pypi", "name": "numpy", "version": version, "site": site}
+            for version, site in zip(versions, sites, strict=False)
+        ]
+    }
+
+
+def test_diff_locks_compares_every_version_of_a_package_in_two_site_packages():
+    first = _lock_with_numpy("1.26.4", "2.0.0")
+
+    diff = environment.diff_locks(first, _lock_with_numpy("1.24.0", "2.0.0"))
+    assert diff["versions"] == {"pypi:numpy": ["1.26.4, 2.0.0", "1.24.0, 2.0.0"]}
+    assert diff["identical"] is False
+
+    assert environment.diff_locks(first, _lock_with_numpy("1.26.4", "2.0.0"))["identical"] is True
+
+
+def test_diff_locks_reports_one_version_and_a_missing_one_as_before():
+    diff = environment.diff_locks(_lock_with_numpy("1.26.4"), _lock_with_numpy(None))
+    assert diff["versions"] == {"pypi:numpy": ["1.26.4", None]}

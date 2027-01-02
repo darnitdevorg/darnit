@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,13 @@ import yaml
 from darnit.config.context_keys import value_digest
 from darnit.config.context_resolve import Standing, resolve_context
 from darnit.config.context_storage import framework_definitions
-from darnit.config.merger import _parse_framework_only
+from darnit.config.merger import _parse_framework_only, load_framework_config
 from darnit.core.composition import (
     CompositionDefinitionConflictError,
     CompositionError,
     resolve_composition,
 )
+from darnit.core.registry import get_plugin_registry
 from darnit.remediation.executor import RemediationExecutor
 
 
@@ -75,6 +77,17 @@ def plugins(tmp_path: Path) -> _Plugins:
     return _Plugins(tmp_path)
 
 
+@pytest.fixture
+def registered_plugins(plugins, monkeypatch):
+    """Use the production loader with the test plugins in place of installed ones."""
+
+    def lookup(slug):
+        return plugins.root / slug / f"{slug}.toml"
+
+    monkeypatch.setattr(get_plugin_registry(), "get_framework_path", lookup)
+    return plugins
+
+
 def _apply(framework, control_id: str, repo: Path) -> str | None:
     """Run the control's remediation as darnit does and return what it wrote."""
     repo.mkdir()
@@ -105,6 +118,54 @@ def test_source_file_template_is_read_from_the_source_folder(plugins, tmp_path):
     plugins.add("org", _compose("src"), files={"contact.md": b"unrelated file beside the composite"})
 
     assert _apply(plugins.resolve("org"), "SEC", tmp_path / "repo").startswith("from src file")
+
+
+@pytest.mark.unit
+def test_reload_picks_up_a_nested_control_edit_with_the_same_mtime(registered_plugins, tmp_path):
+    registered_plugins.add("leaf", _control("SEC"))
+    registered_plugins.add("mid", _compose("leaf"))
+    registered_plugins.add("top", _compose("mid"))
+    top = tmp_path / "top/top.toml"
+    leaf = tmp_path / "leaf/leaf.toml"
+    before = load_framework_config(top)
+    assert before.controls["SEC"].passes[0].files == ["SEC.md"]
+
+    stat = leaf.stat()
+    leaf.write_bytes(leaf.read_bytes().replace(b'files = ["SEC.md"]', b'files = ["DOC.md"]'))
+    os.utime(leaf, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    assert load_framework_config(top).controls["SEC"].passes[0].files == ["DOC.md"]
+    assert before.controls["SEC"].passes[0].files == ["SEC.md"]
+
+
+@pytest.mark.unit
+def test_reload_picks_up_a_source_template_edit_without_toml_changes(registered_plugins, tmp_path):
+    registered_plugins.add(
+        "src", '\n[templates.contact]\nfile = "contact.md"\n' + _control("SEC"), files={"contact.md": b"one"}
+    )
+    registered_plugins.add("org", _compose("src"))
+    org = tmp_path / "org/org.toml"
+    assert _apply(load_framework_config(org), "SEC", tmp_path / "first").startswith("one")
+
+    template = tmp_path / "src/contact.md"
+    stat = template.stat()
+    template.write_bytes(b"two")
+    os.utime(template, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+    assert _apply(load_framework_config(org), "SEC", tmp_path / "second").startswith("two")
+
+
+@pytest.mark.unit
+def test_reload_rejects_a_missing_source(registered_plugins, tmp_path):
+    registered_plugins.add("src", _control("SEC"))
+    registered_plugins.add("org", _compose("src"))
+    org = tmp_path / "org/org.toml"
+    assert "SEC" in load_framework_config(org).controls
+
+    (tmp_path / "src/src.toml").unlink()
+
+    with pytest.raises(FileNotFoundError, match=r"src\.toml"):
+        load_framework_config(org)
 
 
 @pytest.mark.unit

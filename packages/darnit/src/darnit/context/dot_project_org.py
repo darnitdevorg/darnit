@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 from darnit.context.dot_project import DotProjectReader, ProjectConfig
+from darnit.core.executables import program_argv
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ class OrgProjectResolver:
 
         try:
             result = subprocess.run(
-                ["gh", "auth", "status"],
+                program_argv(["gh", "auth", "status"]),
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -97,7 +98,7 @@ class OrgProjectResolver:
         """Check if {owner}/.project repo exists on GitHub."""
         try:
             result = subprocess.run(
-                ["gh", "api", f"/repos/{owner}/.project", "--silent"],
+                program_argv(["gh", "api", f"/repos/{owner}/.project", "--silent"]),
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -118,11 +119,13 @@ class OrgProjectResolver:
         """
         try:
             result = subprocess.run(
-                [
-                    "gh", "api",
-                    f"/repos/{owner}/.project/contents/{path}",
-                    "--jq", ".content",
-                ],
+                program_argv(
+                    [
+                        "gh", "api",
+                        f"/repos/{owner}/.project/contents/{path}",
+                        "--jq", ".content",
+                    ]
+                ),
                 capture_output=True,
                 text=True,
                 timeout=15,

@@ -93,7 +93,7 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 
 ### Functional Requirements
 
-- **FR-001**: `run` MUST record the repository and commit, the command, its exit code, the digests and copies of the `--results` files, and the environment lock, and MUST NOT record credentials in URLs.
+- **FR-001**: `run` MUST record the repository and commit (or archive artifact and `sha256` digest), the command, its exit code, the digests and copies of the `--results` files, and the environment lock, and MUST NOT record credentials in URLs.
 - **FR-002**: `verify` MUST pass only when the record agrees with Witness's attestation, the stored copies match their digests, and the signature verifies for the signer the verifier names. `verify` and `rerun` MUST refuse when the verifier names no signer; they MUST NOT fall back to the signer the run names or the bundle's `key.pub`.
 - **FR-003**: `rerun` MUST NOT run anything from a run that does not verify, nor run or build anything, in an image or on this machine, without consent.
 - **FR-004**: RE-02.03 MUST fail if a run of the audited commit does not verify, MUST pass only for a verified run that exited 0 by a trusted key or identity, and is inconclusive otherwise.
@@ -102,7 +102,7 @@ An operator who trusts the researcher's identity runs `darnit audit -f amber`.
 - **FR-007**: `dockerfile` MUST refuse a lock with a value outside its strict pattern, rather than escape it.
 - **FR-008**: Every signature `run` makes with a key MUST carry an RFC 3161 timestamp; the CLI MUST NOT offer to omit it.
 - **FR-009**: `dockerfile` MUST refuse a lock whose distribution is not one a resolver covers (Debian, Ubuntu).
-- **FR-010**: A run of a checkout without a remote MUST be named `local`, with no part of its path.
+- **FR-010**: A run of a checkout or local archive without a remote MUST be named `local`, with no part of its path.
 
 ### Key Entities
 

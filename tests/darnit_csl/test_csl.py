@@ -240,7 +240,7 @@ class TestReadmeLinksDetection:
 
     LINKS = "Scope: governance/02-scope.md\nNotices: governance/03-notices.md\n"
 
-    @pytest.mark.parametrize("name", ["README.txt", "README", "README.adoc"])
+    @pytest.mark.parametrize("name", ["README.txt", "README", "README.adoc", "Readme.md"])
     def test_readme_with_links_needs_judgment(self, tmp_path: Path, name: str) -> None:
         (tmp_path / name).write_text("Foo\n\n" + self.LINKS)
         assert _status("CSL-06.01", tmp_path) == "WARN"

@@ -388,11 +388,15 @@ def _inherit_definitions(
         log.info("The composite's own [%s] replaces the one from %s", name, source)
 
     for slug, source in sources:
+        source_dir = None
         for name, template in source.templates.items():
             if name in composite.templates:
                 replaced(f"templates.{name}", slug)
                 continue
-            template = _inline_template_file(slug, name, template, source)
+            if template.file and source._source_path is not None:
+                if source_dir is None:
+                    source_dir = Path(source._source_path).parent.resolve()
+                template = _inline_template_file(slug, name, template, source_dir)
             earlier = templates.get(name)
             differs = earlier is not None and (earlier.content, earlier.file) != (template.content, template.file)
             claim(f"templates.{name}", slug, differs)
@@ -415,19 +419,17 @@ def _inherit_definitions(
     return {**templates, **composite.templates}, {**composite.context.definitions, **keys}
 
 
-def _inline_template_file(slug: str, name: str, template: TemplateConfig, source: FrameworkConfig) -> TemplateConfig:
+def _inline_template_file(slug: str, name: str, template: TemplateConfig, source_dir: Path) -> TemplateConfig:
     """Read a source's ``file =`` template from the source's own folder.
 
     Downstream readers resolve ``file`` against the composite's folder, so
     the composite carries the content instead.
     """
-    if not template.file or source._source_path is None:
-        return template
+    from darnit.config.merger import _template_path
 
-    from darnit.config.merger import resolve_template_file
-
+    assert template.file
     try:
-        path = resolve_template_file(name, template.file, Path(source._source_path))
+        path = _template_path(name, template.file, source_dir, strict=True)
         content = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as err:
         raise CompositionError(
@@ -459,7 +461,7 @@ def _default_source_loader(slug: str) -> FrameworkConfig | None:
     path = registry.get_framework_path(slug)
     if path is None:
         return None
-    return _parse_framework_only(path)
+    return _parse_framework_only(path, use_cache=True)
 
 
 def _check_version_constraint(

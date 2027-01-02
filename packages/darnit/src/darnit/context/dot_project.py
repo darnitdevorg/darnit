@@ -66,7 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from darnit.core.repo_files import open_in_repository
+from darnit.core.repo_files import open_in_repository, resolve_in_repository
 
 if TYPE_CHECKING:
     from darnit.stores.protocols import ProjectStateStore
@@ -1004,28 +1004,35 @@ class DotProjectWriter:
         yaml.preserve_quotes = True
         yaml.indent(mapping=2, sequence=4, offset=2)
 
+        # Resolve the target inside the repository before reading or creating
+        # anything: a symlinked .project directory or file must not redirect a
+        # write outside the checkout.
+        target = Path(resolve_in_repository(self.repo_path, self.project_yaml))
+
         # Read existing content or create new
-        if self.project_yaml.exists():
-            with open(self.project_yaml, encoding="utf-8") as f:
+        if target.exists():
+            with open(target, encoding="utf-8") as f:
                 data = yaml.load(f)
             if data is None:
                 data = {}
         else:
             # Create directory and new file
-            self.project_dir.mkdir(parents=True, exist_ok=True)
+            target.parent.mkdir(parents=True, exist_ok=True)
             data = {"schema_version": DOT_PROJECT_SPEC_VERSION}
 
         # Apply updates recursively
         self._deep_update(data, updates)
 
         # Write back
-        with open(self.project_yaml, "w", encoding="utf-8") as f:
+        with open(target, "w", encoding="utf-8") as f:
             yaml.dump(data, f)
 
         logger.info("Updated .project/project.yaml")
 
     def _deep_update(self, target: dict, updates: dict) -> None:
         """Recursively update nested dictionaries."""
+        if not isinstance(target, dict):
+            raise ValueError("project.yaml must contain a mapping to update")
         for key, value in updates.items():
             if isinstance(value, dict) and isinstance(target.get(key), dict):
                 self._deep_update(target[key], value)

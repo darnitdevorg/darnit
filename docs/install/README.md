@@ -14,7 +14,7 @@ darnit ships through five channels. Pick the one that matches your situation; ea
 | Want to try an unreleased feature, contribute, or run a specific branch | **From source** (`uv tool install git+https://…`, or a clone) | [from-source.md](from-source.md) |
 | Building your own darnit-compatible compliance plugin | (not an install path — see [`docs/packaging-plugins.md`](../packaging-plugins.md)) | — |
 
-If you're not sure: **`uv tool install git+https://github.com/darnitdevorg/darnit`** puts `darnit` on PATH with every plugin ([from-source.md](from-source.md)), and **`uvx --from darnit-mcp darnit`** runs the PyPI release without installing it. The package is `darnit-mcp`; the command is `darnit`. `uv tool install darnit-mcp` and `pipx install darnit-mcp` need a release after 0.1.1, the first whose `darnit-mcp` declares the `darnit` command ([#621](https://github.com/darnitdevorg/darnit/issues/621)). The other channels exist because real-world environments have constraints (no Python, locked-down CI runners, brew-only macOS workflows, agent-first usage).
+If you're not sure: **`uv tool install git+https://github.com/darnitdevorg/darnit`** puts `darnit` on PATH with every plugin ([from-source.md](from-source.md)), and **`uvx --from darnit-mcp darnit`** runs the PyPI release without installing it. The package is `darnit-mcp`; the command is `darnit`. `uv tool install darnit-mcp` and `pipx install darnit-mcp` work from 0.2.0, the first release whose `darnit-mcp` declares the `darnit` command ([#621](https://github.com/darnitdevorg/darnit/issues/621)). The other channels exist because real-world environments have constraints (no Python, locked-down CI runners, brew-only macOS workflows, agent-first usage).
 
 ## Runtime prerequisites
 
@@ -28,7 +28,7 @@ The [container image](container.md) bundles Python, `git`, and `gh`. All other c
 
 ## What's the same across all channels
 
-- **One `darnit` command** on PATH after install. Use `darnit audit`, `darnit remediate`, `darnit list-controls`, etc.
+- **One `darnit` command** on PATH after install. Evaluate a project with `darnit serve` (MCP server with agent skills) or `darnit harness` (CI and fleets); `darnit audit` and `darnit run` are development/test tools whose output is not a compliance result.
 - **Same version, same artifact identity.** A release tag (`v0.1.0`) produces a Sigstore-signed PyPI wheel, a cosign-signed container image, four cosign-signed binaries, a Homebrew formula bump, and a Claude Code plugin zip — all derived from the same tagged commit. `darnit --version` reports the same string regardless of which channel installed it.
 - **Verifiable signing identity.** Every channel ships with a signature you can verify back to `darnitdevorg/darnit`'s `release.yml` workflow. The exact verification command differs per channel; each page has it.
 

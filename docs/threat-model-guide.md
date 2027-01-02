@@ -4,7 +4,7 @@ Darnit generates a multi-file threat model under `docs/threatmodel/` and reads r
 
 ## Output layout
 
-Running the `generate_threat_model` MCP tool (or the `generate_threat_model_handler` remediation) writes four kinds of output under `docs/threatmodel/`:
+Running the `generate_threat_model_handler` remediation, or the `generate_threat_model` MCP tool with `output_path` set to `docs/threatmodel/SUMMARY.md`, writes four kinds of output under `docs/threatmodel/`:
 
 ```text
 docs/threatmodel/
@@ -22,6 +22,8 @@ docs/threatmodel/
 - `data-flow.md` holds the generated data-flow diagram and asset inventory tables derived from discovered entry points and data stores.
 - `raw-findings.json` is the machine-readable export of every finding, including its `fingerprint`, `query_id`, file path, line range, severity, and confidence score.
 
+Without `output_path`, the MCP tool writes nothing and returns the report as text. An `output_path` that ends in `SUMMARY.md` or contains `threatmodel` gets this multi-file layout; any other path gets a single file.
+
 Commit both `docs/threatmodel/` and `.project/threatmodel/mitigations.yaml` to version control so threat model updates and mitigation decisions go through normal pull request review.
 
 ## Reviewing a generated report
@@ -34,7 +36,7 @@ Automated static analysis produces candidate findings that still need human judg
 4. Decide whether each instance is actually exploitable in your architecture, already mitigated by an allowlist or validator, accepted as a known risk, or a false positive.
 5. Record your decision in `.project/threatmodel/mitigations.yaml` and regenerate the report.
 
-If you are reviewing through an MCP client, `SUMMARY.md` includes a `<!-- darnit:verification-prompt-block -->` section describing the review checklist. Keep that marker block in place after reviewing so later checks can see the draft was reviewed.
+`SUMMARY.md` includes a `<!-- darnit:verification-prompt-block -->` section with the review checklist. The marker tells `OSPS-SA-03.02` that the file is a darnit-generated report, so its model check verifies the code-snippet findings. Without the marker, the file is judged as a hand-written threat model, on its coverage and specificity. The marker does not record that a review happened.
 
 ## Recording mitigation decisions
 
@@ -48,7 +50,7 @@ Internally, Darnit computes the fingerprint from three inputs:
 
 1. The rule's `query_id`
 2. The repository-relative file path
-3. The code snippet with leading whitespace stripped and blank lines removed
+3. The code snippet, with leading and trailing whitespace stripped from each line and blank lines removed
 
 ### Sidecar schema
 
@@ -86,8 +88,8 @@ If `.project/threatmodel/mitigations.yaml` does not exist yet, the generator tre
 
 When you regenerate the threat model after code changes:
 
-- **Decision preservation:** Every finding whose `fingerprint` matches an entry in `.project/threatmodel/mitigations.yaml` keeps its recorded `status` and `note`. Whitespace-only reformatting inside a snippet does not change its fingerprint.
-- **Stale detection:** Because fingerprints include the repository-relative file path and normalized snippet, renaming a file, moving code, or deleting the matched lines causes the old fingerprint to stop matching. On the next regeneration, Darnit marks that sidecar entry with `stale: true` and leaves it in the file.
+- **Decision preservation:** Every finding whose `fingerprint` matches an entry in `.project/threatmodel/mitigations.yaml` keeps its recorded `status` and `note`. Changing indentation, trailing spaces, or blank lines in a snippet does not change its fingerprint; any other whitespace change inside a line does.
+- **Stale detection:** Because fingerprints include the repository-relative file path and normalized snippet, renaming a file, moving code, or deleting the matched lines causes the old fingerprint to stop matching. On the next regeneration, Darnit marks that sidecar entry with `stale: true` and leaves it in the file. The flag is written by replacing `mitigations.yaml`, and darnit does not replace a file with uncommitted changes, so commit the sidecar before regenerating or the stale flags are not updated.
 - **Re-matching:** If a previously stale fingerprint appears again in a later scan, the generator clears `stale` back to `false`.
 - **No silent deletion:** The generator never deletes sidecar entries. Periodically inspect entries marked `stale: true` and remove or re-record them against the new fingerprints after deliberate refactors.
 - **Idempotence:** Re-running generation with the same source tree and sidecar produces consistent output and preserves existing entry order in `mitigations.yaml`.
@@ -120,6 +122,6 @@ security:
 If your repository already has a legacy `THREAT_MODEL.md` at the root or under `docs/THREAT_MODEL.md`:
 
 1. Generating the multi-file layout writes to `docs/threatmodel/` and leaves the existing file untouched.
-2. The generator logs a warning noting the legacy file so you can migrate any manual notes into `.project/threatmodel/mitigations.yaml` or `docs/threatmodel/SUMMARY.md`.
+2. For a `THREAT_MODEL.md` at the repository root, the generator logs a warning noting the legacy file so you can migrate any manual notes into `.project/threatmodel/mitigations.yaml` or `docs/threatmodel/SUMMARY.md`.
 3. `OSPS-SA-03.02` recognizes both layouts, so you can delete the old single-file `THREAT_MODEL.md` once the new layout is reviewed and committed, and update `security.threat_model.path` in `.project/project.yaml` if set.
 

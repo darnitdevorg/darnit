@@ -10,6 +10,8 @@ import re
 import subprocess
 from dataclasses import dataclass
 
+from darnit.core.executables import program_argv
+
 from ..discovery_models import CandidateFinding
 from ..models import StrideCategory
 
@@ -109,8 +111,8 @@ def query_id_to_slug(query_id: str) -> str:
 def _remote_owner_repo(repo_path: str) -> tuple[str | None, str | None]:
     for remote in ("origin", "upstream"):
         try:
-            proc = subprocess.run(  # noqa: S603,S607
-                ["git", "-C", repo_path, "remote", "get-url", remote],
+            proc = subprocess.run(  # noqa: S603
+                program_argv(["git", "-C", repo_path, "remote", "get-url", remote], repo_path),
                 capture_output=True,
                 text=True,
                 timeout=5,

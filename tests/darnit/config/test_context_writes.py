@@ -46,6 +46,9 @@ def _definitions() -> dict[str, ContextDefinition]:
         "ci_provider": ContextDefinition(
             type=ContextType.ENUM, prompt="?", auto_detect=True, values=["github", "gitlab", "other"]
         ),
+        "github_owner_type": ContextDefinition(
+            type=ContextType.ENUM, prompt="?", auto_detect=True, values=["User", "Organization"]
+        ),
         "required_status_checks": ContextDefinition(type=ContextType.LIST, prompt="?", auto_detect=True),
     }
 
@@ -212,6 +215,12 @@ class TestRecordInRepository:
         assert _darnit(repo)["context"] == {"ci_provider": "github"}
         assert "ci_provider" in _darnit(repo)["confirmations"]
 
+    def test_confirms_a_mixed_case_enum_in_its_declared_spelling(self, repo: Path) -> None:
+        result = _confirm(repo, "github_owner_type", "Organization")
+
+        assert result.outcome == "confirmed"
+        assert _darnit(repo)["context"]["github_owner_type"] == "Organization"
+
     def test_never_writes_the_project_file(self, repo: Path) -> None:
         project = _write(repo, "project.yaml", "# mine\nname: p\nsecurity:\n  contact: old@p.example.net\n")
         before = project.read_bytes()
@@ -324,6 +333,19 @@ class TestRefusals:
         assert result.outcome == "confirmed"
         assert _darnit(repo)["context"]["required_status_checks"] == checks
 
+    @pytest.mark.parametrize("bad_confirmations", ["none", ["maintainers"], 123])
+    def test_non_mapping_confirmations_section_does_not_crash_confirm(
+        self, repo: Path, bad_confirmations: Any
+    ) -> None:
+        _write(repo, "darnit.yaml", yaml.safe_dump({"confirmations": bad_confirmations}))
+
+        result = _confirm(repo, "maintainers", ["@alice"])
+
+        assert result.outcome == "confirmed"
+        data = _darnit(repo)
+        assert data["context"]["maintainers"] == ["@alice"]
+        assert data["confirmations"]["maintainers"]["value_digest"] == value_digest("maintainers", ["@alice"])
+
 
 @pytest.mark.unit
 class TestRecordOperatorSide:
@@ -375,3 +397,14 @@ class TestDeleteStoredValue:
         assert result.file == ".project/project.yaml"
         assert result.reason == "security.contact"
         assert project.read_bytes() == before
+
+    @pytest.mark.parametrize("bad_confirmations", ["maintainers", ["maintainers"], 123])
+    def test_non_mapping_confirmations_section_does_not_crash_delete(
+        self, repo: Path, bad_confirmations: Any
+    ) -> None:
+        _write(repo, "darnit.yaml", yaml.safe_dump({"confirmations": bad_confirmations}))
+
+        result = delete_stored_value(str(repo), "maintainers")
+
+        assert result.outcome == "refused"
+        assert result.reason == "no stored value"

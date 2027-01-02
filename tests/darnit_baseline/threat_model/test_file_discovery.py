@@ -75,6 +75,25 @@ def test_gitignore_dirs_excluded(tmp_path: Path) -> None:
     assert stats.in_scope_files == 1
 
 
+def test_anchored_gitignore_entry_excludes_only_the_root_directory(tmp_path: Path) -> None:
+    """A leading slash anchors the entry to the root, as in git.
+
+    Go projects often ignore their built binary this way, such as ``/gh`` in cli/cli,
+    while ``cmd/gh/`` holds the source of that binary and must still be scanned.
+    """
+    _write(tmp_path / ".gitignore", "/gh\n/out/\n")
+    _write(tmp_path / "gh/generated.py", "x = 1\n")
+    _write(tmp_path / "cmd/gh/main.go", "package main\n")
+    _write(tmp_path / "internal/gh/client.py", "x = 2\n")
+
+    files, stats = walk_repo(tmp_path)
+    relpaths = {f.relpath for f in files}
+
+    assert relpaths == {"cmd/gh/main.go", "internal/gh/client.py"}
+    assert stats.excluded_dir_count == 1
+    assert _parse_gitignore_dirs(tmp_path / ".gitignore") == {"/gh", "/out"}
+
+
 def test_gitignore_wildcards_ignored_in_v1(tmp_path: Path) -> None:
     """V1 only honors bare directory names; wildcards are not parsed."""
     _write(tmp_path / ".gitignore", "*.pyc\n!keep/\nsub/*/tmp\n")
@@ -173,6 +192,25 @@ def test_relpath_is_repo_relative(tmp_path: Path) -> None:
     assert files[0].path.is_absolute()
     assert files[0].language == "python"
     assert isinstance(files[0], ScannedFile)
+
+
+def test_overlay_counts_newly_created_excluded_dirs_without_double_counting(tmp_path: Path) -> None:
+    """Preview overlay introducing an extra-excluded dir matches post-apply scan stats."""
+    root = tmp_path / "root"
+    overlay = tmp_path / "overlay"
+    for base in (root, overlay):
+        _write(base / "src/app.py", "pass\n")
+        _write(base / "node_modules/pkg/index.js", "pass\n")
+    _write(root / ".git/HEAD", "ref: refs/heads/main\n")
+    _write(overlay / "docs/TESTING.md", "# testing\n")
+
+    _, preview_stats = walk_repo(root, extra_excludes=("docs", "examples"), overlay_root=overlay)
+
+    _write(root / "docs/TESTING.md", "# testing\n")
+    _, apply_stats = walk_repo(root, extra_excludes=("docs", "examples"))
+
+    assert preview_stats == apply_stats
+    assert preview_stats.excluded_dir_count == 3  # .git, node_modules, docs
 
 
 class TestFileSizeCap:

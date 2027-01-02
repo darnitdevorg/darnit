@@ -128,6 +128,7 @@ help_md = """Create a LICENSE file in the project root. Choose an appropriate op
 [[controls."HYG-02".passes]]
 handler = "file_exists"
 files = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"]
+existence = true
 
 [[controls."HYG-02".passes]]
 handler = "manual"

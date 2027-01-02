@@ -66,6 +66,9 @@ def _make_ctx(local_path: Path, control_id: str) -> CheckContext:
         "copying",
         "copying.md",
         "copying.txt",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+        "MIT-LICENSE",
     ],
 )
 def test_license_filename_variants_found(
@@ -73,7 +76,7 @@ def test_license_filename_variants_found(
     control_id: str,
     filename: str,
 ) -> None:
-    """Both controls accept US and British spellings, lowercase names, and common suffixes.
+    """Both controls accept US and British spellings, lowercase names, common suffixes, and `LICENSE-MIT`-style names.
 
     Feature 041: finding the file is evidence; whether it concludes PASS
     depends on the control's step declarations, so this asserts discovery

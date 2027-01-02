@@ -41,11 +41,11 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from darnit.core.executables import program_argv
 from darnit.core.logging import get_logger
 from darnit.sieve.models import CheckResult
 
@@ -82,20 +82,23 @@ _UNSET = object()
 
 
 def _get_cache_dir(local_path: str) -> Path:
-    """Return the per-repo cache directory under the system temp dir.
+    """Return the per-repo cache directory under the user's private cache root.
 
     Used by:
     * the backward-compat default-store construction in the three public
       wrapper functions when the caller does NOT pass ``store``, and
-    * existing tests at ``tests/darnit/core/test_audit_cache.py`` that
-      compose the expected on-disk path via this helper.
+    * tests that compose the expected on-disk path via this helper.
 
     Uses a short SHA-256 hash of the repo's resolved absolute path so
-    each repository gets an isolated cache directory.
+    each repository gets an isolated cache directory under
+    :func:`~darnit.stores.defaults.platform_paths.user_cache_root` rather
+    than a shared system temp directory.
     """
+    from darnit.stores.defaults.platform_paths import user_cache_root
+
     resolved = str(Path(local_path).resolve())
     repo_hash = hashlib.sha256(resolved.encode()).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / "darnit" / repo_hash
+    return user_cache_root() / "audit-cache" / repo_hash
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +110,7 @@ def _get_head_commit(local_path: str) -> str | None:
     """Return the current HEAD commit hash, or None if not a git repo."""
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            program_argv(["git", "rev-parse", "HEAD"], local_path),
             cwd=local_path,
             capture_output=True,
             text=True,
@@ -120,11 +123,11 @@ def _get_head_commit(local_path: str) -> str | None:
     return None
 
 
-def _is_working_tree_dirty(local_path: str) -> bool:
-    """Return True if the working tree has uncommitted changes."""
+def _is_working_tree_dirty(local_path: str) -> bool | None:
+    """Return the dirty state, or None when Git cannot determine it."""
     try:
         result = subprocess.run(
-            ["git", "status", "--porcelain"],
+            program_argv(["git", "status", "--porcelain"], local_path),
             cwd=local_path,
             capture_output=True,
             text=True,
@@ -134,8 +137,8 @@ def _is_working_tree_dirty(local_path: str) -> bool:
             return len(result.stdout.strip()) > 0
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         pass
-    # If we can't determine dirty state, assume dirty (conservative).
-    return True
+    # Unknown must not match a previously dirty checkout and allow a cache hit.
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +195,8 @@ def write_audit_cache(
     level, framework, target, results, summary) and hands it to
     ``store.write(cache_key, envelope)``. Failures are logged at warning
     level and swallowed -- per feature 035 FR-007, cache-write failure
-    MUST NOT propagate to the audit's exit code.
+    MUST NOT propagate to the audit's exit code. An unknown working-tree
+    state is recorded as None, making the entry unusable on subsequent reads.
 
     Args:
         local_path: Path to the repository root (used for git
@@ -318,7 +322,11 @@ def read_audit_cache(
     if isinstance(timestamp_str, str):
         try:
             cached_time = datetime.fromisoformat(timestamp_str)
-            if (datetime.now(UTC) - cached_time).total_seconds() > ttl_seconds:
+            age_seconds = (datetime.now(UTC) - cached_time).total_seconds()
+            if age_seconds < 0:
+                logger.debug("Audit cache timestamp is in the future")
+                return None
+            if age_seconds > ttl_seconds:
                 logger.debug("Audit cache expired per TTL (%s seconds)", ttl_seconds)
                 return None
         except (ValueError, TypeError):
@@ -345,8 +353,11 @@ def read_audit_cache(
         return None
 
     # Staleness: dirty state
-    cached_dirty = data.get("commit_dirty", False)
+    cached_dirty = data.get("commit_dirty")
     current_dirty = _is_working_tree_dirty(local_path)
+    if not isinstance(cached_dirty, bool) or current_dirty is None:
+        logger.debug("Audit cache working-tree state is unknown")
+        return None
     if cached_dirty != current_dirty:
         logger.debug(
             "Audit cache stale: dirty %s != current %s",

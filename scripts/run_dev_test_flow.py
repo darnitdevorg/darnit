@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -148,6 +149,11 @@ def evaluate_project_results(
     """Evaluate audit results against expected verdicts for the project."""
     summary = audit_data.get("summary", {})
     results = audit_data.get("results") or audit_data.get("controls") or []
+    if "controls" in audit_data and "pending" not in summary:
+        # HarnessSummary combines WARN and PENDING, but the controls retain their statuses.
+        statuses = Counter(r.get("status") for r in results if isinstance(r, dict))
+        summary = {**summary, "warn": statuses["WARN"], "pending": statuses["PENDING"]}
+
     by_id = {r.get("id"): r for r in results if isinstance(r, dict) and r.get("id")}
 
     notes: list[str] = []

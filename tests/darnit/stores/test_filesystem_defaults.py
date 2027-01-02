@@ -88,9 +88,11 @@ class TestFilesystemAuditCacheStore:
 
     def test_write_swallows_backend_failure(self, tmp_path: Path, monkeypatch):
         store = FilesystemAuditCacheStore(tmp_path)
+
         # Make mkdir fail. FR-011: AuditCacheStore write MUST NOT raise.
         def _boom(*a, **kw):
             raise OSError("nope")
+
         monkeypatch.setattr(Path, "mkdir", _boom)
         store.write("k", {"x": 1})  # would raise if implementation broken
 
@@ -100,10 +102,64 @@ class TestFilesystemAuditCacheStore:
         store = FilesystemAuditCacheStore(tmp_path)
         assert store.read("k") is None
 
+    def test_read_swallows_non_utf8_corruption(self, tmp_path: Path):
+        target = tmp_path / "k.json"
+        target.write_bytes(b"\xff\xfe")
+        store = FilesystemAuditCacheStore(tmp_path)
+        assert store.read("k") is None
+
     def test_close_idempotent(self, tmp_path: Path):
         store = FilesystemAuditCacheStore(tmp_path)
         store.close()
         store.close()
+
+    def test_write_and_read_refuse_symlinked_dir_on_posix(self, tmp_path: Path, monkeypatch):
+        from darnit.stores.defaults import cache as cache_mod
+
+        cache_dir = tmp_path / "cache"
+        cache_dir.mkdir()
+        store = FilesystemAuditCacheStore(cache_dir)
+        monkeypatch.setattr(cache_mod, "_is_posix", lambda: True)
+        monkeypatch.setattr(Path, "is_symlink", lambda self: self == cache_dir)
+
+        store.write("k1", {"a": 1})
+        assert not (cache_dir / "k1.json").exists()
+
+        (cache_dir / "k1.json").write_text('{"a": 1}', encoding="utf-8")
+        assert store.read("k1") is None
+
+    def test_write_and_read_refuse_foreign_owner_on_posix(self, tmp_path: Path, monkeypatch):
+        import os
+        from types import SimpleNamespace
+
+        from darnit.stores.defaults import cache as cache_mod
+
+        cache_dir = tmp_path / "cache"
+        cache_dir.mkdir()
+        store = FilesystemAuditCacheStore(cache_dir)
+        monkeypatch.setattr(cache_mod, "_is_posix", lambda: True)
+        monkeypatch.setattr(os, "getuid", lambda: 1000, raising=False)
+        monkeypatch.setattr(Path, "lstat", lambda self: SimpleNamespace(st_uid=9999, st_mode=0o700))
+
+        store.write("k1", {"a": 1})
+        assert not (cache_dir / "k1.json").exists()
+
+        (cache_dir / "k1.json").write_text('{"a": 1}', encoding="utf-8")
+        assert store.read("k1") is None
+
+    def test_write_sets_private_permissions_on_posix(self, tmp_path: Path):
+        import os
+        import stat
+
+        import pytest
+
+        if os.name == "nt":
+            pytest.skip("POSIX file permissions are not enforced on Windows")
+        cache_dir = tmp_path / "private_cache"
+        store = FilesystemAuditCacheStore(cache_dir)
+        store.write("k1", {"a": 1})
+        assert stat.S_IMODE(cache_dir.stat().st_mode) == 0o700
+        assert stat.S_IMODE((cache_dir / "k1.json").stat().st_mode) == 0o600
 
 
 # ---------------------------------------------------------------------------

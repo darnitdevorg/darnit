@@ -76,6 +76,8 @@ jobs:
             uv build --package "$pkg" --out-dir "dist/$pkg"
             echo "::endgroup::"
           done < packaging/pypi/public-packages.txt
+          # Pin the image's PyPI dependencies to uv.lock; see packaging/container/Dockerfile.
+          uv export --frozen --no-dev --no-hashes --no-emit-workspace -o dist/constraints.txt
           version=$(awk -F'"' '/^version[[:space:]]*=/{print $2; exit}' pyproject.toml)
           if [ -z "$version" ]; then
             echo "::error::Could not read the version from pyproject.toml"

@@ -163,6 +163,7 @@ def create_server(
     config_path = Path(config_path)
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found: {config_path}")
+    config_path = config_path.resolve()
 
     # Load TOML config
     with open(config_path, "rb") as f:
@@ -188,7 +189,7 @@ def create_server(
     registered_count = 0
     for name, spec in registry.tools.items():
         try:
-            handler = registry.load_handler(spec, framework_name=framework_name)
+            handler = registry.load_handler(spec, framework_name=framework_name, framework_path=config_path)
             # Inject TOML config into handler if parameters are defined
             if spec.parameters:
                 handler = _bind_tool_config(handler, spec.parameters)
@@ -221,7 +222,7 @@ def create_server(
     # confirm_project_data gets the framework-neutral one for its context keys.
     from darnit.server.tools.project_data import register_confirmation_tool
 
-    register_confirmation_tool(server, framework_name, registry.tools)
+    register_confirmation_tool(server, framework_name, registry.tools, framework_path=config_path)
 
     logger.info(
         f"Created MCP server '{server_name}' with {registered_count} tools"

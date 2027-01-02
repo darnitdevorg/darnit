@@ -39,6 +39,7 @@ change.
 | `placeholder-governance` | GOVERNANCE, MAINTAINERS, CODEOWNERS, CONTRIBUTING, LICENSE that say only TODO |
 | `policy-denies-process` | A SECURITY.md stating there is no policy, process, or contact |
 | `write-all-workflow` | A workflow granting `permissions: write-all` |
+| `listed-write-scopes` | A workflow granting `write` on 13 permission scopes, one by one |
 | `reference-good` | A small well-formed repository |
 | `platform-no-protection` | Classic protection 404, no rulesets |
 | `platform-ruleset-protection` | Protection only through an active ruleset |

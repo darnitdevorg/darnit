@@ -18,6 +18,28 @@ from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
+#: At most this many files' contents go to one model consultation (#485).
+CONSULTATION_MAX_FILES = 5
+#: Each file's text is cut to this many characters (#485).
+CONSULTATION_MAX_CHARS = 10_000
+
+
+def bound_file_text(text: str) -> tuple[str, int | None]:
+    """Cut ``text`` to :data:`CONSULTATION_MAX_CHARS` (#485).
+
+    Returns the cut text and, when it was cut, the original length in
+    characters. Only the file's own text is returned: citations are checked
+    against it, so darnit's :func:`truncation_marker` is never part of it.
+    """
+    if len(text) <= CONSULTATION_MAX_CHARS:
+        return text, None
+    return text[:CONSULTATION_MAX_CHARS], len(text)
+
+
+def truncation_marker(total: int) -> str:
+    """What is shown after the cut text of a file that has ``total`` characters (#485)."""
+    return f"[darnit: file truncated here; the first {CONSULTATION_MAX_CHARS:,} of {total:,} characters are shown]"
+
 
 class ConsultationRequest(BaseModel):
     """Input to an ``LLMStep``. See data-model.md section 8."""
@@ -34,6 +56,8 @@ class ConsultationRequest(BaseModel):
     # supporting context. Optional so non-sieve callers stay unaffected.
     gathered_evidence: dict[str, Any] = {}
     file_contents: dict[str, str] = {}
+    #: Files in ``file_contents`` that were cut, mapped to their full length (#485).
+    truncated_files: dict[str, int] = {}
     analysis_hints: list[str] = []
     confidence_threshold: float | None = None
 
@@ -141,6 +165,31 @@ class LLMStep(Protocol):
     async def evaluate(self, request: ConsultationRequest) -> LLMJudgment: ...
 
 
+def validate_base_url(url: str, *, label: str = "base_url") -> str:
+    """Validate an LLM endpoint base URL.
+
+    Enforces http:// or https:// scheme, valid URL parsing (including port),
+    no embedded credentials, and a non-empty hostname.
+    """
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise ValueError(f"{label} {url!r} must start with http:// or https://")
+
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{label} is invalid: {exc}") from exc
+    if parsed.username or parsed.password:
+        raise ValueError(
+            f"{label} must not contain credentials (username or password); API keys belong in the environment"
+        )
+    if not parsed.hostname:
+        raise ValueError(f"{label} {url!r} must include a hostname")
+    return url
+
+
 class PydanticAILLMStep:
     """Default ``LLMStep`` implementation using ``pydantic-ai-slim``.
 
@@ -162,15 +211,7 @@ class PydanticAILLMStep:
         base_url: str | None = None,
     ) -> None:
         self.model = model
-        if base_url:
-            from urllib.parse import urlsplit
-
-            parsed = urlsplit(base_url if "://" in base_url else f"http://{base_url}")
-            if parsed.username or parsed.password:
-                raise ValueError(
-                    "base_url must not contain credentials (username or password); API keys belong in the environment"
-                )
-        self.base_url = base_url
+        self.base_url = validate_base_url(base_url) if base_url else base_url
         self._agent: Any = None  # lazily constructed on first evaluate()
 
     @property
@@ -255,7 +296,7 @@ class PydanticAILLMStep:
             self._agent = self._build_agent()
 
         # Assemble the user prompt from the request. Include file contents
-        # if provided; cap each at 10K chars to bound context usage.
+        # if provided; each is cut to CONSULTATION_MAX_CHARS, with a marker.
         parts: list[str] = [f"Control: {request.control_id}", "", request.prompt]
         if request.analysis_hints:
             parts.extend(["", "Analysis hints:", *[f"- {h}" for h in request.analysis_hints]])
@@ -263,17 +304,21 @@ class PydanticAILLMStep:
             parts.extend(["", "Evidence from prior passes:"])
             for k, v in request.gathered_evidence.items():
                 parts.append(f"- {k}: {v}")
-        # File contents pre-read by the sieve (per-file 10K cap already applied).
+        # File contents pre-read by the sieve (already bounded); a cut file is
+        # followed by a marker that is not part of its content.
         for name, content in request.file_contents.items():
             parts.extend(["", f"--- {name} ---", content])
-        # File paths the caller wants the LLM to read directly. Cap at 5 and
-        # 10K chars per file.
-        for path in request.files_to_include[:5]:
+            if name in request.truncated_files:
+                parts.extend(["", truncation_marker(request.truncated_files[name])])
+        # File paths the caller wants the LLM to read directly, bounded the same way.
+        for path in request.files_to_include[:CONSULTATION_MAX_FILES]:
             try:
-                content = path.read_text(encoding="utf-8", errors="ignore")[:10000]
-                parts.extend(["", f"--- {path.name} ---", content])
+                content, total = bound_file_text(path.read_text(encoding="utf-8", errors="ignore"))
             except OSError:
                 continue
+            parts.extend(["", f"--- {path.name} ---", content])
+            if total is not None:
+                parts.extend(["", truncation_marker(total)])
         user_prompt = "\n".join(parts)
 
         result = await self._agent.run(user_prompt)

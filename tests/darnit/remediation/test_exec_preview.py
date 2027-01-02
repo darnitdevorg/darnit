@@ -412,6 +412,57 @@ class TestFailedApplyIsNotRecorded:
         assert _committed(repo) == ["CONTRIBUTING.md"]
         assert (repo / "SECURITY.md").read_text(encoding="utf-8") == "# Half\n"
 
+    def test_deleting_a_file_recorded_earlier_in_the_run_does_not_block_the_commit(self, repo: Path) -> None:
+        deletes = _step("from pathlib import Path\nPath('SECURITY.md').unlink()\n")
+        config = RemediationConfig(safe=False, handlers=[deletes])
+        preview = _executor(repo).execute("T-EXEC", config, dry_run=True)
+        run_id = manifest.new_run_id()
+        executor = _executor(repo, run_id=run_id, approvals=[item.digest for item in preview.plan])
+        documents = RemediationConfig(
+            handlers=[SECURITY, HandlerInvocation(handler="file_create", path="CONTRIBUTING.md", content="# C\n")]
+        )
+        assert executor.execute("T-DOC", documents, dry_run=False).changed
+
+        result = executor.execute("T-EXEC", config, dry_run=False)
+
+        assert result.success is False and result.changed is False
+        [entry] = result.details["handlers"]
+        assert entry["status"] == "error"
+        assert entry["removed_from_run"] == ["SECURITY.md"]
+        assert "removed from the run" in entry["message"]
+        run = manifest.load_run(REPOSITORY, run_id, checkout=repo)
+        assert run is not None and [f.path for f in run.files] == ["CONTRIBUTING.md"]
+
+        commit = _commit_run(repo, run_id)
+
+        assert commit.startswith("Changes committed successfully"), commit
+        assert _committed(repo) == ["CONTRIBUTING.md"]
+
+    def test_binary_overwrite_of_a_file_recorded_earlier_removes_it_from_the_manifest(self, repo: Path) -> None:
+        binary = _step("from pathlib import Path\nPath('SECURITY.md').write_bytes(b'\\x00\\x01\\xff')\n")
+        config = RemediationConfig(safe=False, handlers=[binary])
+        preview = _executor(repo).execute("T-EXEC", config, dry_run=True)
+        run_id = manifest.new_run_id()
+        executor = _executor(repo, run_id=run_id, approvals=[item.digest for item in preview.plan])
+        documents = RemediationConfig(
+            handlers=[SECURITY, HandlerInvocation(handler="file_create", path="CONTRIBUTING.md", content="# C\n")]
+        )
+        assert executor.execute("T-DOC", documents, dry_run=False).changed
+
+        result = executor.execute("T-EXEC", config, dry_run=False)
+
+        assert result.success is False and result.changed is False
+        [entry] = result.details["handlers"]
+        assert entry["status"] == "error"
+        assert entry["removed_from_run"] == ["SECURITY.md"]
+        run = manifest.load_run(REPOSITORY, run_id, checkout=repo)
+        assert run is not None and [f.path for f in run.files] == ["CONTRIBUTING.md"]
+
+        commit = _commit_run(repo, run_id)
+
+        assert commit.startswith("Changes committed successfully"), commit
+        assert _committed(repo) == ["CONTRIBUTING.md"]
+
 
 @pytest.mark.unit
 class TestNotPreviewable:
