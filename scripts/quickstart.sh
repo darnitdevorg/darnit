@@ -89,7 +89,7 @@ main() {
       --all-levels) ALL_LEVELS=1 ;;
       --no-mcp) WANT_MCP=0 ;;
       --dir)
-        if [ $# -lt 2 ]; then die "--dir needs a path"; fi
+        if [ $# -lt 2 ] || [ -z "$2" ]; then die "--dir needs a path"; fi
         DARNIT_HOME="$2"
         shift
         ;;
@@ -111,6 +111,18 @@ main() {
   # directory, so a single PATH entry covers it. The uv installer and `uv tool
   # install` would otherwise follow XDG_BIN_HOME / XDG_DATA_HOME on their own.
   local bindir="${XDG_BIN_HOME:-$HOME/.local/bin}"
+  case "$bindir" in
+    /*) ;;
+    .) bindir="$(pwd -P)" ;;
+    *) bindir="$(pwd -P)/${bindir#./}" ;;
+  esac
+  if [ -d "$bindir" ]; then
+    bindir="$(CDPATH='' cd -- "$bindir" && pwd -P)" || die "could not resolve bin directory: $bindir"
+  else
+    while [ "$bindir" != "/" ] && [ "${bindir%/}" != "$bindir" ]; do
+      bindir="${bindir%/}"
+    done
+  fi
   export UV_INSTALL_DIR="$bindir" UV_TOOL_BIN_DIR="$bindir"
   # On PATH for the rest of this script whatever is already installed: `uv tool install zizmor`
   # puts zizmor in $bindir even when uv itself came from elsewhere (Homebrew's uv with
@@ -140,7 +152,7 @@ main() {
   # 2. Locate or clone the darnit source
   local src="" self="${BASH_SOURCE[0]:-}" cand=""
   if [ -n "$self" ] && [ -f "$self" ]; then
-    cand="$(cd "$(dirname "$self")/.." && pwd)"
+    cand="$(CDPATH='' cd -- "$(dirname -- "$self")/.." && pwd -P)" || die "could not resolve checkout directory"
     if [ -d "$cand/packages/darnit" ]; then
       src="$cand"
     fi
@@ -150,9 +162,9 @@ main() {
       info "Using the existing darnit checkout at $DARNIT_HOME"
     else
       info "Cloning darnit into $DARNIT_HOME"
-      git clone --depth 1 "$REPO_URL" "$DARNIT_HOME"
+      git clone --depth 1 -- "$REPO_URL" "$DARNIT_HOME"
     fi
-    src="$DARNIT_HOME"
+    src="$(CDPATH='' cd -- "$DARNIT_HOME" && pwd -P)" || die "could not resolve directory: $DARNIT_HOME"
   fi
 
   # 3. Install from the lockfile, so users get the tested dependency versions
@@ -168,13 +180,40 @@ main() {
   info "Installed $("$darnit" --version 2>&1 | tail -1)"
 
   # Put darnit on PATH, without replacing anything that is not this link
-  local link="$bindir/darnit"
+  local link="$bindir/darnit" created_link=0
   if [ ! -e "$link" ] && [ ! -L "$link" ]; then
-    mkdir -p "$bindir"
-    ln -s "$darnit" "$link"
+    mkdir -p -- "$bindir"
+    bindir="$(CDPATH='' cd -- "$bindir" && pwd -P)" || die "could not resolve bin directory: $bindir"
+    link="$bindir/darnit"
+    ln -s -- "$darnit" "$link"
+    created_link=1
   fi
-  if [ "$(readlink "$link" 2>/dev/null || true)" != "$darnit" ]; then
-    warn "$link already exists and was left alone. Run $darnit directly, or remove it and re-run."
+  local link_target=""
+  if [ -L "$link" ]; then
+    link_target="$(readlink "$link" 2>/dev/null || true)"
+  fi
+  local link_ok=0
+  if [ -L "$link" ] && [ -x "$link" ]; then
+    case "$link_target" in
+      /*)
+        if [ "$link_target" = "$darnit" ] || [ "$link" -ef "$darnit" ]; then
+          link_ok=1
+        fi
+        ;;
+    esac
+  fi
+  if [ "$link_ok" -ne 1 ]; then
+    if [ "$created_link" -eq 1 ]; then
+      die "$link could not be verified as an executable symlink to $darnit (target: ${link_target:-unknown})"
+    elif [ -L "$link" ] && [ ! -e "$link" ]; then
+      warn "$link is a broken symlink (points to ${link_target:-unknown}) and was left alone. Remove it and re-run, or run $darnit directly."
+    elif [ -L "$link" ] && [ "$link_target" = "$darnit" ]; then
+      die "$link points to $darnit, but does not resolve to an executable."
+    elif [ -L "$link" ] && [ "$link" -ef "$darnit" ]; then
+      warn "$link points to $darnit using a relative target (${link_target:-unknown}), which breaks from other directories. Remove it and re-run, or run $darnit directly."
+    else
+      warn "$link already exists and was left alone. Run $darnit directly, or remove it and re-run."
+    fi
   else
     case ":$ORIGINAL_PATH:" in
       *":$bindir:"*) ;;

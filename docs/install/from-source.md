@@ -22,7 +22,7 @@ less quickstart.sh    # read it before you run it
 bash quickstart.sh /path/to/your/repo
 ```
 
-Options: `--yes` answers yes to every prompt, `--all-levels` audits all Baseline levels, `--no-mcp` skips the Claude Code registration, and `--dir DIR` sets where darnit is cloned. `--help` lists them.
+Options: `--yes` answers yes to every prompt, `--all-levels` audits all Baseline levels, `--no-mcp` skips the Claude Code registration, and `--dir DIR` sets where darnit is cloned (relative or absolute path; resolved to an absolute path when linking `darnit`). `--help` lists them.
 
 ## Install from the git URL
 
