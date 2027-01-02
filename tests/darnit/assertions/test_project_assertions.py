@@ -90,8 +90,7 @@ class TestProjectClaims:
 
         assert [c.control_id for c in claims] == ["OSPS-QA-01.01"]
         assert "OSPS-DO-01.01" in caplog.text
-
-    @pytest.mark.parametrize("text", ["controls: [", "- a list\n", "controls: 3\n", ""])
+    @pytest.mark.parametrize("text", ["controls: [", "- a list\n", "controls: 3\n", "", "reviewed: 2024-02-30\n"])
     def test_unreadable_file_yields_no_claims(self, tmp_path: Path, text: str) -> None:
         _darnit_yaml(tmp_path, text)
 
