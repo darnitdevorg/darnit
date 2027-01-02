@@ -16,6 +16,45 @@ class TestDotProjectReader:
     """Test the DotProjectReader class (Task 1.5.1)."""
 
     @pytest.mark.unit
+    @pytest.mark.parametrize("nested_config", [False, True])
+    @pytest.mark.parametrize("consumer", ["reader", "store", "mapper"])
+    def test_relative_repository_reads_its_own_configuration(self, tmp_path, monkeypatch, nested_config, consumer):
+        """Relative roots must not fail or select a same-named nested project's files."""
+        from darnit.context.dot_project import DotProjectReader
+        from darnit.context.dot_project_mapper import DotProjectMapper
+        from darnit.stores.defaults.project import FilesystemProjectStateStore
+
+        monkeypatch.chdir(tmp_path)
+        project_dir = tmp_path / "demo" / ".project"
+        project_dir.mkdir(parents=True)
+        (project_dir / "project.yaml").write_text(
+            "name: intended-project\nrepositories: [https://github.com/example/demo]\n", encoding="utf-8"
+        )
+        (project_dir / "maintainers.yaml").write_text("- intended-maintainer\n", encoding="utf-8")
+        if nested_config:
+            nested_dir = tmp_path / "demo" / "demo" / ".project"
+            nested_dir.mkdir(parents=True)
+            (nested_dir / "project.yaml").write_text("name: wrong-project\n", encoding="utf-8")
+            (nested_dir / "maintainers.yaml").write_text("- wrong-maintainer\n", encoding="utf-8")
+
+        absolute = DotProjectReader(tmp_path / "demo").read()
+        assert absolute.name == "intended-project"
+        assert absolute.maintainers == ["intended-maintainer"]
+        assert DotProjectReader("demo").exists()
+        if consumer == "store":
+            relative = FilesystemProjectStateStore(Path("demo")).read_project()
+        elif consumer == "mapper":
+            mapper = DotProjectMapper("demo")
+            assert mapper.get_context()["project.name"] == absolute.name
+            relative = mapper.config
+        else:
+            relative = DotProjectReader("demo").read()
+        assert relative is not None
+        assert relative.name == absolute.name
+        assert relative.repositories == absolute.repositories
+        assert relative.maintainers == absolute.maintainers
+
+    @pytest.mark.unit
     def test_reader_exists_returns_false_when_no_file(self, temp_dir: Path):
         """Reader.exists() returns False when no .project/project.yaml exists."""
         from darnit.context.dot_project import DotProjectReader
