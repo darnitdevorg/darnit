@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `get_pending_data` and `ResolvedContext.pending()` now offer values concluded by `auto_detect = true` detection pipelines as unconfirmed candidate proposals when confirming them would make at least one affected control not applicable (such as `has_releases = false`, while omitting concluded values like `platform = "github"` that exclude no control), and only confirmed context values exclude pending questions through control `when` clauses (fixes #526).
 - OSPS-LE-01.01 and OSPS-LE-03.01 find a license file named `LICENSE-MIT` or `LICENSE-APACHE` (the names the Rust API Guidelines recommend) or `MIT-LICENSE` (Rails, Rack), instead of reporting that the project has no license file.
 - RE-01.01 (`darnit-amber`) recognizes `npm-shrinkwrap.json` and `pylock.toml` as lock files, so a project that commits one is no longer failed for having no lock file.
 - Audits of a checkout without `origin/HEAD` (for example one made by `actions/checkout`) take the default branch the CI platform reports, when the CI run is for the repository the checkout's origin names; no git transport is started in the checkout (#1274).
