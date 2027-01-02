@@ -7,6 +7,7 @@ import tomllib
 import pytest
 
 from darnit.cli import (
+    _loads_jsonc,
     create_parser,
     format_result_text,
     format_results_json,
@@ -266,7 +267,10 @@ def test_install_opencode_jsonc_with_comments_and_trailing_commas(tmp_path, monk
     assert exit_code == 0
     assert jsonc_path.with_suffix(".jsonc.bak").is_file()
     assert not (opencode_dir / "opencode.json").exists()
-    data = json.loads(jsonc_path.read_text(encoding="utf-8"))
+    updated = jsonc_path.read_text(encoding="utf-8")
+    assert "// user comment" in updated
+    assert "/* block comment */" in updated
+    data = _loads_jsonc(updated)
     assert data["$schema"] == "https://opencode.ai/config.json"
     assert data["model"] == "anthropic/claude-sonnet-5"
     assert data["mcp"]["servers"]["darnit"]["type"] == "local"
