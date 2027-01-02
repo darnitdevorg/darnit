@@ -1626,6 +1626,219 @@ class TestFileCreateHandler:
         result = file_create_handler({"path": "../outside.md", "content": "x"}, ctx)
         assert result.status == HandlerResultStatus.ERROR
 
+    def test_skip_if_exists_skips_when_alternate_file_exists(self, tmp_path, ctx):
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "docs" / "dependency-policy.md").write_text("# Policy\n")
+        result = file_create_handler(
+            {
+                "path": "docs/DEPENDENCIES.md",
+                "content": "# Template",
+                "skip_if_exists": ["DEPENDENCIES.*", "docs/dependency-policy.*"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        [change] = result.evidence["file_changes"]
+        assert (change["path"], change["action"], change["reason"]) == (
+            "docs/DEPENDENCIES.md",
+            "none",
+            "already_exists",
+        )
+        assert "docs/dependency-policy.md" in result.message
+
+    def test_skip_if_exists_ignores_directories_and_outside_symlinks(self, tmp_path, ctx):
+        (tmp_path / "SUPPORT.d").mkdir()
+        outside = tmp_path.parent / "outside_support.md"
+        outside.write_text("# Outside\n")
+        try:
+            os.symlink(outside, tmp_path / "SUPPORT.md.link")
+        except OSError:
+            pass  # symlinks may require elevated privileges on Windows
+
+        result = file_create_handler(
+            {
+                "path": "SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["SUPPORT.*"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        [change] = result.evidence["file_changes"]
+        assert change["action"] == "create"
+
+    def test_skip_if_exists_records_skipped_outside_repository_on_escaping_symlink(self, tmp_path, ctx):
+        outside = tmp_path.parent / "outside_secret.md"
+        outside.write_text("# Secret\n")
+        link = tmp_path / "SUPPORT.md.link"
+        try:
+            os.symlink(outside, link)
+        except OSError:
+            pytest.skip("symlinks require elevated privileges on this platform")
+
+        result = file_create_handler(
+            {
+                "path": "SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["SUPPORT.*"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        [change] = result.evidence["file_changes"]
+        assert change["action"] == "create"
+        assert "SUPPORT.md.link" in result.evidence.get("skipped_outside_repository", [])
+
+    @pytest.mark.parametrize(
+        "bad_skip",
+        [
+            "SUPPORT.md",
+            ["../outside/*"],
+            ["/etc/passwd"],
+            [""],
+            [123],
+        ],
+    )
+    def test_skip_if_exists_rejects_traversal_absolute_and_invalid_type(self, ctx, bad_skip):
+        result = file_create_handler(
+            {
+                "path": "SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": bad_skip,
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.ERROR
+
+    def test_skip_if_exists_supports_bracket_glob_patterns(self, tmp_path, ctx):
+        (tmp_path / "SUPPORT.md").write_text("# Support\n")
+        res = file_create_handler(
+            {
+                "path": "docs/SUPPORT.md",
+                "content": "# Support Template",
+                "skip_if_exists": ["SUPPORT.[mr]d"],
+            },
+            ctx,
+        )
+        assert res.status == HandlerResultStatus.PASS
+        [change] = res.evidence["file_changes"]
+        assert (change["path"], change["action"], change["reason"]) == (
+            "docs/SUPPORT.md",
+            "none",
+            "already_exists",
+        )
+        assert "SUPPORT.md" in res.message
+
+        # Nested recursive ** with bracket pattern matches dedicated docs.
+        (tmp_path / "guides" / "sub").mkdir(parents=True)
+        (tmp_path / "guides" / "sub" / "Guide.md").write_text("# Guide\n")
+        res_nested = file_create_handler(
+            {
+                "path": "ARCHITECTURE.md",
+                "content": "# Arch",
+                "skip_if_exists": ["guides/**/[A-Z]*.md"],
+            },
+            ctx,
+        )
+        assert res_nested.evidence["file_changes"][0]["reason"] == "already_exists"
+        assert "guides/sub/Guide.md" in res_nested.message
+
+        # Unclosed bracket, directory-only match, and wrong-case directory must not falsely skip.
+        (tmp_path / "ALT.d").mkdir()
+        (tmp_path / "docs").mkdir()
+        (tmp_path / "docs" / "alt.md").write_text("# Lower\n")
+        res_nomatch = file_create_handler(
+            {
+                "path": "ALT.md",
+                "content": "# Alt",
+                "skip_if_exists": ["ALT.[md", "ALT.[d]", "DOCS/ALT.[mr]d"],
+            },
+            ctx,
+        )
+        assert res_nomatch.status == HandlerResultStatus.PASS
+        assert res_nomatch.evidence["file_changes"][0]["action"] == "create"
+
+    def test_skip_if_exists_works_when_repo_path_has_brackets(self, tmp_path):
+        repo_dir = tmp_path / "repo[1]"
+        repo_dir.mkdir()
+        (repo_dir / "SUPPORT.md").write_text("# Support\n")
+        bracket_ctx = HandlerContext(
+            local_path=str(repo_dir),
+            owner="owner",
+            repo="repo",
+            default_branch="main",
+            control_id="OSPS-DO-03.01",
+        )
+        for pat in ("SUPPORT.[mr]d", "SUPPORT.*"):
+            res = file_create_handler(
+                {
+                    "path": "docs/SUPPORT.md",
+                    "content": "# Support Template",
+                    "skip_if_exists": [pat],
+                },
+                bracket_ctx,
+            )
+            assert res.status == HandlerResultStatus.PASS
+            assert (res.evidence["file_changes"][0]["action"], res.evidence["file_changes"][0]["reason"]) == (
+                "none",
+                "already_exists",
+            )
+
+    def test_skip_if_exists_validates_all_patterns_upfront_and_rejects_drive_prefix(self, tmp_path, ctx):
+        # Even when the first pattern matches an existing file, an invalid later pattern still errors.
+        (tmp_path / "SUPPORT.md").write_text("# Support\n")
+        res_late_bad = file_create_handler(
+            {
+                "path": "docs/SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["SUPPORT.*", "../outside/*"],
+            },
+            ctx,
+        )
+        assert res_late_bad.status == HandlerResultStatus.ERROR
+
+        res_drive = file_create_handler(
+            {
+                "path": "docs/SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["C:SUPPORT.md"],
+            },
+            ctx,
+        )
+        assert res_drive.status == HandlerResultStatus.ERROR
+
+        # Non-drive colons (e.g. FAQ:v1.md) are not falsely rejected as drive letters.
+        res_colon = file_create_handler(
+            {
+                "path": "FAQ.md",
+                "content": "# FAQ",
+                "skip_if_exists": ["FAQ:v1.md"],
+            },
+            ctx,
+        )
+        assert res_colon.status == HandlerResultStatus.PASS
+
+    def test_skip_if_exists_bracket_pattern_records_escaping_symlink(self, tmp_path, ctx):
+        outside = tmp_path.parent / "outside_secret_bracket.md"
+        outside.write_text("# Secret\n")
+        link = tmp_path / "SUPPORT.md.link"
+        try:
+            os.symlink(outside, link)
+        except OSError:
+            pytest.skip("symlinks require elevated privileges on this platform")
+
+        result = file_create_handler(
+            {
+                "path": "SUPPORT.md",
+                "content": "# Support",
+                "skip_if_exists": ["SUPPORT.md.lin[k]"],
+            },
+            ctx,
+        )
+        assert result.status == HandlerResultStatus.PASS
+        assert result.evidence["file_changes"][0]["action"] == "create"
+        assert "SUPPORT.md.link" in result.evidence.get("skipped_outside_repository", [])
+
 
 # =============================================================================
 # api_call removed (feature 043)
