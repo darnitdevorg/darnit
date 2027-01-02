@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The harness accepts Anthropic credentials resolved from the SDK credential chain (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, active `ant auth login` profiles, `ANTHROPIC_PROFILE`, or workload identity federation), records the resolved credential kind or profile name (never its secret value) in `llm_calls.credential`, adds `[llm] credential_source = "auto" | "env" | "api_key"` to disallow on-disk profile fallback on shared/CI machines, and preserves explicit `base_url` pinning so ambient `ANTHROPIC_BASE_URL` never redirects requests (fixes #815).
 - `darnit-amber run` and `rerun` accept archive artifacts (`.zip`, `.tar.gz`,
   `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar`) by HTTPS URL or
   local file path in addition to Git checkouts, unpack safely against path

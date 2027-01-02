@@ -276,6 +276,8 @@ class HarnessReport(BaseModel):
         llm = self.llm_calls
         lines.append(f"- Total: {llm.get('total', 0)}")
         lines.append(f"- Provider: {llm.get('provider', 'unknown')}")
+        if llm.get("credential"):
+            lines.append(f"- Credential: {llm['credential']}")
         lines.append("")
 
         return "\n".join(lines)

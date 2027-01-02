@@ -10,6 +10,7 @@ API calls are made.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import Callable
@@ -696,6 +697,188 @@ class TestSetupErrors:
         err_closed_with_query = run._check_endpoint_reachable("http://127.0.0.1:59999/v1?token=TOPSECRET")
         assert err_closed_with_query is not None
         assert "TOPSECRET" not in err_closed_with_query
+
+    def test_auth_token_without_api_key_passes_credential_check(
+        self,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Issue #815: ANTHROPIC_AUTH_TOKEN satisfies the startup credential check."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "bearer-token-val")
+        run = harness_run_factory(str(minimal_llm_repo_tree))
+        assert run._check_credentials() is None
+
+    def test_profile_on_disk_without_api_key_passes_credential_check(
+        self,
+        tmp_path: Path,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Issue #815: on-disk profile (~/.config/anthropic) satisfies the credential check."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("dev-profile", encoding="utf-8")
+        profile_content = {
+            "authentication": {
+                "type": "user_oauth",
+                "access_token": "token-xyz",
+                "refresh_token": "refresh-xyz",
+            }
+        }
+        (configs_dir / "dev-profile.json").write_text(json.dumps(profile_content), encoding="utf-8")
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        run = harness_run_factory(str(minimal_llm_repo_tree))
+        assert run._check_credentials() is None
+
+    def test_corrupted_profile_reports_clean_setup_error(
+        self,
+        tmp_path: Path,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Issue #815: corrupted profile surfaces as clean setup error without crash."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("corrupted", encoding="utf-8")
+        (configs_dir / "corrupted.json").write_text(json.dumps({"bad": True}), encoding="utf-8")
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        run = harness_run_factory(str(minimal_llm_repo_tree))
+        err = run._check_credentials()
+        assert err is not None
+        assert "Anthropic configuration error" in err
+
+    def test_anthropic_preflight_ignores_ambient_base_url(
+        self,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """PR #816 review: preflight credential resolution pins hosted base_url explicitly."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "bearer-token-val")
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:18799")
+        run = harness_run_factory(str(minimal_llm_repo_tree))
+        assert run._check_credentials() is None
+        assert run.llm_credential == "auth_token"
+
+    def test_report_records_credential_kind_never_secret(
+        self,
+        tmp_path: Path,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Issue #815 / PR #816 review: report records credential kind/profile, never secret values."""
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        secret_tok = "secret-oauth-token-do-not-leak"
+        configs_dir = tmp_path / "configs"
+        configs_dir.mkdir()
+        (tmp_path / "active_config").write_text("work-profile", encoding="utf-8")
+        (configs_dir / "work-profile.json").write_text(
+            json.dumps({"authentication": {"type": "user_oauth", "access_token": secret_tok}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+        run = harness_run_factory(str(minimal_llm_repo_tree))
+        assert run._check_credentials() is None
+        assert run.llm_credential == "profile:work-profile"
+        report = run._assemble_report([], "acme", "widget", [])
+        assert report.llm_calls["credential"] == "profile:work-profile"
+        assert secret_tok not in report.to_json()
+        assert secret_tok not in report.to_markdown()
+        assert "- Credential: profile:work-profile" in report.to_markdown()
+
+    def test_operator_llm_credential_source_env_rejects_disk_profile(
+        self,
+        tmp_path: Path,
+        minimal_llm_repo_tree: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """[llm] credential_source = 'env' prevents falling back to an on-disk profile."""
+        from darnit.config.operator.loader import load_operator_config
+
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        cfg_file = tmp_path / "op.toml"
+        cfg_file.write_text('schema_version = 1\n[llm]\ncredential_source = "env"\n', encoding="utf-8")
+
+        anth_dir = tmp_path / "anthropic"
+        (anth_dir / "configs").mkdir(parents=True)
+        (anth_dir / "active_config").write_text("work", encoding="utf-8")
+        (anth_dir / "configs" / "work.json").write_text(
+            json.dumps({"authentication": {"type": "user_oauth", "access_token": "tok"}}),
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(anth_dir))
+
+        run = HarnessRun(
+            local_path=str(minimal_llm_repo_tree),
+            operator_config=load_operator_config(cfg_file),
+        )
+        run._apply_operator_llm_settings()
+        err = run._check_credentials()
+        assert err is not None
+        assert "credential_source = 'env'" in err
+
+    def test_anthropic_with_base_url_skips_credential_requirement(
+        self,
+        tmp_path: Path,
+        minimal_llm_repo_tree: Path,
+        harness_run_factory: Callable[..., HarnessRun],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Issue #764 + #815: configured base_url makes Anthropic credentials optional."""
+        import http.server
+        import threading
+
+        from darnit.config.operator.loader import load_operator_config
+
+        class _OkHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                return
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), _OkHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            port = srv.server_address[1]
+            cfg_file = tmp_path / "op_local.toml"
+            cfg_file.write_text(
+                f'schema_version = 1\n[llm]\nprovider = "anthropic"\nbase_url = "http://127.0.0.1:{port}"\n',
+                encoding="utf-8",
+            )
+            monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+            monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+            run = HarnessRun(
+                local_path=str(minimal_llm_repo_tree),
+                operator_config=load_operator_config(cfg_file),
+            )
+            run._apply_operator_llm_settings()
+            assert run._check_credentials() is None
+            agent = run.llm_step._build_agent()
+            assert agent is not None
+            assert str(agent.model.client.base_url).rstrip("/") == f"http://127.0.0.1:{port}"
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_missing_repo_path_raises_setup_error(
         self,

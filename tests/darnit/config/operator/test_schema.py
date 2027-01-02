@@ -114,3 +114,16 @@ def test_cache_settings_reject_unknown_keys() -> None:
     with pytest.raises(ValidationError) as exc:
         _cfg(cache={"ttl": 60})
     assert ("cache", "ttl") in [error["loc"] for error in exc.value.errors()]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source", ["auto", "env", "api_key"])
+def test_llm_credential_source_accepts_known_values(source: str) -> None:
+    cfg = _cfg(llm={"credential_source": source})
+    assert cfg.llm.credential_source == source
+
+
+@pytest.mark.unit
+def test_llm_credential_source_rejects_unknown_value() -> None:
+    with pytest.raises(ValidationError):
+        _cfg(llm={"credential_source": "invalid"})

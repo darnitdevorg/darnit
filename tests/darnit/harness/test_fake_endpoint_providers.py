@@ -663,3 +663,79 @@ class TestLocalModelBaseUrl:
         assert sieve_res.status == "ERROR"
         # Crucial requirement: NEVER a PASS candidate
         assert sieve_res.pending is None or sieve_res.pending.get("kind") != "confirmation"
+
+
+class TestAnthropicProfileEndToEnd:
+    """Issue #815 / PR #816: disk profile under ANTHROPIC_CONFIG_DIR drives real HTTP calls without API key."""
+
+    def test_profile_on_disk_sends_bearer_token_and_records_credential_in_report(
+        self,
+        tmp_path: Path,
+        fake_endpoint,
+        repo_with_operator_config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import os
+        import time
+
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+
+        cfg_dir = tmp_path / "anthropic-cfg"
+        (cfg_dir / "configs").mkdir(parents=True)
+        (cfg_dir / "credentials").mkdir(parents=True, mode=0o700)
+        (cfg_dir / "active_config").write_text("ant-demo", encoding="utf-8")
+        oauth_token = "oauth-access-token-stub-value"
+        (cfg_dir / "configs" / "ant-demo.json").write_text(
+            json.dumps({"authentication": {"type": "user_oauth"}}),
+            encoding="utf-8",
+        )
+        cred_path = cfg_dir / "credentials" / "ant-demo.json"
+        cred_path.write_text(
+            json.dumps(
+                {
+                    "type": "oauth_token",
+                    "access_token": oauth_token,
+                    "expires_at": int(time.time()) + 3600,
+                }
+            ),
+            encoding="utf-8",
+        )
+        os.chmod(cred_path, 0o600)
+        monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(cfg_dir))
+
+        repo_dir, op_path = repo_with_operator_config("anthropic", "claude-sonnet-5")
+        set_launch_options(op_path)
+
+        fake_endpoint.response_handler = lambda path, body: _format_anthropic_response(
+            {
+                "outcome": "yes",
+                "confidence": 0.9,
+                "reasoning": "README names security contact.",
+                "cited_evidence": ["For security issues contact: security@example.com"],
+            },
+            body,
+        )
+
+        run = HarnessRun(local_path=str(repo_dir))
+        run._resolve_operator_config()
+        assert run._check_credentials() is None
+        assert run.llm_credential == "profile:ant-demo"
+
+        consultation_req = {
+            "control_id": "SEC-01",
+            "prompt": "Does README specify a security contact?",
+            "file_contents": {"README.md": "# test-repo\n\nFor security issues contact: security@example.com\n"},
+        }
+        llm_resp = asyncio.run(run._dispatch_llm_step(consultation_req))
+        assert llm_resp.status == PassOutcome.PASS
+
+        assert len(fake_endpoint.recorded_requests) == 1
+        req = fake_endpoint.recorded_requests[0]
+        assert req["path"] == "/v1/messages"
+        assert req["headers"].get("Authorization") == f"Bearer {oauth_token}"
+
+        report = run._assemble_report([], "acme", "widget", [])
+        assert report.llm_calls["credential"] == "profile:ant-demo"
+        assert oauth_token not in report.to_json()
+        assert "- Credential: profile:ant-demo" in report.to_markdown()
