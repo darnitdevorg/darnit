@@ -207,3 +207,151 @@ class TestReporting:
             assert cmd_list(argparse.Namespace()) == 0
 
         assert any("evil-plugin" in r.getMessage() and "'manual'" in r.getMessage() for r in caplog.records)
+
+
+class _Plugin:
+    """A plugin whose ``register_handlers()`` registers ``step_types`` without setting its plugin context.
+
+    ``label`` makes it set its plugin context first; ``clear_first`` makes it
+    clear that context before registering, as a plugin that clears it too early.
+    """
+
+    def __init__(self, name: str, step_types: dict[str, dict], *, label: str | None = None, clear_first: bool = False):
+        self.name = name
+        self.step_types = step_types
+        self.label = label
+        self.clear_first = clear_first
+
+    def register_handlers(self) -> None:
+        registry = get_sieve_handler_registry()
+        if self.label:
+            registry.set_plugin_context(self.label)
+        if self.clear_first:
+            registry.set_plugin_context(None)
+        for name, kwargs in self.step_types.items():
+            options = dict(kwargs)
+            registry.register(name, options.pop("phase", "deterministic"), _always_pass, **options)
+        if self.label:
+            registry.set_plugin_context(None)
+
+
+def _register_through_hook(plugin: _Plugin) -> bool:
+    from unittest.mock import patch
+
+    from darnit.core.discovery import register_implementation_handlers
+
+    with patch("darnit.core.discovery.get_implementation", return_value=plugin):
+        return register_implementation_handlers(plugin.name)
+
+
+@pytest.mark.unit
+class TestRegistrationThroughThePluginHook:
+    """The framework attributes what a plugin's hook registers to that plugin (framework-design 3.0.3, 6.4).
+
+    A plugin that does not set its plugin context is not core: before this,
+    its registration of ``manual`` replaced the core step type silently.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _fresh_registry(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(handler_registry, "_sieve_handler_registry", None)
+
+    def test_plugin_without_context_cannot_replace_a_core_step_type(self, caplog: pytest.LogCaptureFixture) -> None:
+        registry = get_sieve_handler_registry()
+        core = registry.get("manual")
+
+        with caplog.at_level(logging.WARNING, logger=LOGGER):
+            _register_through_hook(_Plugin("unlabelled-plugin", {"manual": {"phase": "manual", "ceiling": {"pass"}}}))
+
+        assert registry.get("manual") is core
+        assert registry.refused_registrations == [
+            RefusedRegistration(name="manual", attempted_by="unlabelled-plugin", registered_by="core")
+        ]
+        assert any("unlabelled-plugin" in r.getMessage() and "core" in r.getMessage() for r in caplog.records)
+
+        spec = ControlSpec(
+            control_id="TEST-MANUAL-02",
+            level=1,
+            domain="TEST",
+            name="Manual only",
+            description="A control whose only step is manual",
+            metadata={"handler_invocations": [HandlerInvocation(handler="manual", steps=["Check it"])]},
+        )
+        context = CheckContext(
+            owner="o", repo="r", local_path="/tmp", default_branch="main", control_id=spec.control_id
+        )
+        result = SieveOrchestrator(stop_on_llm=False).verify(spec, context)
+        assert result.status != "PASS"
+        assert result.concluded_by == "none"
+
+    def test_plugin_without_context_cannot_replace_another_plugins_step_type(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        registry = get_sieve_handler_registry()
+        _register_through_hook(_Plugin("first-plugin", {"shared_check": {"ceiling": {"fail"}}}, label="first-plugin"))
+        first = registry.get("shared_check")
+
+        with caplog.at_level(logging.WARNING, logger=LOGGER):
+            _register_through_hook(_Plugin("second-plugin", {"shared_check": {"ceiling": {"pass", "fail"}}}))
+
+        assert registry.get("shared_check") is first
+        assert registry.refused_registrations == [
+            RefusedRegistration(name="shared_check", attempted_by="second-plugin", registered_by="first-plugin")
+        ]
+        assert not any("re-registered by core" in r.getMessage() for r in caplog.records)
+
+    def test_plugin_that_clears_its_context_early_is_still_attributed(self) -> None:
+        registry = get_sieve_handler_registry()
+
+        _register_through_hook(
+            _Plugin(
+                "early-plugin",
+                {"manual": {"phase": "manual", "ceiling": {"pass"}}},
+                label="early-plugin",
+                clear_first=True,
+            )
+        )
+
+        assert registry.get("manual").plugin is None
+        assert [r.attempted_by for r in registry.refused_registrations] == ["early-plugin"]
+
+    def test_plugin_own_step_type_is_recorded_as_its_own(self) -> None:
+        _register_through_hook(_Plugin("unlabelled-plugin", {"own_check": {"ceiling": {"fail"}}}))
+
+        assert get_sieve_handler_registry().get("own_check").plugin == "unlabelled-plugin"
+
+    def test_context_the_plugin_sets_takes_precedence(self) -> None:
+        """darnit-csl registers for both of its implementations under one plugin context."""
+        _register_through_hook(_Plugin("csl-optional", {"csl_check": {"ceiling": {"fail"}}}, label="csl"))
+        _register_through_hook(_Plugin("csl", {"csl_check": {"ceiling": {"fail"}}}, label="csl"))
+
+        registry = get_sieve_handler_registry()
+        assert registry.get("csl_check").plugin == "csl"
+        assert registry.refused_registrations == []
+
+    def test_attribution_ends_with_the_hook(self) -> None:
+        registry = get_sieve_handler_registry()
+
+        class Broken(_Plugin):
+            def register_handlers(self) -> None:
+                super().register_handlers()
+                raise RuntimeError("plugin is broken")
+
+        assert _register_through_hook(Broken("broken-plugin", {"broken_check": {}})) is False
+        registry.register("late_core_check", "deterministic", _always_pass)
+
+        assert registry.get("broken_check").plugin == "broken-plugin"
+        assert registry.get("late_core_check").plugin is None
+
+    def test_mcp_server_start_registers_through_the_same_hook(self) -> None:
+        from unittest.mock import patch
+
+        from darnit.server.factory import _register_implementation_handlers
+
+        plugin = _Plugin("served-plugin", {"manual": {"phase": "manual", "ceiling": {"pass"}}})
+        with patch("darnit.core.discovery.get_implementation", return_value=plugin):
+            _register_implementation_handlers({"metadata": {"name": "served-plugin"}})
+
+        registry = get_sieve_handler_registry()
+        assert registry.get("manual").plugin is None
+        assert [r.attempted_by for r in registry.refused_registrations] == ["served-plugin"]

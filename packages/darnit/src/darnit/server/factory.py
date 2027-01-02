@@ -64,7 +64,7 @@ def _register_implementation_handlers(config: dict) -> None:
     Args:
         config: Parsed TOML configuration dictionary
     """
-    from darnit.core.discovery import get_implementation
+    from darnit.core.discovery import register_implementation_handlers
 
     # Get framework name from metadata
     metadata = config.get("metadata", {})
@@ -74,19 +74,9 @@ def _register_implementation_handlers(config: dict) -> None:
         logger.debug("No metadata.name in config, skipping handler registration")
         return
 
-    # Get the implementation
-    impl = get_implementation(framework_name)
-    if impl is None:
-        logger.debug(f"No implementation found for '{framework_name}'")
-        return
-
-    # Register handlers if the method exists
-    if hasattr(impl, "register_handlers"):
-        try:
-            impl.register_handlers()
-            logger.debug(f"Registered handlers for '{framework_name}'")
-        except Exception as e:
-            logger.warning(f"Failed to register handlers for '{framework_name}': {e}")
+    # Through the same function as an audit (framework-design 6.4), so the
+    # plugin's step types are attributed to it.
+    register_implementation_handlers(framework_name)
 
 
 def _darnit_code_locations() -> list[Path]:
